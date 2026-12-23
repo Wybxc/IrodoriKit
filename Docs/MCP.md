@@ -13,16 +13,29 @@ The server exposes six local tools through the [official Swift SDK](https://gith
 
 ## Direct stdio
 
-Use [the client configuration](../Examples/mcp.json) with real absolute paths. The client starts a private `irodori-mcp` process and owns its stdin. Initialize once, send `notifications/initialized`, then discover tools. Reuse the session. The engine loads on first inference or when recovering pending work. End of input shuts down the process, pauses unfinished jobs and releases model memory. Restart with the same output root and bindings to resume.
+Use `command -v irodori-mcp` to find the installed executable. For a client that accepts `mcpServers`, this [configuration](../Examples/mcp.json) uses the standard Apple Silicon Homebrew prefix.
+
+```json
+{
+  "mcpServers": {
+    "irodori": {
+      "command": "/opt/homebrew/bin/irodori-mcp"
+    }
+  }
+}
+```
+
+After [default setup](GettingStarted.md#prepare-the-default-assets), the server finds the same `~/Library/Application Support/IrodoriKit` data directory as the CLI. For an alternative installation, replace `command` with the full executable path. GUI clients may not inherit your shell environment. If you have custom assets, give the server absolute paths in `args`, for example `["--model", "/path/to/step.safetensors", "--dtype", "fp16", "--codec", "/path/to/codec"]`. See [model selection](Models.md#precision).
+
+The client starts a private `irodori-mcp` process and owns its stdin. Initialize once, send `notifications/initialized`, then discover tools. Reuse the session. The engine loads on first inference or when recovering pending work. End of input shuts down the process, pauses unfinished jobs and releases model memory. Restart with the same output root and bindings to resume.
 
 ## Shared service
 
-For multiple clients, repeated CLI launches or jobs that should outlive a client, start a foreground service. Keep the socket path within 103 UTF-8 bytes in a private directory. These commands assume `IRODORI_HOME` and `PATH` from the setup guide and a checkout for the example inputs.
+For multiple clients, repeated CLI launches or jobs that should outlive a client, start a foreground service. Keep the socket path within 103 UTF-8 bytes in a private directory. These commands work from any directory with the default installation.
 
 ```sh
 SOCKET="$TMPDIR/irodori.sock"
-irodori-mcp --listen "$SOCKET" --plans Examples --speakers Examples/speakers.json \
-  --idle-seconds 300
+irodori-mcp --listen "$SOCKET" --idle-seconds 300
 ```
 
 In a second terminal, use the same socket. Copy the `job_id` from the receipt to `JOB`. Use `cancel` in place of `wait` when stopping a job.
@@ -30,13 +43,14 @@ In a second terminal, use the same socket. Copy the `job_id` from the receipt to
 ```sh
 SOCKET="$TMPDIR/irodori.sock"
 irodori info --connect "$SOCKET"
-irodori submit --connect "$SOCKET" --plan round.jsonl --request-id shared-01
+printf '%s\n' '{"text":"おはよう。"}' '{"text":"今日はいい天気ですね。"}' |
+  irodori submit --connect "$SOCKET" --input - --request-id shared-01
 JOB=REPLACE_WITH_JOB_ID
 irodori status --connect "$SOCKET" --job-id "$JOB" --limit 8 --wait-ms 5000
 irodori wait --connect "$SOCKET" --job-id "$JOB"
 ```
 
-For MCP use [the shared client configuration](../Examples/mcp-shared.json) with real absolute paths. Its `irodori-mcp --connect SOCKET` command forwards stdio frames to the local Unix socket. Each connection negotiates its own protocol session and request IDs. The backend owns one model instance and the job store. Disconnecting a proxy or CLI client leaves durable jobs running. Ctrl-C or SIGTERM on the service closes sessions, pauses the queue and removes its socket. A later launch can reclaim a stale socket owned by the same user. There is no TCP listener, HTTP endpoint, automatic startup or background installer.
+For MCP use [the shared client configuration](../Examples/mcp-shared.json) with real absolute paths, including the value of `$SOCKET`. To use named plans or speakers, add `--plans DIR` or `--speakers FILE` to the listener. Its `irodori-mcp --connect SOCKET` command forwards stdio frames to the local Unix socket. Each connection negotiates its own protocol session and request IDs. The backend owns one model instance and the job store. Disconnecting a proxy or CLI client leaves durable jobs running. Ctrl-C or SIGTERM on the service closes sessions, pauses the queue and removes its socket. A later launch can reclaim a stale socket owned by the same user. There is no TCP listener, HTTP endpoint, automatic startup or background installer.
 
 The socket is created with mode 0600 and both ends check peer credentials. All clients running under that user are trusted to see job data and cancel work. Use separate output roots and private socket directories for separate projects. Keep personal speaker configs and plan files outside source control.
 
@@ -46,7 +60,8 @@ The socket is created with mode 0600 and both ends check peer credentials. All c
 | `--queue-limit N` | Default 8, range 1–128, counts the active job plus waiting jobs. Full queues reject new work. A replay of an existing request still succeeds. |
 | `--output DIR` | One process owns the job writer lock. Another private stdio session can still use the short tools. Connect to the owner to share jobs, or use a separate directory. |
 | `--mode auto` | A standard job with at least two items uses the pipeline. A single item or Fast Decoder uses serial. `serial` and `pipeline` always override auto. |
-| `--order input` | Preserve submission order by default. `adapter` groups the same LoRA together in order of first appearance. It can reduce adapter switches. Total time depends on the workload. |
+
+Set `order` to `adapter` on a job submission to group the same LoRA together in order of first appearance. The CLI equivalent is `--order adapter`. The default is input order.
 
 The queue runs one job at a time. The CPU frontend prepares at most one line ahead while MLX samples the current line and Core ML renders the previous one. Synchronous calls during another synthesis receive a busy response. Use `submit` to queue them. Status, inventory and cancellation remain available.
 
@@ -54,7 +69,7 @@ The queue runs one job at a time. The CPU frontend prepares at most one line ahe
 
 ## A typical round
 
-The [tool definitions](../Sources/IrodoriMCP/Tools.swift) share the same item schema. The three short tools retain their existing result shape. `irodori_info` includes aliases, speaker versions, precision, configured mode, decoder, limits, connection type, engine state and queue IDs. `irodori_batch` accepts up to 32 items. `irodori_speak` accepts one line.
+The [tool definitions](../Sources/IrodoriMCP/Tools.swift) share the same item schema. The three short tools retain their existing result shape. `irodori_info` includes aliases, speaker versions, precision, configured mode, decoder, limits, connection type, engine state and queue IDs. `assets.precision` reports the file dtype, and `precision` reports the runtime dtype. The `paths` map from the local CLI stays local. `--out` and `--play` are CLI actions. `irodori_batch` accepts up to 32 items. `irodori_speak` accepts one line.
 
 1. Call `irodori_submit` with exactly one of `items`, `plan` or `retry_of`. The immediate receipt includes `job_id`, total, effective mode, sample rate, output directory and results path. An optional `mode` overrides the service for that round.
 2. Call `irodori_status` with the ID, `after: 0`, `limit: 8` and `wait_ms: 5000`. Save `next_cursor` after consuming the page. Default page size is 32, maximum 128. The wait range is 0–30,000 ms. A timeout may yield an empty page.

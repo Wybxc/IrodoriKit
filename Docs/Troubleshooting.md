@@ -17,13 +17,25 @@ Run `xcodebuild -version` and `xcrun metal --version`. Use a full Xcode installa
 
 Use the documented `-xcconfig` for all targets. A Release build with LLVM coverage instrumentation can leave `.profraw` files and distort timings. Check for overriding flags before comparing timings. Use a fresh `-derivedDataPath` to isolate stale build settings.
 
+## Installation and downloads
+
+- If `prepare`, `doctor` or `--play` is unrecognized, run `type -a irodori` and `irodori --version`. Upgrade with `brew upgrade wybxc/tap/irodorikit` and check that your shell finds 0.3.0 or newer. Older archive or source directories on `PATH` can take precedence.
+- If `hf` is missing, install it with `brew install hf`. If the snapshot command does not return one local directory, check `hf version`, upgrade the [external CLI](https://formulae.brew.sh/formula/hf) and rerun the download. Keep the quotes around paths and wildcard patterns. Preparing an already downloaded directory does not require an internet connection.
+- `Destination exists` protects the installed codec. Check the current copy with `irodori doctor`. To try another snapshot, prepare it into a new directory and point `--codec` or `--encoder` there. A cache symlink needs its original blob. A prepared copy is self-contained.
+- If an upgrade appears to hide your models or jobs, follow [existing installations](GettingStarted.md#existing-installations). Check the Apple Silicon Homebrew prefix with `brew --prefix` and the actual command location with `command -v irodori-mcp`.
+
 ## Missing models or incompatible graphs
 
-1. Run `irodori info` with exactly the paths and precision used for synthesis. A host launching an MCP process may have a different working directory and environment. Use absolute paths in its configuration.
-2. Check `assets.missing` and `assets.issue`. Compare `assets.precision`, derived from the header, with the configured precision. Use `--precision fp32` for the original and `fp16` for the conversion. Check [the layout](Models.md#file-layout).
-3. If short clips work but longer clips fail on the standard decoder, check `decoder_stage_2_2d_fixed_w768.mlmodelc/weights/weight.bin`. Its source is the 128-wide graph. See [setup](GettingStarted.md#prepare-the-default-assets) for the copy command.
-4. The Fast Decoder requires both ANE64 and ANE128 graphs. Core ML may report an ANE compilation error yet produce a complete WAV. Inspect the process exit code and output frames. A successful render does not prove Neural Engine placement.
-5. For a reference, use a non-silent 48 kHz mono or stereo file, at most 30 seconds, and install the reference encoder. Check that an effective line has only one of a description and a recording.
+1. Run `irodori doctor` with the same model and decoder flags used for synthesis. Compare the printed locations with your files. GUI clients may need explicit absolute paths when using a custom root. For the shared service, use `irodori info --connect "$SOCKET"`.
+2. In `irodori info`, check `assets.missing`, `assets.issue` and the local `paths` map. `--precision` chooses a subdirectory. `--model` selects an exact file or directory. `--dtype` changes the in-memory dtype. Different values for `assets.precision` and `precision` are expected when casting. See [precision](Models.md#precision).
+3. A custom checkpoint needs a matching tokenizer and complete v5 Small RF inference weights. A missing tokenizer can be supplied with `--tokenizer DIR`. A multi-head output often indicates a PDD checkpoint. Changing precision cannot change the sampler.
+4. If longer clips fail, check the [standard decoder snapshot](Models.md#standard-decoder). The pinned 768-wide graph shares weights with the 128-wide graph. The loader handles the absent shared file. Empty files and incomplete graph directories still need a fresh download.
+5. The Fast Decoder requires both ANE64 and ANE128 graphs. Core ML may report an ANE compilation error yet produce a complete WAV. Inspect the process exit code and output frames. A successful render does not prove Neural Engine placement.
+6. For a reference, use a non-silent 48 kHz mono or stereo file, from 40 ms to 30 seconds, and [prepare the encoder](Models.md#reference-audio). Choose one of a voice description and a recording.
+
+## Playback and output files
+
+`--play` runs `afplay` locally after writing the WAV. Check the selected audio output and the path in `files[0].path` if playback fails. The saved file remains available. `--out FILE.wav` needs an unused filename. `--output DIR` controls the managed artifact directory.
 
 ## The voice or reading is wrong
 

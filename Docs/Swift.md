@@ -14,7 +14,7 @@ let package = Package(
     name: "Narration",
     platforms: [.macOS(.v15)],
     dependencies: [
-        .package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.2.0")),
+        .package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.3.0")),
     ],
     targets: [
         .executableTarget(name: "Narration", dependencies: [
@@ -33,13 +33,24 @@ Use an Xcode build so the MLX Metal shaders are compiled and bundled. Apply [MLX
 import Foundation
 import IrodoriKit
 
-let root = URL(fileURLWithPath: "/absolute/path/to/models")
+let root = URL.applicationSupportDirectory.appending(path: "IrodoriKit/models")
 let options = EngineOptions(model: root.appending(path: "fp16"),
                             codec: root.appending(path: "standard"))
 let engine = try await IrodoriEngine(options)
 let clip = try await engine.synthesize(.init(text: "おはようございます。", seed: 42))
 try clip.wav().write(to: URL(fileURLWithPath: "hello.wav"), options: .atomic)
 ```
+
+Supply URLs explicitly. The SDK does not read `IRODORI_HOME`. The example above selects the standard CLI location. A custom `model` URL can point to a directory or a single upstream `.safetensors` file. Set `options.tokenizer` to override local tokenizer discovery. The `codec` and `referenceEncoder` URLs accept prepared folders or local codec snapshots.
+
+To use FP16 in memory with an original FP32 export, create the engine with these options.
+
+```swift
+let converted = EngineOptions(model: root.appending(path: "fp32/model.safetensors"),
+                              codec: root.appending(path: "standard"), dtype: .fp16)
+```
+
+`converted.inspect().precision` reports `"fp32"` on disk. An engine created with `try await IrodoriEngine(converted)` reports `"fp16"` in `engine.precision` and `clip.metrics.precision`. Omit `dtype` to retain the original FP16 or FP32 weights. The source files stay unchanged.
 
 Use `options.inspect()` for an explicit lightweight file check. Keep the engine alive between calls to amortize model loading. A `Speech` contains Float samples, sample rate, normalized text, optional caller ID and stage metrics. Its `wav()` method returns mono PCM16 data. It leaves path selection to the caller.
 
@@ -71,11 +82,11 @@ print(schedule.rawValue)
 ```swift
 import IrodoriJobs
 
-let output = URL(fileURLWithPath: "/absolute/path/to/recordings")
+let output = URL(fileURLWithPath: "recordings", isDirectory: true)
 let config = try ServiceConfiguration(
     engine: options, output: output,
     speakers: ["host": Speaker(voice: "明るい女性の声。", seed: 7)],
-    precision: "fp16", modelRevision: "9979d5f4ee39f402815b32dd55e334a848c206bb",
+    modelRevision: "9979d5f4ee39f402815b32dd55e334a848c206bb",
     decoderRevision: "v0.1.0", idleSeconds: 300)
 let service = InferenceService(config)
 let receipt = try await service.submit(Submission(items: [
@@ -105,14 +116,15 @@ xcodebuild build -scheme IrodoriExample -configuration Release \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/xcode \
   -xcconfig ../../Config/MLX.xcconfig CODE_SIGNING_ALLOWED=NO
 EXAMPLE=.build/xcode/Build/Products/Release/IrodoriExample
-"$EXAMPLE" speak "$IRODORI_HOME/models" "$IRODORI_HOME/auditions"
-"$EXAMPLE" job "$IRODORI_HOME/models" "$IRODORI_HOME/recordings"
+DATA_ROOT="${IRODORI_HOME:-$HOME/Library/Application Support/IrodoriKit}"
+"$EXAMPLE" speak "$DATA_ROOT/models" "$DATA_ROOT/auditions"
+"$EXAMPLE" job "$DATA_ROOT/models" "$DATA_ROOT/recordings"
 ```
 
 ### Check the published package
 
 For an independent test, copy the [manifest above](#add-the-dependency) into a new directory as `Package.swift`, put the [example source](../Examples/SwiftClient/Sources/IrodoriExample/main.swift) in `Sources/Narration/main.swift` and copy `Config/MLX.xcconfig` next to the manifest. Use the build command above with `-scheme Narration` and `-xcconfig MLX.xcconfig`. Run the resulting `Narration` executable in both modes.
 
-During the 0.2.0 release check, this remote dependency resolved MLX Swift 0.33.1. It produced one 48 kHz greeting, two distinct takes and a schema 1 manifest. The command archive used the repository's [pinned graph](../Package.resolved), including MLX Swift 0.33.0. Your application controls its own resolution.
+A successful check produces one 48 kHz greeting, two distinct takes and a schema 1 manifest. The command archive uses the [pinned graph](../Package.resolved). Your application controls its own resolution.
 
 See [compatibility and testing](../CONTRIBUTING.md) for the pre-1.0 API policy.

@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "irodori": {
-      "command": "/absolute/path/to/IrodoriKit-0.2.0/bin/irodori-mcp",
+      "command": "/opt/homebrew/bin/irodori-mcp",
       "args": ["--connect", "/absolute/short/path/irodori.sock"]
     }
   }

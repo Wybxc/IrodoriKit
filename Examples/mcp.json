@@ -1,13 +1,7 @@
 {
   "mcpServers": {
     "irodori": {
-      "command": "/absolute/path/to/IrodoriKit-0.2.0/bin/irodori-mcp",
-      "args": [
-        "--models", "/absolute/path/to/models",
-        "--precision", "fp16",
-        "--decoder", "standard",
-        "--output", "/absolute/path/to/recordings"
-      ]
+      "command": "/opt/homebrew/bin/irodori-mcp"
     }
   }
 }

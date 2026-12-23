@@ -23,6 +23,14 @@ flowchart TB
 
 The original v5 Small checkpoint and its FP16 conversion keep the 40-step flow sampler and caption controls. That makes it possible to compare against the original MLX port with the same sampling workload and to apply compatible PEFT adapters. Distilled models have different sampling requirements. See the [comparison](Comparison.md).
 
+### Loading local assets
+
+The command layer resolves the data directory and passes explicit URLs to the libraries. Model acquisition stays with an external client. This keeps inference offline and allows an application to reuse existing assets. The [checkpoint loader](../Sources/IrodoriKit/Model/Checkpoint.swift) normalizes upstream and MLX parameter names, reads embedded configuration or a sidecar and applies any requested floating-point cast before installing parameters. The original on-disk checkpoint is never rewritten.
+
+The [codec layout](../Sources/IrodoriKit/Codec/CodecAssets.swift) is shared by inspection, local preparation and decoding. The pinned upstream snapshot omits a duplicate set of stage 2 weights. Preparation copies the selected graphs to a new directory. Direct loading builds the wide graph in temporary storage only on demand. The paths produce the same inputs to Core ML.
+
+### Inference stages
+
 The [engine](../Sources/IrodoriKit/Engine.swift) separates state by stage.
 
 | Actor | State it owns | Reason |

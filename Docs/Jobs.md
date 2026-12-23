@@ -4,7 +4,15 @@ Use `speak` for one audition and `batch` for a short synchronous result. Use a j
 
 ## A first round without a server
 
-Run from the repository root with the [local models and executables](GettingStarted.md) prepared. [The sample](../Examples/round.jsonl) uses two speakers and two different takes of the first line. It works without personal recordings or adapters.
+With a [Homebrew or archive installation](GettingStarted.md), start from any writable directory and pipe two takes to the CLI.
+
+```sh
+printf '%s\n' '{"line_id":"1","take_id":"A","text":"ただいま。","seed":1}' \
+  '{"line_id":"1","take_id":"B","text":"ただいま。","seed":2}' |
+  irodori run --input - --request-id first-round --output artifacts
+```
+
+For a multi-speaker example, run the following from the repository root. [The sample](../Examples/round.jsonl) uses two speakers and two different takes of the first line. It works without personal recordings or adapters.
 
 ```sh
 irodori run --speakers Examples/speakers.json --input Examples/round.jsonl \
@@ -66,8 +74,9 @@ The server snapshots the input at submission. Editing a source file cannot chang
 
 Each new `plan.json`, `state.json`, `manifest.json`, `metrics/*.json` and complete row of `results.jsonl` carries `schema_version: 1`. Readers accept the original unversioned format, including its original idempotency keys. A resumed old job can have both unversioned and versioned events. Existing rows are never rewritten. Unknown versions cause a read error. Use the creating release or a compatible newer release to read them. Back up complete job directories before changing versions.
 
-- The plan fixes the source line, effective `SpeechRequest`, role version, seed, mode, order and analysis flag. It carries model precision, model revision, decoder type, a digest of the relevant alias bindings, and revisions for the runtime, tokenizer, decoder and any reference encoder.
+- The plan fixes the source line, effective `SpeechRequest`, role version, seed, mode, order and analysis flag. The configuration records runtime precision in `precision` and the observed checkpoint dtype in `storage_precision` when available. It also includes the model revision, decoder type, a digest of the relevant alias bindings and revisions for the runtime, tokenizer, decoder and any reference encoder.
 - The first use of a registered adapter or recording in a job records the SHA-256 of its available files. A service reuses digests while file identity and change time stay the same. Missing files can be restored for retry. Model and codec weights use revision labels. No asset bytes are copied to the plan.
+- For an upgrade, finish pending jobs on the original runtime. To read existing jobs from a former working directory, point `--output` at its `artifacts/` folder. See [existing installations](GettingStarted.md#existing-installations).
 - Keep assets unchanged while the service runs. Set [custom version labels](Models.md#reuse-and-identity) before submitting work. On recovery, a changed recorded binding, revision or voice digest yields `blocked`. Restore the original settings and restart. To adopt a different voice or revision, submit new takes with a new key.
 - Unversioned jobs have only their original path, role, precision and model revision checks. A file replacement at the same location may go undetected for these jobs.
 

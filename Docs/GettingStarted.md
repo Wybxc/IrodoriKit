@@ -1,36 +1,110 @@
 # Your first Japanese utterance
 
-Use an Apple Silicon Mac running macOS 15 or later. Choose Homebrew, an archive or a source build, then prepare local files once. You can run the commands from any working directory.
+On an **Apple Silicon Mac running macOS 15 or later**, you can install the commands, prepare one model and play a WAV from any terminal. The default setup uses FP16 weights and a 48 kHz decoder. Allow about 3 GB for the runtime, these assets and the decoder download cache. Leave additional room for recordings and any Homebrew dependencies.
+
+[Already using IrodoriKit?](#existing-installations) Keep your existing files. [Already have a checkpoint?](Models.md#use-an-upstream-checkpoint) Skip the corresponding download.
 
 ## Install the commands
 
-### Homebrew
-
-Install the [formula](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb) from the project's third-party tap.
+With [Homebrew](https://brew.sh/) installed, run the following in Terminal.
 
 ```sh
 brew install wybxc/tap/irodorikit
 irodori --version
 ```
 
-The formula checks the release archive's SHA-256 and installs both commands with their matching MLX resources. The archive has ad hoc signatures and no Apple notarization. For MCP clients that need a full path, use the output of `command -v irodori-mcp`. To update, use `brew upgrade wybxc/tap/irodorikit`. Continue with [local assets](#prepare-the-default-assets).
+The [formula](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb) installs `irodori`, `irodori-mcp` and the Metal resources they share. These commands require IrodoriKit **0.3.0 or later**. The prebuilt runtime works without Xcode or a Python inference environment.
 
-### Release archive
+Prefer a [release archive](#release-archive) or [source build](#build-from-source)? Install the commands that way and continue here.
 
-Download the arm64 archive and its checksum from the [GitHub release](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.2.0). In the download directory, run the following commands.
+## Prepare the default assets
+
+IrodoriKit reads local files. The [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) handles the downloads. Review the [model terms](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) and [decoder source](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML) before use.
+
+### Download the checkpoint
+
+Install [`hf`](https://formulae.brew.sh/formula/hf) if needed. Copy this block into one shell. It downloads about 2.4 GB to the default `models/fp16` folder, including the matching tokenizer.
 
 ```sh
-shasum -a 256 -c IrodoriKit-0.2.0-macos-arm64.tar.gz.sha256
-tar -xzf IrodoriKit-0.2.0-macos-arm64.tar.gz
-export PATH="$PWD/IrodoriKit-0.2.0/bin:$PATH"
+brew install hf
+MODELS="${IRODORI_HOME:-$HOME/Library/Application Support/IrodoriKit}/models"
+hf download mlx-community/Irodori-TTS-v5-Small-fp16 \
+  --revision 9979d5f4ee39f402815b32dd55e334a848c206bb \
+  config.json model.safetensors tokenizer/tokenizer.json tokenizer/tokenizer_config.json \
+  --local-dir "$MODELS/fp16"
+```
+
+`MODELS` is a convenience for the download command. You can close this shell afterwards. By default both executables use `~/Library/Application Support/IrodoriKit`, including when launched from another directory.
+
+### Prepare the decoder
+
+Copy this block as a unit. The download selects about 153 MB of decoder files. The first command captures the local snapshot path. The second creates a self-contained `models/standard` directory with the required graphs and shared weights.
+
+```sh
+CODEC_SOURCE="$(hf download AILogDev/Irodori-TTS-v5-Small-MF-CoreML \
+  --revision v0.1.0 --include 'fp16/decoder*.mlmodelc/*' --quiet)"
+irodori prepare decoder --input "$CODEC_SOURCE"
+```
+
+The original snapshot stays unchanged. Preparation writes to a new destination and refuses to overwrite existing files. If that directory already exists, check it with `irodori doctor`. See [other decoders and custom paths](Models.md#audio-decoders) if you need a different setup.
+
+## Speak and listen
+
+```sh
+irodori doctor
+irodori speak --text 'こんにちは！' --play
+```
+
+`doctor` shows the checkpoint, tokenizer, decoder, output location and weight precision. Look for `Required files found`. The first synthesis can take longer while the model loads and Core ML specializes its graphs.
+
+`--play` plays the generated WAV through the Mac's current audio output. The command prints JSON with a path in `files[0].path`, duration and timing. To save a named file in the current directory, choose an unused filename.
+
+```sh
+irodori speak --text 'おはようございます。' --out greeting.wav
+```
+
+The default WAV is mono, 48 kHz, 16-bit PCM. Audio and jobs stay under `~/Library/Application Support/IrodoriKit/artifacts`. Once the files are in place, synthesis works offline.
+
+For machine-readable diagnostics, run `irodori info`. A complete default setup has an empty `assets.missing` array, no `assets.issue` and `"fp16"` in both `assets.precision` and `precision`. If a step fails, see [troubleshooting](Troubleshooting.md).
+
+## Existing installations
+
+Finish pending jobs with their original runtime before upgrading. [Recovery](Jobs.md#versioning-and-recovery) checks the saved runtime version. Completed files remain readable.
+
+```sh
+brew upgrade wybxc/tap/irodorikit
 irodori --version
 ```
 
-Keep the complete directory together, including the bundles beside both executables. The archive is ad hoc signed and has no Apple notarization. If macOS blocks it, use the source build below. The model, voice adapters and recordings are separate.
+If you already used `IRODORI_HOME`, keep it. Neither models nor recordings need to move. Individual paths such as `--model`, `--codec` and `--output` override the defaults. See [path selection](Models.md#file-layout) for details.
+
+Version 0.2 also supported `models/` and `artifacts/` relative to the working directory. To reuse that layout, run the following in the directory that contains those folders. Set the same absolute root in other shells or MCP hosts that need it.
+
+```sh
+export IRODORI_HOME="$PWD"
+irodori doctor
+```
+
+## Next steps
+
+[Audition and batch commands](CLI.md) · [Custom models, LoRA and reference audio](Models.md) · [Recording jobs](Jobs.md) · [Connect an agent](MCP.md) · [Embed the Swift libraries](Swift.md)
+
+## Release archive
+
+Download the macOS arm64 archive and its checksum from [GitHub Releases](https://github.com/Wybxc/IrodoriKit/releases). In the download directory, verify the checksum before extracting the archive.
+
+```sh
+shasum -a 256 -c IrodoriKit-0.3.0-macos-arm64.tar.gz.sha256
+tar -xzf IrodoriKit-0.3.0-macos-arm64.tar.gz
+export PATH="$PWD/IrodoriKit-0.3.0/bin:$PATH"
+irodori --version
+```
+
+Keep the whole `bin` directory together, including its bundles and the relative `mlx.metallib` link. The Homebrew formula and archive use the same ad hoc signed binaries. They have no Apple notarization. If your system policy blocks execution, consider a source build.
 
 ## Build from source
 
-Install Xcode with Swift 6.3 or later and the Metal Toolchain. Xcode compiles the shaders required by MLX. The release build uses the package's pinned dependency graph and [precision settings](../Config/MLX.xcconfig).
+Install Xcode with Swift 6.3 or later and the Metal Toolchain. From a directory where you want to keep the checkout, run the following.
 
 ```sh
 git clone https://github.com/Wybxc/IrodoriKit.git
@@ -42,48 +116,4 @@ export PATH="$PWD/.build/xcode/Build/Products/Release:$PATH"
 irodori --version
 ```
 
-## Prepare the default assets
-
-The [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) is an external tool used only to obtain files. If you already have [compatible local assets](Models.md), set `IRODORI_HOME` or pass `--models DIR` and skip this step. Review the [model card](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) and [codec repository](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML) before use.
-
-Use a fresh model directory. The first download is approximately 2.4 GB. The second fetches just the 48 kHz decoder graphs. The 768-wide graph shares its weights with the 128-wide graph, so the final copy is required for longer audio.
-
-```sh
-export IRODORI_HOME="$HOME/Library/Application Support/IrodoriKit"
-M="$IRODORI_HOME/models"
-mkdir -p "$M"
-
-hf download mlx-community/Irodori-TTS-v5-Small-fp16 \
-  --revision 9979d5f4ee39f402815b32dd55e334a848c206bb \
-  config.json model.safetensors tokenizer/tokenizer.json tokenizer/tokenizer_config.json \
-  --local-dir "$M/fp16"
-
-hf download AILogDev/Irodori-TTS-v5-Small-MF-CoreML --revision v0.1.0 \
-  --include 'fp16/decoder-stage1.mlmodelc/*' \
-  --include 'fp16/decoder_stage_0.mlmodelc/*' \
-  --include 'fp16/decoder_stage_2_2d_fixed_w128.mlmodelc/*' \
-  --include 'fp16/decoder_stage_2_2d_fixed_w768.mlmodelc/*' \
-  --include 'fp16/decoder_stage_3_2d_fixed_w1536.mlmodelc/*' \
-  --local-dir "$M/coreml"
-ln -s coreml/fp16 "$M/standard"
-mkdir -p "$M/standard/decoder_stage_2_2d_fixed_w768.mlmodelc/weights"
-cp "$M/standard/decoder_stage_2_2d_fixed_w128.mlmodelc/weights/weight.bin" \
-   "$M/standard/decoder_stage_2_2d_fixed_w768.mlmodelc/weights/weight.bin"
-```
-
-## Speak and listen
-
-```sh
-irodori info
-irodori speak --text 'おはようございます。今日はどこへ行きましょうか。' --seed 42
-```
-
-In `info`, look for `"missing":[]` and `"precision":"fp16"` inside `assets`. The first synthesis can be slower while Core ML specializes its graphs. Copy the first `files[].path` from the JSON result into `afplay "/path/to/0000.wav"`. With `jq` installed, you can also play a new clip directly.
-
-```sh
-afplay "$(irodori speak --text 'また明日。' | jq -r '.files[0].path')"
-```
-
-For new shells, keep `IRODORI_HOME` set. Archive and source installations also need the executable directory on `PATH`. Without `IRODORI_HOME` the commands use `models/` and `artifacts/` relative to the current directory. Explicit paths always win.
-
-Next, [design a voice](CLI.md), [record multiple takes](Jobs.md), [connect an agent](MCP.md) or [use the libraries](Swift.md). See [troubleshooting](Troubleshooting.md) for build and model errors.
+Xcode compiles the MLX Metal shaders with the [shared settings](../Config/MLX.xcconfig). For both manual installations, the `PATH` change above lasts for the current shell. Keep the executable directory on `PATH` in future sessions or call the commands by absolute path. Continue with [model setup](#prepare-the-default-assets).

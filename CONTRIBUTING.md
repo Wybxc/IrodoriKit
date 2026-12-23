@@ -16,7 +16,7 @@ The commands and resource bundles appear in `.build/xcode/Build/Products/Release
 
 ## Check a change
 
-The ordinary checks require no model files. Numerical tests use scoped CPU execution. The job tests inject a deterministic engine. The protocol check opens a temporary same-user socket and a private stdio process.
+The ordinary checks require no model files. Numerical tests use scoped CPU execution. The job tests inject a deterministic engine. The end-to-end check uses a small local fixture for decoder preparation, a temporary same-user socket and a private stdio process.
 
 ```sh
 xcodebuild test -scheme IrodoriKit-Package -configuration Release \
@@ -34,7 +34,8 @@ Use [local files](Docs/Models.md) that you have permission to use. The following
 
 ```sh
 export TEST_RUNNER_MLX_ENABLE_TF32=0
-export TEST_RUNNER_IRODORI_MODELS="$IRODORI_HOME/models"
+MODELS="${IRODORI_HOME:-$HOME/Library/Application Support/IrodoriKit}/models"
+export TEST_RUNNER_IRODORI_MODELS="$MODELS"
 export TEST_RUNNER_IRODORI_PRECISION=fp16
 export TEST_RUNNER_IRODORI_DECODER=standard
 xcodebuild test -scheme IrodoriKit-Package -configuration Release \
@@ -43,12 +44,12 @@ xcodebuild test -scheme IrodoriKit-Package -configuration Release \
   -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
 
 python3 Tests/EndToEnd/smoke.py .build/tests/Build/Products/Release \
-  --models "$IRODORI_HOME/models" --decoder standard
+  --models "$MODELS" --decoder standard
 ```
 
-Repeat with `fp32` and `fast` as appropriate. The real tests compare PCM and order across schedules, voice restoration, callback failure and reuse after cancellation. The end-to-end client covers actual WAV output and the difference between MCP task cancellation and a shared proxy disconnect.
+Repeat with `fp32` and `fast` as appropriate. To exercise loading FP32 weights as FP16, use `TEST_RUNNER_IRODORI_PRECISION=fp32` and `TEST_RUNNER_IRODORI_DTYPE=fp16`. The real tests compare PCM and order across schedules, voice restoration, callback failure and reuse after cancellation. The end-to-end client covers actual WAV output and the difference between MCP task cancellation and a shared proxy disconnect.
 
-Before a release, run both sample modes and check a clean extraction outside the checkout. For scheduling or numerical changes, include the relevant [paired benchmark](Benchmarks/README.md) and distinguish timing, waveform agreement and perceived quality. Keep latency thresholds and power assertions out of tests.
+Before a release, run both Swift example modes. From a clean directory outside the checkout, follow the [first installation](Docs/GettingStarted.md), inspect the resolved paths and test both playback and named WAV export. Verify a long enough clip to exercise the 768-wide graph (at least 2.56 seconds). Compare a direct snapshot with a prepared installation at the same seed. For scheduling or numerical changes, include the relevant [paired benchmark](Benchmarks/README.md) and distinguish timing, waveform agreement and perceived quality. Keep latency thresholds and power assertions out of tests.
 
 ## Compatibility
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.3.0
+
+### Installation and upgrade
+
+- The CLI and MCP server now use `~/Library/Application Support/IrodoriKit` by default. To reuse the previous working-directory layout, set `IRODORI_HOME` to its absolute path. [Upgrade instructions](Docs/GettingStarted.md#existing-installations) cover model files and pending jobs.
+- Prepare local decoder and reference graphs with `irodori prepare decoder` and `irodori prepare encoder`. Both also load directly from compatible upstream snapshots. No model files ship with the commands.
+- Use `irodori doctor` to check local setup. `irodori info` adds resolved paths for local clients and separates storage precision from runtime precision.
+- Play a line with `irodori speak --play` or export a named WAV with `--out FILE.wav`, including through a shared session.
+
+### Upstream models and integrations
+
+- `--model` accepts a directory or an individual upstream safetensors export. The tokenizer can be shared across checkpoints or selected with `--tokenizer`.
+- `--dtype fp16` and `--dtype fp32` cast weights in memory. `--precision` continues to select a subdirectory. Swift callers can set `EngineOptions.dtype` and `EngineOptions.tokenizer`.
+- Support compatible single-slot PEFT exports and wrapped saved duration heads. Reject incompatible MF and multi-head PDD generators in inspection and at load.
+- Job schema 1 adds optional `storage_precision` to the saved configuration. `precision` describes runtime weights. Finish existing version-bound jobs on their original runtime.
+
 ## 0.2.0
 
 First packaged release for macOS arm64.

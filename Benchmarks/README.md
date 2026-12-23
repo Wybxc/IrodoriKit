@@ -4,7 +4,7 @@ See the [paired M4 and M5 Pro results](../Docs/Performance.md) and the [publishe
 
 ## Run a paired experiment
 
-Start at the repository root with [local assets](../Docs/Models.md). These commands use the standard decoder and FP16 by default. Python 3.10 or later with the standard library is sufficient for analysis.
+Start at the repository root with [local assets](../Docs/Models.md). The benchmark uses the same model root as the CLI, with FP16 and the standard decoder by default. For a checkout with existing `models/`, set `export IRODORI_HOME="$PWD"` or pass `--models "$PWD/models"`. The logs below stay under the checkout. Python 3.10 or later with the standard library is sufficient for analysis.
 
 ```sh
 xcodebuild build -scheme irodori-bench -configuration Release \
@@ -20,7 +20,7 @@ python3 Benchmarks/analyze.py artifacts/six.jsonl --csv artifacts/six.csv
 python3 Benchmarks/analyze.py artifacts/sizes.jsonl
 ```
 
-Use `--precision fp32` or `--decoder fast` with the matching local assets. For order effects, pass `--input Benchmarks/workloads/short-long.json` and repeat with `long-short.json`. Keep each workload and decoder in its own log.
+Use `--precision fp32` or `--decoder fast` with the matching local assets. To measure FP32 storage with FP16 runtime weights, pass `--precision fp32 --dtype fp16`. Record both choices. For order effects, pass `--input Benchmarks/workloads/short-long.json` and repeat with `long-short.json`. Keep each workload and decoder in its own log.
 
 ## Measure a voice change
 
