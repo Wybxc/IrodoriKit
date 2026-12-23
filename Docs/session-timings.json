@@ -1,0 +1,62 @@
+{
+  "seconds": {
+    "fresh_stdio": [
+      1.48129,
+      1.09206,
+      1.18045,
+      0.87731,
+      0.78404,
+      0.81624,
+      0.81149
+    ],
+    "same_stdio": [
+      0.36957,
+      0.48343,
+      0.41165,
+      0.39576,
+      0.44383,
+      0.46767,
+      0.42074
+    ],
+    "fresh_proxy_warm_engine": [
+      0.45247,
+      0.66181,
+      0.63556,
+      0.52017,
+      0.60243,
+      0.52513,
+      0.38386
+    ]
+  },
+  "median_seconds": {
+    "fresh_stdio": 0.87731,
+    "same_stdio": 0.42074,
+    "fresh_proxy_warm_engine": 0.52513
+  },
+  "proxy_cold_seconds": 0.92102,
+  "proxy_reload_seconds": 0.65271,
+  "backend_rss_mib": {
+    "start": 11.703125,
+    "loaded": 2512.515625,
+    "idle": 120.421875
+  },
+  "job_32_seconds": {
+    "submit": 0.004852333018789068,
+    "first": 0.6403532499971334,
+    "complete": 14.631771957996534
+  },
+  "response_32": {
+    "batch": {
+      "result_bytes": 38972,
+      "structured_bytes": 18491
+    },
+    "receipt": {
+      "result_bytes": 906,
+      "structured_bytes": 403
+    },
+    "one_page": {
+      "result_bytes": 8918,
+      "structured_bytes": 3991
+    }
+  }
+}

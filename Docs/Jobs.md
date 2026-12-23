@@ -27,7 +27,7 @@ Local `status` reads the last saved state and committed rows. After a hard kill 
 
 ## One engine for multiple clients
 
-For a single long-lived MCP client, [direct stdio](../Examples/mcp.json) is sufficient. The client launches `irodori-mcp` and owns that process. The first inference loads the engine. Subsequent calls in the session reuse it. Closing stdin ends the private process, pauses unfinished jobs and releases model memory. Restart with the same output and settings to resume matching jobs.
+See [connection latency and memory measurements](Sessions.md) for a comparison on M5 Pro. For a single long-lived MCP client, [direct stdio](../Examples/mcp.json) is sufficient. The client launches `irodori-mcp` and owns that process. The first inference loads the engine. Subsequent calls in the session reuse it. Closing stdin ends the private process, pauses unfinished jobs and releases model memory. Restart with the same output and settings to resume matching jobs.
 
 For repeated CLI calls, multiple MCP clients or work that must outlive a client, start one foreground service. Use a short path in a private directory. Darwin allows up to 103 UTF-8 bytes for the socket path.
 

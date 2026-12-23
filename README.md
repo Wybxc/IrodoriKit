@@ -104,7 +104,7 @@ For a shared foreground service, run the following command and use [Examples/mcp
     --speakers Examples/speakers.json --idle-seconds 300
 ```
 
-See [Recording jobs and local sessions](Docs/Jobs.md) for JSONL plans, incremental consumption, CLI controls, task negotiation, adapter grouping, retries, pickup recordings and `picks.json`.
+See [Recording jobs and local sessions](Docs/Jobs.md) for JSONL plans, incremental consumption, CLI controls, task negotiation, adapter grouping, retries, pickup recordings and `picks.json`. [Session measurements](Docs/Sessions.md) compare process restarts, warm reuse, idle memory and tool result sizes.
 
 `irodori_info.mode` reports the server's configured default. The optional top-level `mode` on `irodori_batch` or `irodori_submit` overrides it for one call. Omit the field to inherit the server setting, or send `"auto"` to apply the automatic rule even when the server was started with a forced mode.
 
