@@ -1,6 +1,6 @@
 # MCP session measurements
 
-For one client that stays connected, reuse its stdio session. For frequent client restarts or work that needs to continue between clients, connect to a shared service. Both arrangements reuse the same engine implementation. See [setup and lifecycle](Jobs.md#one-engine-for-multiple-clients).
+For one client that stays connected, reuse its stdio session. For frequent client restarts or work that needs to continue between clients, connect to a shared service. Both arrangements reuse the same engine implementation. See [setup and lifecycle](MCP.md#shared-service).
 
 ## Latency to a complete clip
 
@@ -30,10 +30,6 @@ On the warm service, the 32-item job returned its receipt in 4.9 ms. The first r
 
 The receipt plus one completed page used 74.8% fewer bytes than the synchronous result. This compares compactly re-encoded tool results including their compatibility text blocks, excluding JSON-RPC envelopes, request bodies and any intermediate polls. Reading many small pages adds per-page overhead. A local consumer can follow `results.jsonl` without repeated MCP calls. Output path lengths affect sizes. Full per-item metrics remain on disk.
 
-## Reproduce
+## Historical measurements
 
-Use a Release build with locally prepared `fp16` and `standard` assets. The script uses short temporary paths, removes its test output on exit and checks that the waveforms match. [Raw measurements](session-timings.json) include individual latencies.
-
-```sh
-python3 Scripts/session_bench.py .build/xcode/Build/Products/Release --rounds 7
-```
+The [raw measurements](../Benchmarks/Results/session-timings.json) include the individual latencies. The [source snapshot for this experiment](https://github.com/Wybxc/IrodoriKit/tree/adf2cf87779d7033af78a1b5bd9960a47fad4291) includes the session benchmark and its client. Use that revision with the FP16 model and standard decoder to reproduce the seven-round experiment. Message sizes describe the protocol at that revision.

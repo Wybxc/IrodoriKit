@@ -14,7 +14,7 @@ Porting the original sampler to Core ML looks feasible in principle. It would re
 
 ## M5 Pro comparison on the original model
 
-A separate local harness called the MLX port's `fromModelDirectory` once and then `generateV5` for each of [six lines](../Benchmarks/lines.json). Both implementations used the same weights for each precision, fixed seeds and lengths, 26 seconds of audio, 40 flow steps, 48 kHz output, MLX Swift 0.33.0, and `MLX_ENABLE_TF32=0`. No LoRA, caption or reference recording was used. All times exclude loading, the warm-up batch and file writes.
+A separate local harness called the MLX port's `fromModelDirectory` once and then `generateV5` for each of [six lines](../Benchmarks/workloads/lines.json). Both implementations used the same weights for each precision, fixed seeds and lengths, 26 seconds of audio, 40 flow steps, 48 kHz output, MLX Swift 0.33.0, and `MLX_ENABLE_TF32=0`. No LoRA, caption or reference recording was used. All times exclude loading, the warm-up batch and file writes.
 
 | Weight precision | External MLX port, serial s | IrodoriKit serial s | IrodoriKit pipeline s |
 |---|---:|---:|---:|

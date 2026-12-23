@@ -7,7 +7,21 @@
 - The standard 48 kHz decoder has enough work to overlap. With the lightweight 24 kHz decoder the opportunity is much smaller. Choose the codec based on output needs.
 - Power measurements cover the whole chip. The same Mac can give substantially different results under different workloads.
 
-[Per-pair times](paired-times.csv) · [Stage and power means](stage-means.csv) · [Decoder routing trials](decoder-routing.csv) · [Reproduction instructions](../Benchmarks/README.md)
+[Per-pair times](../Benchmarks/Results/paired-times.csv) · [Stage and power means](../Benchmarks/Results/stage-means.csv) · [Decoder routing trials](../Benchmarks/Results/decoder-routing.csv) · [Reproduction instructions](../Benchmarks/README.md)
+
+## Release build check
+
+A separate M5 Pro session used the v0.2.0 Release configuration with coverage disabled, the six-line FP16 workload, 48 kHz decoding, no adapter or reference, and six alternating pairs after warm-up. The [individual trials](../Benchmarks/Results/release-m5-pro.csv) include 100 ms macmon readings summarized per trial. Wall time excludes loading and output serialization.
+
+| Mean per batch | Serial | Pipeline |
+|---|---:|---:|
+| Time to produce 26 s | 2.839 s | 2.286 s |
+| RTF | 0.109 | 0.088 |
+| First complete waveform | 456 ms | 476 ms |
+| Chip power | 47.51 W | 58.10 W |
+| Chip energy per second of audio | 5.19 J | 5.11 J |
+
+The pipeline won all six pairs. The median paired reduction was 18.05%. The mean MLX interval grew by 79.5 ms, yet batch time fell by 552.9 ms. Average whole-chip power rose while energy per audio second changed little. These observations do not isolate a power limit, cache effect or other system load. Keep this run separate from the earlier two-machine study below. Background activity and thermal conditions vary between sessions.
 
 ## Scaling with queue depth
 
@@ -32,7 +46,7 @@ For equal-length clips, let C be CPU preparation time, G MLX time and D decode t
 
 ## Two lines with different lengths
 
-The same [short and long utterances](../Benchmarks/short-long.json) also ran in the [opposite order](../Benchmarks/long-short.json) with FP16 and the standard decoder. Both orders produce eight seconds of audio. In each batch only the first decode can overlap the next MLX pass. Each order had its own warm-up and ten alternating serial/pipeline pairs.
+The same [short and long utterances](../Benchmarks/workloads/short-long.json) also ran in the [opposite order](../Benchmarks/workloads/long-short.json) with FP16 and the standard decoder. Both orders produce eight seconds of audio. In each batch only the first decode can overlap the next MLX pass. Each order had its own warm-up and ten alternating serial/pipeline pairs.
 
 | Chip | Seconds in order | Batch s | Savings | Wins | First waveform ms | Chip J/audio s |
 |---|---|---:|---:|---:|---:|---:|
@@ -45,7 +59,7 @@ On the M4, the first decode took 66 ms in the short-first serial run and 282 ms 
 
 ## Separate runs with different workloads
 
-The [six-line set](../Benchmarks/lines.json) totals 26 seconds of speech. The [two-line set](../Benchmarks/twins.json) repeats the first four-second line twice. The two-line measurements here and the size sweep above use separate sessions. Differences between sessions are useful context for small samples.
+The [six-line set](../Benchmarks/workloads/lines.json) totals 26 seconds of speech. The [two-line set](../Benchmarks/workloads/twins.json) repeats the first four-second line twice. The two-line measurements here and the size sweep above use separate sessions. Differences between sessions are useful context for small samples.
 
 | Chip | Checkpoint, codec, lines | Batch s | Savings | Wins | First waveform ms | Chip J/audio s |
 |---|---|---:|---:|---:|---:|---:|
@@ -104,8 +118,10 @@ These before/after runs used different sessions and include a change to build in
 ## Method and limitations
 
 - Apple M4, 10 CPU cores, 10 GPU cores, 16 GB, macOS 26.7.3, Xcode 27.2. Apple M5 Pro, 18 CPU cores, 20 GPU cores, 24 GB, macOS 27.3, Xcode 27.3. Low Power Mode was off. Neither machine was a controlled laboratory environment.
-- Xcode Release, MLX Swift 0.33.0, `MLX_ENABLE_TF32=0`, [pinned local assets](../Scripts/models.json), fixed seeds, no adapter changes or reference recordings. Exact software, power mode, other applications, cooling and sentence lengths affect the results.
+- Xcode Release, MLX Swift 0.33.0, `MLX_ENABLE_TF32=0`, [pinned local assets](Models.md), fixed seeds, no adapter changes or reference recordings. Exact software, power mode, other applications, cooling and sentence lengths affect the results.
 - One warm-up batch per run, then paired schedules with alternating order. Each batch includes CPU preprocessing through the last returned audio buffer. No loading, file writes, playback, MCP transport or user waiting time. First output is the time to the first complete internal waveform. The Swift callback can deliver it immediately. The CLI and MCP tools return their manifests only after the whole batch completes.
 - [macmon 0.12.3](https://github.com/vladkens/macmon/releases/tag/v0.12.3) sampled every 100 ms. Energy per audio second integrates estimated chip power by elapsed time and divides by total output duration. No idle baseline was subtracted. Brief operations can be shorter than a sampling window.
 - In the CSVs, `main` is FP16 with the standard codec on six lines. `fast` and `fp32` each change one setting from this workload. `twins` and `sizes` are repeated four-second lines. The `old-` prefix denotes the earlier runtime. The stage means cover the revised sampler only. Empty fields indicate unavailable metrics. Per-pair durations are rounded to the available precision.
 - These small paired samples describe these runs. They do not establish a universal batch threshold or a device-independent performance ranking.
+
+The [source snapshot for the placement experiment](https://github.com/Wybxc/IrodoriKit/tree/adf2cf87779d7033af78a1b5bd9960a47fad4291) retains the device inspection utility and original asset list. See the [current benchmark guide](../Benchmarks/README.md) for paired timing and optional power measurement.

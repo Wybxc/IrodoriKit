@@ -38,7 +38,7 @@ func trial(_ engine: IrodoriEngine, _ items: [SpeechRequest], _ pair: Int, _ mod
 do {
     configureCommandPrecision()
     let options = try Options(Array(CommandLine.arguments.dropFirst()), extra: ["input", "pairs", "sizes"])
-    let file = options.flags["input"] ?? "Benchmarks/lines.json"
+    let file = options.flags["input"] ?? "Benchmarks/workloads/lines.json"
     let requests = try JSONDecoder().decode([SpeechRequest].self, from: Data(contentsOf: URL(fileURLWithPath: file)))
     let pairs = Int(options.flags["pairs"] ?? "4") ?? 0
     guard pairs > 0, !requests.isEmpty else { throw Usage("Need positive --pairs and a nonempty batch") }

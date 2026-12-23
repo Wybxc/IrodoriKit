@@ -3,3 +3,8 @@
 MTL_FAST_MATH = NO
 MTL_MATH_MODE = SAFE
 MTL_MATH_FP32_FUNCTIONS = PRECISE
+
+// Xcode package schemes can enable LLVM coverage even for Release builds.
+// Instrumented kernels distort timing and leave profiling files in the host.
+ENABLE_CODE_COVERAGE[config=Release] = NO
+CLANG_COVERAGE_MAPPING[config=Release] = NO

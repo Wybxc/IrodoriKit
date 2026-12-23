@@ -1,0 +1,40 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check Xcode and Metal
+        run: |
+          xcodebuild -version
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Run numerical and job tests without model assets
+        run: |
+          xcodebuild test -scheme IrodoriKit-Package -configuration Release \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/xcode \
+            -xcconfig Config/MLX.xcconfig -disableAutomaticPackageResolution \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
+      - name: Check CLI and MCP transports
+        run: python3 Tests/EndToEnd/smoke.py .build/xcode/Build/Products/Release
+      - name: Build the independent Swift consumer
+        working-directory: Examples/SwiftClient
+        run: |
+          xcodebuild build -scheme IrodoriExample -configuration Release \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/xcode \
+            -xcconfig ../../Config/MLX.xcconfig CODE_SIGNING_ALLOWED=NO
