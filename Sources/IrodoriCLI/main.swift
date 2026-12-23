@@ -4,7 +4,8 @@ import IrodoriJobs
 import IrodoriKit
 
 let usage = """
-irodori info
+irodori info [--model-id ID]
+irodori load-model --connect SOCKET (--model-id ID | --path PATH) [--revision LABEL]
 irodori doctor                              Check local setup without loading weights
 irodori prepare decoder --input DIR [--type standard|fast] [--output DIR | --models DIR]
 irodori prepare encoder --input DIR [--output DIR | --models DIR]
@@ -20,7 +21,8 @@ irodori resume --job-id JOB [--after N]     Resume locally using the original op
 irodori cancel --connect SOCKET --job-id JOB
 irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen WAVs
 
---connect SOCKET       Share the engine of irodori-mcp --listen SOCKET
+--connect SOCKET       Share the service of irodori-mcp --listen SOCKET
+--model-id ID          Select a model for this call without changing the service default
 --play                 Play the WAV locally after synthesis (speak only)
 --out FILE.wav         Export a named WAV without overwriting an existing file (speak only)
 --request-id KEY       Idempotent submission. Use a new key for new input
@@ -32,16 +34,17 @@ irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen
 """
 
 private enum Command: String {
-    case info, doctor, speak, batch, run, submit, status, wait, resume, cancel, picks
+    case loadModel = "load-model", info, doctor, speak, batch, run, submit, status, wait, resume, cancel, picks
 
     var flags: Set<String> {
         switch self {
-        case .info: ["connect"]
-        case .doctor: []
-        case .speak: ["connect", "text", "reading", "id", "speaker", "line-id", "take-id",
+        case .info: ["connect", "model-id"]
+        case .loadModel: ["connect", "model-id", "path", "revision"]
+        case .doctor: ["model-id"]
+        case .speak: ["connect", "model-id", "text", "reading", "id", "speaker", "line-id", "take-id",
                       "voice", "ref", "style", "lora", "seed", "seconds", "out", "play"]
-        case .batch: ["connect", "input"]
-        case .run, .submit: ["connect", "input", "plan", "request-id", "parent-job-id",
+        case .batch: ["connect", "input", "model-id"]
+        case .run, .submit: ["connect", "model-id", "input", "plan", "request-id", "parent-job-id",
                             "retry-of", "order", "analyze", "format"]
         case .status: ["connect", "job-id", "after", "limit", "wait-ms"]
         case .wait: ["connect", "job-id", "after", "format"]
@@ -77,7 +80,7 @@ private struct Invocation {
             guard local.isEmpty && !options.hasRegistrations else {
                 throw Usage("Configure models, aliases, plans and output on the server when using --connect")
             }
-        } else if [.submit, .wait, .cancel].contains(action) {
+        } else if [.loadModel, .submit, .wait, .cancel].contains(action) {
             throw Usage("\(action.rawValue) requires --connect SOCKET. Use run or resume for local rendering.")
         }
         guard ["jsonl", "json"].contains(flags["format"] ?? "jsonl") else {
@@ -116,7 +119,7 @@ private struct Invocation {
 
     func short() throws -> ShortBatch {
         if command == .batch {
-            return try ShortBatch(items: read(required("input")), mode: mode)
+            return try ShortBatch(items: read(required("input")), mode: mode, modelID: flags["model-id"])
         }
         var line = Line(text: try required("text"))
         line.id = flags["id"]
@@ -130,12 +133,13 @@ private struct Invocation {
         line.reference = flags["ref"]
         line.seed = try number("seed")
         line.seconds = try number("seconds")
-        return ShortBatch(items: [line], mode: mode)
+        return ShortBatch(items: [line], mode: mode, modelID: flags["model-id"])
     }
 
     func submission() throws -> Submission {
         var request = Submission()
         request.items = try flags["input"].map(read)
+        request.modelID = flags["model-id"]
         request.plan = flags["plan"]
         request.requestID = flags["request-id"]
         request.parentJobID = flags["parent-job-id"]
@@ -171,10 +175,15 @@ private struct Invocation {
     func execute(_ endpoint: Endpoint) async throws -> Int32 {
         switch command {
         case .info:
-            try await write(endpoint.info(options.configuration))
+            try await write(endpoint.info(options))
+        case .loadModel:
+            let path = flags["path"].map { URL(fileURLWithPath: $0).standardizedFileURL.path }
+            let request = LoadModel(modelID: flags["model-id"], path: path, revision: flags["revision"])
+            try await write(endpoint.loadModel(request))
         case .doctor:
-            let report = options.engine.inspect()
-            try output.write(contentsOf: Data(setupSummary(options, report).utf8))
+            let target = try options.selected
+            let report = target.engine.inspect()
+            try output.write(contentsOf: Data(setupSummary(target, report).utf8))
             return report.missing.isEmpty && report.issue == nil ? 0 : 1
         case .speak, .batch:
             let target = try flags["out"].map(wavDestination)

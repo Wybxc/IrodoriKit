@@ -13,7 +13,7 @@ func start(_ args: [String]) async throws {
     }
     let options = try Options(args, extra: ["listen", "idle-seconds", "queue-limit"])
     let listener = try options.flags["listen"].map(LocalSocket.Listener.init)
-    let service = InferenceService(options.configuration)
+    let service = InferenceService(models: options.models)
     if listener == nil { try await service.recoverIfAvailable() }
     else { try await service.startJobs() }
     do {
@@ -39,6 +39,10 @@ if args == ["--version"] {
     irodori-mcp --connect SOCKET           Forward stdio to that service
     \(Options.help)
     \(Options.serviceHelp)
+
+    Use irodori_load_model with a local path or model_id, then pass its model_id to synthesis.
+    For expressive speech or a wordless reaction, check the target's delivery in irodori_info.
+    \(DeliveryGuide.documentation)
     """)
 } else {
     do { try await start(args) }

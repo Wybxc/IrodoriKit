@@ -19,9 +19,34 @@ package func reserveJSONOutput() throws -> FileHandle {
 package struct ShortBatch: Codable, Sendable {
     package let items: [Line]
     package let mode: BatchMode?
-    package init(items: [Line], mode: BatchMode?) {
+    package let modelID: String?
+    package init(items: [Line], mode: BatchMode?, modelID: String? = nil) {
         self.items = items
         self.mode = mode
+        self.modelID = modelID
+    }
+    private enum CodingKeys: String, CodingKey { case items, mode, modelID = "model_id" }
+}
+
+package struct LoadModel: Codable, Sendable {
+    package let modelID, path, revision: String?
+
+    package init(modelID: String?, path: String?, revision: String? = nil) {
+        self.modelID = modelID
+        self.path = path
+        self.revision = revision
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case modelID = "model_id", path, revision = "model_revision"
+    }
+
+    package func load(on service: InferenceService) async throws -> ServiceInfo {
+        if let modelID, path == nil, revision == nil { return try await service.loadModel(modelID) }
+        guard modelID == nil, let path, path.hasPrefix("/"), !path.utf8.contains(0) else {
+            throw Usage("Supply either model_id or an absolute local path. model_revision applies only to path.")
+        }
+        return try await service.loadModel(at: URL(fileURLWithPath: path), revision: revision ?? "local")
     }
 }
 
@@ -37,11 +62,13 @@ package struct Inventory: Codable, Sendable {
     let connection: String
     let maxBatch: Int
     let paths: [String: String]?
+    let delivery: DeliveryGuide?
 
     package init(_ info: ServiceInfo, connection: String, local: ServiceConfiguration? = nil) {
         self.info = info
         self.connection = connection
         maxBatch = Self.shortLimit
+        delivery = DeliveryGuide.forVersion(info.modelVersion)
         paths = local.map { config in
             let engine = config.engine
             return [
@@ -54,7 +81,7 @@ package struct Inventory: Codable, Sendable {
         }
     }
 
-    private enum CodingKeys: CodingKey { case connection, maxBatch, paths }
+    private enum CodingKeys: CodingKey { case connection, maxBatch, paths, delivery }
 
     package init(from decoder: Decoder) throws {
         info = try ServiceInfo(from: decoder)
@@ -62,6 +89,7 @@ package struct Inventory: Codable, Sendable {
         connection = try values.decode(String.self, forKey: .connection)
         maxBatch = try values.decode(Int.self, forKey: .maxBatch)
         paths = try values.decodeIfPresent([String: String].self, forKey: .paths)
+        delivery = try values.decodeIfPresent(DeliveryGuide.self, forKey: .delivery)
     }
 
     package func encode(to encoder: Encoder) throws {
@@ -70,5 +98,6 @@ package struct Inventory: Codable, Sendable {
         try values.encode(connection, forKey: .connection)
         try values.encode(maxBatch, forKey: .maxBatch)
         try values.encodeIfPresent(paths, forKey: .paths)
+        try values.encodeIfPresent(delivery, forKey: .delivery)
     }
 }

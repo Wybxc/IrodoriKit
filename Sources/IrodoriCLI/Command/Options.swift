@@ -27,17 +27,17 @@ package enum CommandPaths {
 }
 
 package struct Options: Sendable {
-    package let configuration: ServiceConfiguration
+    package let models: ServiceModels
     package let flags: [String: String]
-    package var engine: EngineOptions { configuration.engine }
-    package var mode: BatchMode { configuration.mode }
-    package var output: URL { configuration.output }
+    package var selected: ServiceConfiguration { get throws { try models.resolve(flags["model-id"]) } }
+    package let mode: BatchMode
+    package let output: URL
     package let hasRegistrations: Bool
 
     package static let help = """
-    --models DIR           Model root (default models/ under the data directory)
-    --precision fp16|fp32  Select the checkpoint subdirectory (default fp16)
-    --model PATH           Override with a local v5 Small RF directory or .safetensors file
+    --model ID=PATH        Register a checkpoint directory or .safetensors file (repeatable)
+    --models DIR           Discover named checkpoint folders and local codecs in DIR
+    --default-model ID     Use this ID when a request omits model_id
     --tokenizer DIR        Override the tokenizer/ directory
     --dtype fp16|fp32      Cast floating weights at load time (default preserves FP16 or FP32)
     --decoder standard|fast  Core ML 48 kHz (default) or 24 kHz
@@ -49,7 +49,7 @@ package struct Options: Sendable {
     --encoder-revision ID  Label a custom reference encoder
     --speakers FILE        JSON object mapping speaker names to aliases and defaults
     --plans DIR            Allow relative .json and .jsonl plans under this directory
-    --model-revision ID    Label a custom model revision in job snapshots
+    --model-revision [ID=]REV  Label a model revision in job snapshots (repeatable)
     --tokenizer-revision ID  Override the tokenizer revision (defaults to the model revision)
     --decoder-revision ID  Label a custom decoder revision
     --mode auto|serial|pipeline  Default auto pipelines 2+ standard items, otherwise serial
@@ -64,12 +64,14 @@ package struct Options: Sendable {
     """
 
     package init(_ args: [String], extra: Set<String> = []) throws {
-        let common: Set<String> = ["models", "precision", "model", "decoder", "codec", "output", "mode",
-                                   "speakers", "plans", "model-revision", "decoder-revision", "tokenizer-revision",
+        let common: Set<String> = ["models", "default-model", "decoder", "codec", "output", "mode",
+                                   "speakers", "plans", "decoder-revision", "tokenizer-revision",
                                    "reference-cache", "encoder-revision", "encoder", "tokenizer", "dtype"]
         var values = [String: String]()
         var adapters = [String: URL]()
         var references = [String: URL]()
+        var named = [String: URL]()
+        var revisions = [String: String]()
         var args = args.makeIterator()
         while let arg = args.next() {
             if arg == "--play", extra.contains("play") {
@@ -80,12 +82,23 @@ package struct Options: Sendable {
                 throw Usage("Expected --option value for \(arg)")
             }
             let key = String(arg.dropFirst(2))
-            if key == "adapter" || key == "reference" {
+            if key == "model-revision" {
+                let pair = value.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                let id = pair.count == 2 ? String(pair[0]) : ""
+                guard let label = pair.last, !label.isEmpty, pair.count == 1 || !id.isEmpty,
+                      revisions.updateValue(String(label), forKey: id) == nil else {
+                    throw Usage("Use --model-revision [ID=]REV once per model")
+                }
+            } else if key == "adapter" || key == "reference" || key == "model" {
                 let pair = value.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 guard pair.count == 2, !pair[0].isEmpty, !pair[1].isEmpty else { throw Usage("Use \(arg) NAME=PATH") }
                 let name = String(pair[0])
                 let file = URL(fileURLWithPath: String(pair[1]))
-                let prior = key == "adapter" ? adapters.updateValue(file, forKey: name) : references.updateValue(file, forKey: name)
+                let prior = switch key {
+                case "model": named.updateValue(file, forKey: name)
+                case "adapter": adapters.updateValue(file, forKey: name)
+                default: references.updateValue(file, forKey: name)
+                }
                 if prior != nil { throw Usage("Duplicate \(arg) alias") }
             } else {
                 guard common.contains(key) || extra.contains(key), values.updateValue(value, forKey: key) == nil else {
@@ -94,36 +107,55 @@ package struct Options: Sendable {
             }
         }
         let root = CommandPaths.models(values["models"])
-        let precision = values["precision"] ?? "fp16"
+        hasRegistrations = !adapters.isEmpty || !references.isEmpty || !named.isEmpty || !revisions.isEmpty
+        let directory = named.isEmpty || values["models"] != nil ? root : nil
+        // With no registrations the standard installation uses fp16. Keep it
+        // inspectable even before the user has installed any files.
+        var defaultID = values["default-model"]
+        if defaultID == nil {
+            if named.count == 1 { defaultID = named.keys.first }
+            else if named.isEmpty && (values["models"] == nil ||
+                FileManager.default.isReadableFile(atPath: root.appending(path: "fp16/model.safetensors").path)) {
+                defaultID = "fp16"
+            }
+        }
+        if let revision = revisions.removeValue(forKey: "") {
+            guard let defaultID, revisions.updateValue(revision, forKey: defaultID) == nil else {
+                throw Usage("Specify a unique --model-revision ID=REV")
+            }
+        }
+        if let directory {
+            for (id, pin) in ["fp16": "9979d5f4ee39f402815b32dd55e334a848c206bb",
+                              "fp32": "041d283300abd513046421c706165700e0b2c1dd"]
+                where revisions[id] == nil && named[id] == nil {
+                revisions[id] = pin
+            }
+            if defaultID == "fp16", named["fp16"] == nil, values["models"] == nil {
+                named["fp16"] = directory.appending(path: "fp16")
+            }
+        }
         let dtype = try values["dtype"].map {
             guard let value = WeightDType(rawValue: $0) else { throw Usage("Use --dtype fp16 or fp32") }
             return value
         }
-        if let path = values["model"], ["pt", "pth", "bin"].contains(URL(fileURLWithPath: path).pathExtension) {
-            throw Usage("Use an exported v5 Small RF .safetensors checkpoint with --model")
-        }
-        guard ["fp16", "fp32"].contains(precision),
-              let decoder = AudioDecoder(rawValue: values["decoder"] ?? "standard"),
+        guard let decoder = AudioDecoder(rawValue: values["decoder"] ?? "standard"),
               let policy = BatchMode(rawValue: values["mode"] ?? "auto") else {
-            throw Usage("Invalid precision, decoder or mode")
+            throw Usage("Invalid decoder or mode")
         }
         flags = values
-        hasRegistrations = !adapters.isEmpty || !references.isEmpty
+        mode = policy
         guard let idle = Int(values["idle-seconds"] ?? "0"),
               let limit = Int(values["queue-limit"] ?? "8") else {
             throw Usage("Expected --idle-seconds 0...86400 and --queue-limit 1...128")
         }
-        let pinned = precision == "fp16" ? "9979d5f4ee39f402815b32dd55e334a848c206bb"
-                                        : "041d283300abd513046421c706165700e0b2c1dd"
-        let revision = values["model-revision"] ?? (values["model"] == nil ? pinned : "local")
         let speakers = try values["speakers"].map {
             try JSONDecoder().decode([String: Speaker].self, from: Data(contentsOf: URL(fileURLWithPath: $0)))
         } ?? [:]
         let plans = values["plans"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-        let output = values["output"].map { URL(fileURLWithPath: $0) }
+        output = values["output"].map { URL(fileURLWithPath: $0) }
             ?? CommandPaths.home.appending(path: "artifacts")
         let engine = EngineOptions(
-            model: values["model"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: precision),
+            model: root,
             codec: values["codec"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: decoder.rawValue),
             decoder: decoder, adapters: adapters, references: references,
             referenceEncoder: values["encoder"].map { URL(fileURLWithPath: $0) }
@@ -131,11 +163,13 @@ package struct Options: Sendable {
             referenceCache: values["reference-cache"].map { URL(fileURLWithPath: $0) },
             referenceEncoderRevision: values["encoder-revision"] ?? (values["encoder"] == nil ? "v0.1.0" : "local"),
             tokenizer: values["tokenizer"].map { URL(fileURLWithPath: $0) }, dtype: dtype)
-        configuration = try ServiceConfiguration(
+        let base = try ServiceConfiguration(
             engine: engine, output: output, mode: policy, speakers: speakers, plans: plans,
-            precision: values["model"] == nil ? precision : "unknown", modelRevision: revision,
+            precision: "unknown",
             tokenizerRevision: values["tokenizer-revision"] ?? (values["tokenizer"] == nil ? nil : "local"),
             decoderRevision: values["decoder-revision"] ?? (values["codec"] == nil ? "v0.1.0" : "local"),
             idleSeconds: idle, queueLimit: limit)
+        models = try ServiceModels(base: base, named: named, directory: directory,
+                                   defaultID: defaultID, revisions: revisions)
     }
 }

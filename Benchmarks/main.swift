@@ -37,7 +37,7 @@ func trial(_ engine: IrodoriEngine, _ items: [SpeechRequest], _ pair: Int, _ mod
 
 do {
     configureCommandPrecision()
-    let options = try Options(Array(CommandLine.arguments.dropFirst()), extra: ["input", "pairs", "sizes"])
+    let options = try Options(Array(CommandLine.arguments.dropFirst()), extra: ["input", "pairs", "sizes", "model-id"])
     let file = options.flags["input"] ?? "Benchmarks/workloads/lines.json"
     let requests = try JSONDecoder().decode([SpeechRequest].self, from: Data(contentsOf: URL(fileURLWithPath: file)))
     let pairs = Int(options.flags["pairs"] ?? "4") ?? 0
@@ -57,7 +57,7 @@ do {
         warmup = requests
     }
     let output = try reserveJSONOutput()
-    let engine = try await IrodoriEngine(options.engine)
+    let engine = try await IrodoriEngine(options.selected.engine)
     // Warm all sentence shapes and graphs. Pair -1 is excluded from analysis.
     try await trial(engine, warmup, -1, .pipeline, to: output)
     for pair in 0..<pairs {

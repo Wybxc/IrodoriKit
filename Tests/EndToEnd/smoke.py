@@ -155,11 +155,14 @@ def main():
         flags = ["--models", (args.models or Path(tmp)).resolve(), "--decoder", args.decoder, "--output", tmp]
         proxy = [server, "--connect", socket]
         with Session([server, *flags]) as direct:
-            assert direct.init.get("instructions")
+            assert "delivery.guide_url" in direct.init["instructions"]
             tools = direct.call("tools/list", {})["tools"]
             assert {t["name"] for t in tools} == {"irodori_" + name for name in
-                                                 ("info", "speak", "batch", "submit", "status", "cancel")}
-            assert direct.tool("info")["connection"] == "stdio"
+                                                 ("info", "load_model", "speak", "batch", "submit", "status", "cancel")}
+            info = direct.tool("info")
+            assert info["connection"] == "stdio" and not info["loaded"]
+            if not args.models:
+                assert not info["model_ids"] and "delivery" not in info
         flags += ["--speakers", examples / "speakers.json", "--plans", examples]
         with listening([server, *flags], socket), Session(proxy) as client:
             def command(name, *options, expected=0):
@@ -171,8 +174,17 @@ def main():
             assert info["connection"] == "unix" and not info["loaded"]
             assert "tasks" in client.init["capabilities"]
             if args.models:
+                assert info["model_version"] == "5" and info["delivery"]["profile"] == "irodori-v5"
+                checkpoint = args.models.resolve() / "fp16" / "model.safetensors"
+                loaded = client.tool("load_model", path=str(checkpoint))
+                target = loaded["model_id"]
+                assert loaded["loaded"] and target != info["default_model_id"]
+                assert command("info", "--model-id", target)["loaded"]
+                assert client.call("tools/list", {})["tools"] == tools
                 path = Path(tmp) / "test clip.wav"
-                clip = command("speak", "--text", "こんにちは。", "--seconds", "1.5", "--out", path)["files"][0]
+                result = command("speak", "--model-id", target, "--text", "こんにちは。", "--seconds", "1.5", "--out", path)
+                assert result["model_id"] == target
+                clip = result["files"][0]
                 assert Path(clip["path"]).samefile(path)
                 with wave.open(clip["path"]) as audio:
                     assert audio.getnframes() == clip["frames"] == int(info["sampleRate"] * 1.5)
@@ -181,6 +193,7 @@ def main():
                     "name": "irodori_batch", "_meta": {"progressToken": "preview"},
                     "arguments": {"items": items},
                 })
+                assert reply["structuredContent"]["model_id"] == info["default_model_id"]
                 assert [f["id"] for f in reply["structuredContent"]["files"]] == [item["id"] for item in items]
                 assert any(m["method"] == "notifications/progress" and
                            m["params"]["progressToken"] == "preview" for m in client.notifications)

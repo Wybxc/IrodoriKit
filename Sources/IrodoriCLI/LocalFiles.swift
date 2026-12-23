@@ -1,11 +1,13 @@
 import Foundation
 import IrodoriCommand
+import IrodoriJobs
 import IrodoriKit
 
-func setupSummary(_ options: Options, _ report: AssetReport) -> String {
+func setupSummary(_ options: ServiceConfiguration, _ report: AssetReport) -> String {
     let engine = options.engine
     let codec = CodecAssets(engine.decoder)
     var lines = [
+        "Model ID     \(options.modelID)",
         "Checkpoint   \(engine.checkpointFile.path)",
         "Tokenizer    \(engine.tokenizerDirectory.path)",
         "Decoder      \(codec.folder(in: engine.codec).path) (\(engine.decoder.sampleRate) Hz)",

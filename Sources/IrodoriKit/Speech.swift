@@ -1,7 +1,7 @@
 import Foundation
 
 public enum IrodoriRuntime {
-    public static let version = "0.3.1"
+    public static let version = "0.4.0-dev"
 }
 
 /// An alias is resolved against the engine's startup configuration, never as a client path.

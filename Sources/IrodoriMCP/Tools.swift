@@ -4,16 +4,60 @@ import IrodoriJobs
 import IrodoriKit
 import MCP
 
-private struct Empty: Decodable, Sendable {}
+private struct ModelQuery: Decodable, Sendable { let model_id: String? }
+
+// A client can skip JSON Schema validation. Never silently fall back to the
+// default model when an agent passed a path to the wrong tool.
+private struct ByID<Input: Decodable & Sendable>: Decodable, Sendable {
+    private enum Key: String, CodingKey { case path, modelPath = "model_path" }
+    let value: Input
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: Key.self)
+        guard !fields.contains(.path), !fields.contains(.modelPath) else {
+            throw Usage("Pass path to irodori_load_model first, then use the returned model_id here.")
+        }
+        value = try Input(from: decoder)
+    }
+}
+
+/// A single audition has the same flat fields as a line, plus its target.
+private struct Audition: Decodable, Sendable {
+    let line: Line
+    let modelID: String?
+
+    init(from decoder: Decoder) throws {
+        line = try Line(fieldsFrom: decoder)
+        modelID = try ModelQuery(from: decoder).model_id
+    }
+}
 
 private enum Schema {
+    static let modelID: Value = [
+        "type": "string", "minLength": 1,
+        "description": "Target from irodori_info or irodori_load_model. Synthesis uses the configured default if omitted. Omit on retry_of.",
+    ]
+    static let query: Value = [
+        "type": "object", "properties": ["model_id": modelID], "additionalProperties": false,
+    ]
+    static let load: Value = [
+        "type": "object", "properties": [
+            "model_id": modelID,
+            "path": ["type": "string", "pattern": "^/",
+                     "description": "Absolute path on the server to a trusted local checkpoint directory or .safetensors file."],
+            "model_revision": ["type": "string", "minLength": 1,
+                               "description": "Optional revision label for a path. Change it when replacing weights in place."],
+        ],
+        "oneOf": [["required": ["model_id"]], ["required": ["path"]]],
+        "dependentRequired": ["model_revision": ["path"]],
+        "additionalProperties": false,
+    ]
     static let mode: Value = [
         "type": "string", "enum": ["auto", "serial", "pipeline"],
         "description": "Override scheduling for this call. Auto pipelines 2+ standard items.",
     ]
-    static let line: Value = [
-        "type": "object",
-        "properties": [
+    static func line(single: Bool = false) -> Value {
+        var fields: [String: Value] = [
             "text": ["type": "string", "minLength": 1, "description": "Japanese transcript to keep with the take."],
             "reading": ["type": "string", "description": "Optional spoken form, including delivery tags."],
             "id": ["type": "string", "description": "Legacy caller label, never a path."],
@@ -27,19 +71,23 @@ private enum Schema {
             "seed": ["type": "integer", "description": "Default 0."],
             "seconds": ["type": "number", "minimum": 0.5, "maximum": 60,
                         "description": "Omit for predicted duration unless supplied by speaker."],
-        ],
-        "required": ["text"], "additionalProperties": false,
-    ]
+        ]
+        if single { fields["model_id"] = modelID }
+        return ["type": "object", "properties": .object(fields),
+                "required": ["text"], "additionalProperties": false]
+    }
     static let batch: Value = [
         "type": "object", "properties": [
-            "items": ["type": "array", "items": line, "minItems": 1, "maxItems": .int(Inventory.shortLimit)],
+            "model_id": modelID,
+            "items": ["type": "array", "items": line(), "minItems": 1, "maxItems": .int(Inventory.shortLimit)],
             "mode": mode,
         ],
         "required": ["items"], "additionalProperties": false,
     ]
     static let submit: Value = [
         "type": "object", "properties": [
-            "items": ["type": "array", "items": line, "minItems": 1, "maxItems": .int(Plans.maxItems)],
+            "model_id": modelID,
+            "items": ["type": "array", "items": line(), "minItems": 1, "maxItems": .int(Plans.maxItems)],
             "plan": ["type": "string", "description": "Relative .json or .jsonl name under the registered plans directory."],
             "request_id": ["type": "string", "description": "Reuse a key only for the same plan and model revision."],
             "parent_job_id": ["type": "string", "description": "Previous job for a new selection of pickup takes."],
@@ -113,8 +161,15 @@ private func submit(_ request: Submission, service: InferenceService, task: Task
 }
 
 func makeServer(_ service: InferenceService, connection: String) async -> Server {
+    let guidance = """
+        Use plain text for neutral speech. For expressive delivery or wordless reactions, check the target's \
+        delivery in irodori_info or irodori_load_model. Read delivery.guide_url once per model revision when \
+        available, or use delivery.guide offline. Guide: \(DeliveryGuide.documentation)
+        """
     let server = Server(name: "irodori", version: IrodoriRuntime.version, instructions: """
-        Use irodori_info for available speaker and voice aliases. For one clip use irodori_speak, \
+        Use irodori_info to discover models and voice aliases. Load a trusted local path with irodori_load_model. \
+        Pass the same model_id to synthesis. Loading never changes the default. \(guidance)
+        For one clip use irodori_speak, \
         for up to 32 synchronous clips use irodori_batch. For a recording round use irodori_submit \
         with stable line_id and take_id values. Save job_id. Replay the same request_id only with \
         unchanged input. Poll irodori_status from after=0, then use next_cursor until the job is \
@@ -125,33 +180,49 @@ func makeServer(_ service: InferenceService, connection: String) async -> Server
     let manager = TaskManager()
     await server.serveTasks(with: manager)
     await server.addTool(
-        Tool(name: "irodori_info", description: "List available speakers, aliases, precision, queue and engine state.",
-             inputSchema: ["type": "object", "additionalProperties": false], annotations: [.readOnly]),
-        arguments: Empty.self, output: Inventory.self
-    ) { _, _ in await Inventory(service.info(), connection: connection) }
+        Tool(name: "irodori_info", description: "List model IDs, default, resident engine and queue. Inspect a model_id for assets, voices and delivery guidance without loading weights. \(guidance)",
+             inputSchema: Schema.query, annotations: [.readOnly]),
+        arguments: ByID<ModelQuery>.self, output: Inventory.self
+    ) { request, _ in
+        if let id = request.value.model_id {
+            return try await Inventory(service.info(modelID: id), connection: connection)
+        }
+        return await Inventory(service.info(), connection: connection)
+    }
     await server.addTool(
-        Tool(name: "irodori_speak", description: "Synthesize a Japanese audition. Return a local WAV path and timing.",
-             inputSchema: Schema.line),
-        arguments: Line.self, output: BatchResult.self
-    ) { line, context in try await service.run([line], progress: progress(context)) }
+        Tool(name: "irodori_load_model",
+             description: "Load a trusted local path or prewarm a registered model_id. Use the returned model_id for synthesis. The service default stays fixed. \(guidance)",
+             inputSchema: Schema.load),
+        arguments: LoadModel.self, output: Inventory.self
+    ) { request, _ in
+        try await Inventory(request.load(on: service), connection: connection)
+    }
     await server.addTool(
-        Tool(name: "irodori_batch", description: "Generate 1–32 WAVs synchronously in input order. For durable work use irodori_submit.",
+        Tool(name: "irodori_speak", description: "Synthesize a Japanese audition. Return a local WAV path and timing. \(guidance)",
+             inputSchema: Schema.line(single: true)),
+        arguments: ByID<Audition>.self, output: BatchResult.self
+    ) { request, context in
+        try await service.run([request.value.line], modelID: request.value.modelID, progress: progress(context))
+    }
+    await server.addTool(
+        Tool(name: "irodori_batch", description: "Generate 1–32 WAVs in input order with one top-level model_id. For durable work use irodori_submit. \(guidance)",
              inputSchema: Schema.batch),
-        arguments: ShortBatch.self, output: BatchResult.self
-    ) { batch, context in
+        arguments: ByID<ShortBatch>.self, output: BatchResult.self
+    ) { request, context in
+        let batch = request.value
         guard (1...Inventory.shortLimit).contains(batch.items.count) else {
             throw Usage("Expected 1...32 items. Use irodori_submit for longer plans.")
         }
-        return try await service.run(batch.items, mode: batch.mode, progress: progress(context))
+        return try await service.run(batch.items, mode: batch.mode, modelID: batch.modelID, progress: progress(context))
     }
     await server.addTool(
         Tool(name: "irodori_submit",
-             description: "Queue one round of takes. Provide exactly one of items, plan or retry_of. Save job_id for status or cancellation.",
+             description: "Queue a round with one top-level model_id. Provide exactly one of items, plan or retry_of. Retry reuses the original model. Save job_id for status or cancellation. \(guidance)",
              inputSchema: Schema.submit, execution: .taskOptional),
-        arguments: Submission.self
+        arguments: ByID<Submission>.self
     ) { request, context in
         try await context.runAsTask(pollInterval: .milliseconds(500)) { task in
-            try await submit(request, service: service, task: task, manager: manager)
+            try await submit(request.value, service: service, task: task, manager: manager)
         }
     }
     await server.addTool(
