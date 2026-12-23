@@ -114,6 +114,33 @@ def task(client, count):
     return {"taskId": reply["task"]["taskId"]}
 
 
+def installation(cli, root):
+    """Exercise the local setup contract without downloading any weights."""
+    env = dict(os.environ, IRODORI_HOME=str(root / "data home"))
+    models = Path(env["IRODORI_HOME"]) / "models"
+    snapshot = root / "cache"
+    blob = root / "blob"
+    blob.write_bytes(b"fixture")
+    command = [cli, "prepare", "decoder", "--input", snapshot]
+    for graph in ("decoder_stage_0", "decoder-stage1", "decoder_stage_2_2d_fixed_w128",
+                  "decoder_stage_2_2d_fixed_w768", "decoder_stage_3_2d_fixed_w1536"):
+        for name in ("coremldata.bin", "model.mil", "weights/weight.bin"):
+            if "w768" in graph and "weights" in name:
+                continue
+            file = snapshot / "fp16" / (graph + ".mlmodelc") / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.symlink_to(blob)
+    result = json.loads(subprocess.check_output(command, env=env))
+    prepared = models / "standard"
+    assert Path(result["path"]).samefile(prepared)
+    assert not any(path.is_symlink() for path in prepared.rglob("*"))
+    wide = Path("decoder_stage_2_2d_fixed_w768.mlmodelc/weights/weight.bin")
+    assert (prepared / wide).read_bytes() == blob.read_bytes() and not (snapshot / "fp16" / wide).exists()
+    info = json.loads(subprocess.check_output([cli, "info"], env=env, cwd=root))
+    assert Path(info["paths"]["codec"]).samefile(prepared)
+    assert all(path.startswith("model/") for path in info["assets"]["missing"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bin", type=Path, help="folder containing irodori and irodori-mcp")
@@ -123,6 +150,7 @@ def main():
     cli, server = (args.bin.resolve() / name for name in ("irodori", "irodori-mcp"))
     # A short, private path fits Darwin's sockaddr_un even for a deep checkout.
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="irodori-") as tmp:
+        installation(cli, Path(tmp))
         socket = Path(tmp) / "voice.sock"
         flags = ["--models", (args.models or Path(tmp)).resolve(), "--decoder", args.decoder, "--output", tmp]
         proxy = [server, "--connect", socket]
@@ -141,7 +169,9 @@ def main():
             assert info["connection"] == "unix" and not info["loaded"]
             assert "tasks" in client.init["capabilities"]
             if args.models:
-                clip = command("speak", "--text", "こんにちは。", "--seconds", "1.5")["files"][0]
+                path = Path(tmp) / "test clip.wav"
+                clip = command("speak", "--text", "こんにちは。", "--seconds", "1.5", "--out", path)["files"][0]
+                assert Path(clip["path"]).samefile(path)
                 with wave.open(clip["path"]) as audio:
                     assert audio.getnframes() == clip["frames"] == int(info["sampleRate"] * 1.5)
                 reply = client.call("tools/call", {

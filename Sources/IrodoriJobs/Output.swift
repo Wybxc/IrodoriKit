@@ -7,7 +7,7 @@ public struct AudioFile: Codable, Sendable {
     public let takeID: String?
     public let speaker: String?
     public let index: Int
-    public let path: String
+    public package(set) var path: String
     public let frames: Int
     public let seconds: Double
     public let sampleRate: Int
@@ -21,7 +21,7 @@ public struct AudioFile: Codable, Sendable {
 }
 
 public struct BatchResult: Codable, Sendable {
-    public let files: [AudioFile]
+    public package(set) var files: [AudioFile]
     public let elapsed: Double
     public let rtf: Double
     public let mode: BatchMode

@@ -36,20 +36,32 @@ package struct Inventory: Codable, Sendable {
     let info: ServiceInfo
     let connection: String
     let maxBatch: Int
+    let paths: [String: String]?
 
-    package init(_ info: ServiceInfo, connection: String) {
+    package init(_ info: ServiceInfo, connection: String, local: ServiceConfiguration? = nil) {
         self.info = info
         self.connection = connection
         maxBatch = Self.shortLimit
+        paths = local.map { config in
+            let engine = config.engine
+            return [
+                "model": engine.checkpointFile.path,
+                "tokenizer": engine.tokenizerDirectory.path,
+                "codec": CodecAssets(engine.decoder).folder(in: engine.codec).path,
+                "encoder": engine.referenceEncoder.map { CodecAssets.reference.folder(in: $0).path },
+                "output": config.output.path,
+            ].compactMapValues { $0 }
+        }
     }
 
-    private enum CodingKeys: CodingKey { case connection, maxBatch }
+    private enum CodingKeys: CodingKey { case connection, maxBatch, paths }
 
     package init(from decoder: Decoder) throws {
         info = try ServiceInfo(from: decoder)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         connection = try values.decode(String.self, forKey: .connection)
         maxBatch = try values.decode(Int.self, forKey: .maxBatch)
+        paths = try values.decodeIfPresent([String: String].self, forKey: .paths)
     }
 
     package func encode(to encoder: Encoder) throws {
@@ -57,5 +69,6 @@ package struct Inventory: Codable, Sendable {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(connection, forKey: .connection)
         try values.encode(maxBatch, forKey: .maxBatch)
+        try values.encodeIfPresent(paths, forKey: .paths)
     }
 }

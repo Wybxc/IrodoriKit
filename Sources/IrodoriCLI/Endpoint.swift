@@ -45,9 +45,9 @@ enum Endpoint: Sendable {
         return try JSONDecoder().decode(T.self, from: JSONEncoder().encode(content))
     }
 
-    func info() async throws -> Inventory {
+    func info(_ configuration: ServiceConfiguration) async throws -> Inventory {
         switch self {
-        case .local(let service): return await Inventory(service.info(), connection: "cli")
+        case .local(let service): return await Inventory(service.info(), connection: "cli", local: configuration)
         case .shared(let client, _): return try await call(client, "irodori_info", [String: String]())
         }
     }

@@ -5,8 +5,12 @@ import IrodoriKit
 
 let usage = """
 irodori info
+irodori doctor                              Check local setup without loading weights
+irodori prepare decoder --input DIR [--type standard|fast] [--output DIR | --models DIR]
+irodori prepare encoder --input DIR [--output DIR | --models DIR]
 irodori speak --text TEXT [--reading TEXT] [--speaker KEY] [--line-id ID] [--take-id ID]
               [--voice DESCRIPTION | --ref NAME] [--style STYLE] [--lora NAME] [--seed N] [--seconds S]
+              [--out FILE.wav] [--play]
 irodori batch --input FILE                  JSON array or JSONL, - for stdin
 irodori run (--input FILE | --plan NAME | --retry-of JOB) [job options]
 irodori submit --connect SOCKET (same inputs as run)
@@ -17,6 +21,8 @@ irodori cancel --connect SOCKET --job-id JOB
 irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen WAVs
 
 --connect SOCKET       Share the engine of irodori-mcp --listen SOCKET
+--play                 Play the WAV locally after synthesis (speak only)
+--out FILE.wav         Export a named WAV without overwriting an existing file (speak only)
 --request-id KEY       Idempotent submission. Use a new key for new input
 --parent-job-id JOB    Record the parent of a pickup round
 --order input|adapter  Keep input order or group by adapter
@@ -26,13 +32,14 @@ irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen
 """
 
 private enum Command: String {
-    case info, speak, batch, run, submit, status, wait, resume, cancel, picks
+    case info, doctor, speak, batch, run, submit, status, wait, resume, cancel, picks
 
     var flags: Set<String> {
         switch self {
         case .info: ["connect"]
+        case .doctor: []
         case .speak: ["connect", "text", "reading", "id", "speaker", "line-id", "take-id",
-                      "voice", "ref", "style", "lora", "seed", "seconds"]
+                      "voice", "ref", "style", "lora", "seed", "seconds", "out", "play"]
         case .batch: ["connect", "input"]
         case .run, .submit: ["connect", "input", "plan", "request-id", "parent-job-id",
                             "retry-of", "order", "analyze", "format"]
@@ -164,9 +171,24 @@ private struct Invocation {
     func execute(_ endpoint: Endpoint) async throws -> Int32 {
         switch command {
         case .info:
-            try await write(endpoint.info())
+            try await write(endpoint.info(options.configuration))
+        case .doctor:
+            let report = options.engine.inspect()
+            try output.write(contentsOf: Data(setupSummary(options, report).utf8))
+            return report.missing.isEmpty && report.issue == nil ? 0 : 1
         case .speak, .batch:
-            try await write(endpoint.run(short(), single: command == .speak), pretty: true)
+            let target = try flags["out"].map(wavDestination)
+            var result = try await endpoint.run(short(), single: command == .speak)
+            guard let first = result.files.first else { throw Usage("The service returned no WAV files") }
+            if let target {
+                let source = URL(fileURLWithPath: first.path)
+                try FileManager.default.createDirectory(at: target.deletingLastPathComponent(),
+                                                        withIntermediateDirectories: true)
+                try FileManager.default.copyItem(at: source, to: target)
+                result.files[0].path = target.path
+            }
+            try write(result, pretty: true)
+            if flags["play"] != nil { try playWAV(result.files[0].path) }
         case .run, .submit:
             let receipt = try await endpoint.submit(submission())
             if command == .submit { try write(receipt); return 0 }
@@ -210,6 +232,10 @@ if CommandLine.arguments.dropFirst().elementsEqual(["--version"]) {
 } else {
     configureCommandPrecision()
     do {
+        if CommandLine.arguments[1] == "prepare" {
+            try prepareAssets(Array(CommandLine.arguments.dropFirst(2)))
+            exit(0)
+        }
         let invocation = try Invocation(Array(CommandLine.arguments.dropFirst()))
         let status = try await invocation.run()
         if status != 0 { exit(status) }
