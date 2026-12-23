@@ -13,6 +13,14 @@ The FP16 checkpoint uses FP16 DiT projections with FP32 normalization statistics
 
 The numerical implementation builds on [mlx-audio-swift at 696723e](https://github.com/Wybxc/mlx-audio-swift/tree/696723e70cf37f7f18c7cec796c6b05f6ccd03c9). The MLX implementation is MIT licensed. The Core ML decoder code is adapted from [Corvelis](https://github.com/Corvelis/irodori-tts-coreml) under Apache 2.0. See [NOTICE](NOTICE). Check each model and adapter license separately. Use voices only with permission.
 
+Use the [implementation comparison](Docs/Comparison.md) for checkpoint differences, timings and numerical agreement with the original MLX port.
+
+## Choosing a schedule
+
+`serial` is the default. With the 48 kHz standard decoder and several ready lines, try `--mode pipeline`. The CPU prepares the next utterance while MLX samples the current one and Core ML decodes the previous one. A single request has no cross-utterance overlap. The 24 kHz Fast Decoder often finishes too quickly to benefit from this schedule.
+
+Use one batch for related lines. Separate calls to `irodori_speak` do not automatically form a batch. The first result is a complete utterance. For interactive playback, measure time to that first result as well as the total batch time.
+
 ## Local assets
 
 Download only the components you need with Python 3 and curl. This developer script verifies new files once. Pass `--verify` to recheck existing files. The Swift runtime only opens local assets. It never executes model code. Keep local user recordings and adapters in the ignored `local/` directory.
