@@ -6,6 +6,8 @@ Use `Scripts/build.sh irodori-bench`, then run from the repository root with the
 Scripts/measure.sh artifacts/standard --precision fp16 --decoder standard --pairs 6
 Scripts/measure.sh artifacts/sizes --precision fp16 --decoder standard --sizes 1,2,4,8,16 --pairs 6
 Scripts/measure.sh artifacts/twins --precision fp16 --decoder standard --input Benchmarks/twins.json --pairs 12
+Scripts/measure.sh artifacts/short-long --precision fp16 --decoder standard --input Benchmarks/short-long.json --pairs 10
+Scripts/measure.sh artifacts/long-short --precision fp16 --decoder standard --input Benchmarks/long-short.json --pairs 10
 Scripts/measure.sh artifacts/fast --precision fp16 --decoder fast --pairs 4
 Scripts/measure.sh artifacts/original --precision fp32 --decoder standard --pairs 4
 ```
@@ -26,6 +28,10 @@ Each prefix produces a timing log (`.jsonl`), a machine-wide telemetry log (`.po
 With `--sizes`, the benchmark repeats the first request from the input for every size. It loads one engine, warms two copies, rotates the order of the sizes each round and alternates schedule order within each size. The analyzer pairs only equal-sized batches. This isolates the effect of queue length from differences in input length, shape and seed. No generated speech is cached.
 
 With identical stage times and no contention, let C, G and D denote preparation, MLX and decoding time per item. A serial batch takes N × (C + G + D). With perfect overlap the pipeline takes C + G + D + (N − 1) × max(C, G, D). For these speech workloads G is usually the longest stage. The first item cannot overlap with a previous decode, so two items capture half the theoretical steady-state fraction of saved time, four capture three quarters and eight capture seven eighths. This is a scheduling model. Use measurements for actual throughput, first-output latency and energy.
+
+## Unequal durations
+
+[short-long.json](short-long.json) and [long-short.json](long-short.json) use the same two utterances in opposite orders. Each batch requests eight seconds of audio. In a two-item pipeline the first decode can overlap the second MLX pass. The final decode remains on the critical path. Ignoring frontend work, the potential saving at unchanged stage times is the smaller of the first decode and the second MLX pass. Compare `prior_decode_ms` and `mlx_last_ms` from the serial run with the measured wall-time change. Keep the caller's requested order for actual speech.
 
 ## Where the time went
 
