@@ -23,7 +23,9 @@ let package = Package(
             .product(name: "Tokenizers", package: "swift-transformers"),
         ]),
         .target(name: "IrodoriCommand", dependencies: ["IrodoriKit"]),
-        .executableTarget(name: "IrodoriCLI", dependencies: ["IrodoriCommand", "IrodoriKit"]),
+        .executableTarget(name: "IrodoriCLI", dependencies: [
+            "IrodoriCommand", "IrodoriKit", .product(name: "MCP", package: "swift-sdk"),
+        ]),
         .executableTarget(name: "IrodoriBenchmark", dependencies: ["IrodoriCommand", "IrodoriKit"],
                           path: "Benchmarks",
                           exclude: ["lines.json", "twins.json", "short-long.json", "long-short.json", "README.md"],

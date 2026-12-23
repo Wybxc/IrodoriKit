@@ -1,0 +1,156 @@
+import Foundation
+import IrodoriCommand
+import MCP
+
+private struct Empty: Decodable, Sendable {}
+
+private enum Schema {
+    static let mode: Value = [
+        "type": "string", "enum": ["auto", "serial", "pipeline"],
+        "description": "Override scheduling for this call. Auto pipelines 2+ standard items.",
+    ]
+    static let line: Value = [
+        "type": "object",
+        "properties": [
+            "text": ["type": "string", "minLength": 1, "description": "Japanese transcript to keep with the take."],
+            "reading": ["type": "string", "description": "Optional spoken form, including delivery tags."],
+            "id": ["type": "string", "description": "Legacy caller label, never a path."],
+            "line_id": ["type": "string", "description": "Stable script position. Defaults to id or the input index."],
+            "take_id": ["type": "string", "description": "Candidate at this line. Defaults to A."],
+            "speaker": ["type": "string", "description": "Named defaults from irodori_info. Item settings take precedence."],
+            "voice": ["type": "string", "description": "Voice description, mutually exclusive with reference."],
+            "style": ["type": "string", "description": "Speaking style."],
+            "adapter": ["type": "string", "description": "Registered LoRA alias."],
+            "reference": ["type": "string", "description": "Registered reference alias. Use only with permission."],
+            "seed": ["type": "integer", "description": "Default 0."],
+            "seconds": ["type": "number", "minimum": 0.5, "maximum": 60,
+                        "description": "Omit for predicted duration unless supplied by speaker."],
+        ],
+        "required": ["text"], "additionalProperties": false,
+        "not": ["required": ["voice", "reference"]],
+    ]
+    static let batch: Value = [
+        "type": "object", "properties": [
+            "items": ["type": "array", "items": line, "minItems": 1, "maxItems": .int(InferenceService.shortLimit)],
+            "mode": mode,
+        ],
+        "required": ["items"], "additionalProperties": false,
+    ]
+    static let submit: Value = [
+        "type": "object", "properties": [
+            "items": ["type": "array", "items": line, "minItems": 1, "maxItems": .int(Plans.maxItems)],
+            "plan": ["type": "string", "description": "Relative .json or .jsonl name under the registered plans directory."],
+            "request_id": ["type": "string", "description": "Reuse a key only for the same plan and model revision."],
+            "parent_job_id": ["type": "string", "description": "Previous job for a new selection of pickup takes."],
+            "retry_of": ["type": "string", "description": "Retry only failed items with their original settings."],
+            "mode": mode,
+            "order": ["type": "string", "enum": ["input", "adapter"],
+                      "description": "Default input. Group by adapter for offline work. Manifest always uses input order."],
+            "analyze": ["type": "boolean", "description": "Include quiet ranges and approximate text rate in metrics."],
+        ],
+        "oneOf": [["required": ["items"]], ["required": ["plan"]], ["required": ["retry_of"]]],
+        "additionalProperties": false,
+    ]
+    static let status: Value = [
+        "type": "object", "properties": [
+            "job_id": ["type": "string"],
+            "after": ["type": "integer", "minimum": 0, "description": "Use next_cursor from the last page. Default 0."],
+            "limit": ["type": "integer", "minimum": 1, "maximum": 128, "description": "Default 32."],
+            "wait_ms": ["type": "integer", "minimum": 0, "maximum": 30000,
+                        "description": "Wait for a new event or job completion. Default 0."],
+        ],
+        "required": ["job_id"], "additionalProperties": false,
+    ]
+    static let cancel: Value = [
+        "type": "object", "properties": ["job_id": ["type": "string"]],
+        "required": ["job_id"], "additionalProperties": false,
+    ]
+}
+
+private func progress(_ context: Server.HandlerContext) -> ProgressSink? {
+    guard context.meta?.progressToken != nil else { return nil }
+    return { count, total in try? await context.reportProgress(Double(count), total: Double(total)) }
+}
+
+private func receipt(_ value: JobStatus) throws -> CallTool.Result {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.withoutEscapingSlashes]
+    let text = String(decoding: try encoder.encode(value), as: UTF8.self)
+    return try .structured(value, content: [.text(text)], isError: value.state == .failed)
+}
+
+/// The persistent job owns its work. A negotiated MCP task observes it until
+/// completion. Only explicit task cancellation asks the service to stop it.
+private func submit(_ request: Submission, service: InferenceService, task: TaskContext,
+                    manager: TaskManager) async throws -> CallTool.Result {
+    try Task.checkCancellation()
+    var value = try await service.submit(request)
+    guard let taskID = task.taskID else { return try receipt(value) }
+    let id = value.job_id
+    await task.setStatusMessage("job_id=\(id)")
+    do {
+        var cursor = 0
+        while !value.state.finished {
+            value = try await service.status(.init(id, after: cursor, limit: 128, wait: 5000))
+            if value.next_cursor > cursor {
+                cursor = value.next_cursor
+                let message = "job_id=\(id) \(cursor)/\(value.total)"
+                await task.setStatusMessage(message)
+                try? await task.reportProgress(Double(cursor), total: Double(value.total), message: message)
+            }
+            try Task.checkCancellation()
+        }
+        value.events = []
+        value.next_cursor = 0
+        value.has_more = value.ready + value.failed + value.cancelled > 0
+        return try receipt(value)
+    } catch is CancellationError {
+        if try await manager.record(id: taskID)?.status == .cancelled {
+            _ = try? await service.cancel(id)
+        }
+        throw CancellationError()
+    }
+}
+
+func makeServer(_ service: InferenceService) async -> Server {
+    let server = Server(name: "irodori", version: "0.2.0")
+    let manager = TaskManager()
+    await server.serveTasks(with: manager)
+    await server.addTool(
+        Tool(name: "irodori_info", description: "List available speakers, aliases, precision, queue and engine state.",
+             inputSchema: ["type": "object", "additionalProperties": false], annotations: [.readOnly]),
+        arguments: Empty.self, output: Inventory.self
+    ) { _, _ in await service.info() }
+    await server.addTool(
+        Tool(name: "irodori_speak", description: "Synthesize a Japanese audition. Return a local WAV path and timing.",
+             inputSchema: Schema.line),
+        arguments: Line.self, output: BatchResult.self
+    ) { line, context in try await service.run([line], progress: progress(context)) }
+    await server.addTool(
+        Tool(name: "irodori_batch", description: "Generate 1–32 WAVs synchronously in input order. For durable work use irodori_submit.",
+             inputSchema: Schema.batch),
+        arguments: ShortBatch.self, output: BatchResult.self
+    ) { batch, context in try await service.run(batch.items, mode: batch.mode, progress: progress(context)) }
+    await server.addTool(
+        Tool(name: "irodori_submit",
+             description: "Queue one round of takes. Provide exactly one of items, plan or retry_of. Save job_id for status or cancellation.",
+             inputSchema: Schema.submit, execution: .taskOptional),
+        arguments: Submission.self
+    ) { request, context in
+        try await context.runAsTask(pollInterval: .milliseconds(500)) { task in
+            try await submit(request, service: service, task: task, manager: manager)
+        }
+    }
+    await server.addTool(
+        Tool(name: "irodori_status",
+             description: "Read new completions by cursor. Consume directory/file only on ready. Continue while has_more or work is running.",
+             inputSchema: Schema.status, annotations: [.readOnly]),
+        arguments: StatusQuery.self, output: JobStatus.self
+    ) { query, _ in try await service.status(query) }
+    await server.addTool(
+        Tool(name: "irodori_cancel", description: "Cancel outstanding items in a job. Retain all committed WAVs and their metadata.",
+             inputSchema: Schema.cancel),
+        arguments: JobID.self, output: JobStatus.self
+    ) { request, _ in try await service.cancel(request.job_id) }
+    return server
+}

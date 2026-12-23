@@ -1,58 +1,208 @@
 import Foundation
-import IrodoriKit
 import IrodoriCommand
+import IrodoriKit
 
 let usage = """
-irodori speak --text TEXT [--voice DESCRIPTION | --ref NAME] [--style STYLE] [--lora NAME] [--seed N] [--seconds S]
-irodori batch --input FILE  (JSON array, or - for stdin)
+irodori info
+irodori speak --text TEXT [--reading TEXT] [--speaker KEY] [--line-id ID] [--take-id ID]
+              [--voice DESCRIPTION | --ref NAME] [--style STYLE] [--lora NAME] [--seed N] [--seconds S]
+irodori batch --input FILE                  JSON array or JSONL, - for stdin
+irodori run (--input FILE | --plan NAME | --retry-of JOB) [job options]
+irodori submit --connect SOCKET (same inputs as run)
+irodori status --job-id JOB [--after N] [--limit N] [--wait-ms N]
+irodori wait --connect SOCKET --job-id JOB [--after N]
+irodori resume --job-id JOB [--after N]     Resume locally using the original options
+irodori cancel --connect SOCKET --job-id JOB
+
+--connect SOCKET       Share the engine of irodori-mcp --listen SOCKET
+--request-id KEY       Idempotent submission. Use a new key for new input
+--parent-job-id JOB    Record the parent of a pickup round
+--order input|adapter  Keep input order or group by adapter
+--analyze true|false   Include quiet ranges and text rate in clip metadata
+--format jsonl|json    Stream job events (default) or print only the final summary
 \(Options.help)
 """
 
-func run(_ args: [String]) async throws {
-    configureCommandPrecision()
-    guard let command = args.first, ["speak", "batch"].contains(command) else { throw Usage(usage) }
-    let options = try Options(Array(args.dropFirst()), extra: command == "speak"
-                              ? ["text", "voice", "ref", "style", "lora", "seed", "seconds"] : ["input"])
-    let flags = options.flags
-    let requests: [Line]
-    if command == "speak" {
-        guard let text = flags["text"] else { throw Usage("Missing --text") }
-        let seed = try flags["seed"].map { value in
-            guard let n = Int(value) else { throw Usage("Invalid --seed") }
-            return n
+private enum Command: String {
+    case info, speak, batch, run, submit, status, wait, resume, cancel
+
+    var flags: Set<String> {
+        switch self {
+        case .info: ["connect"]
+        case .speak: ["connect", "text", "reading", "id", "speaker", "line-id", "take-id",
+                      "voice", "ref", "style", "lora", "seed", "seconds"]
+        case .batch: ["connect", "input"]
+        case .run, .submit: ["connect", "input", "plan", "request-id", "parent-job-id",
+                            "retry-of", "order", "analyze", "format"]
+        case .status: ["connect", "job-id", "after", "limit", "wait-ms"]
+        case .wait: ["connect", "job-id", "after", "format"]
+        case .resume: ["job-id", "after", "format"]
+        case .cancel: ["connect", "job-id"]
         }
-        let seconds = try flags["seconds"].map { value in
-            guard let n = Float(value) else { throw Usage("Invalid --seconds") }
-            return n
+    }
+}
+
+private struct Record: Encodable {
+    let type: String
+    let job_id: String
+    var event: JobEvent?
+    var job: JobStatus?
+}
+
+private struct Invocation {
+    let command: Command
+    let options: Options
+    let output: FileHandle
+    var flags: [String: String] { options.flags }
+    var mode: BatchMode? { flags["mode"] == nil ? nil : options.mode }
+    var stream: Bool { flags["format"] != "json" }
+
+    init(_ args: [String]) throws {
+        guard let name = args.first, let action = Command(rawValue: name) else { throw Usage(usage) }
+        command = action
+        options = try Options(Array(args.dropFirst()), extra: action.flags)
+        output = try reserveJSONOutput()
+        if flags["connect"] != nil {
+            let local = Set(options.flags.keys).subtracting(action.flags).subtracting(["mode"])
+            guard local.isEmpty && !options.hasRegistrations else {
+                throw Usage("Configure models, aliases, plans and output on the server when using --connect")
+            }
+        } else if [.submit, .wait, .cancel].contains(action) {
+            throw Usage("\(action.rawValue) requires --connect SOCKET. Use run or resume for local rendering.")
         }
-        var line = Line(text: text)
+        guard ["jsonl", "json"].contains(flags["format"] ?? "jsonl") else {
+            throw Usage("Use --format jsonl or json")
+        }
+    }
+
+    func write(_ object: some Encodable, pretty: Bool = false) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        if pretty { encoder.outputFormatting.insert(.prettyPrinted) }
+        var data = try encoder.encode(object)
+        data.append(10)
+        try output.write(contentsOf: data)
+    }
+
+    func required(_ name: String) throws -> String {
+        guard let value = flags[name] else { throw Usage("Missing --\(name)") }
+        return value
+    }
+
+    func number<T: LosslessStringConvertible>(_ flag: String) throws -> T? {
+        guard let raw = flags[flag] else { return nil }
+        guard let value = T(raw) else { throw Usage("Invalid --\(flag)") }
+        return value
+    }
+
+    func read(_ path: String) throws -> [Line] {
+        let data = path == "-" ? FileHandle.standardInput.readDataToEndOfFile()
+                               : try Data(contentsOf: URL(fileURLWithPath: path))
+        return try Plans.decode(data)
+    }
+
+    func short() throws -> ShortBatch {
+        if command == .batch {
+            return try ShortBatch(items: read(required("input")), mode: mode)
+        }
+        var line = Line(text: try required("text"))
+        line.id = flags["id"]
+        line.line_id = flags["line-id"]
+        line.take_id = flags["take-id"]
+        line.speaker = flags["speaker"]
+        line.reading = flags["reading"]
         line.voice = flags["voice"]
         line.style = flags["style"]
         line.adapter = flags["lora"]
         line.reference = flags["ref"]
-        line.seed = seed
-        line.seconds = seconds
-        requests = [line]
-    } else {
-        guard let file = flags["input"] else { throw Usage("Missing --input") }
-        let data = file == "-" ? FileHandle.standardInput.readDataToEndOfFile() : try Data(contentsOf: URL(fileURLWithPath: file))
-        requests = try JSONDecoder().decode([Line].self, from: data)
+        line.seed = try number("seed")
+        line.seconds = try number("seconds")
+        return ShortBatch(items: [line], mode: mode)
     }
-    let output = try reserveJSONOutput()
-    let engine = try await IrodoriEngine(options.engine)
-    let result = try await render(requests, options: options, engine: engine, mode: options.mode)
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    var data = try encoder.encode(result)
-    data.append(10)
-    try output.write(contentsOf: data)
+
+    func submission() throws -> Submission {
+        var request = Submission()
+        request.items = try flags["input"].map(read)
+        request.plan = flags["plan"]
+        request.request_id = flags["request-id"]
+        request.parent_job_id = flags["parent-job-id"]
+        request.retry_of = flags["retry-of"]
+        request.mode = mode
+        request.order = try flags["order"].map {
+            guard let value = JobOrder(rawValue: $0) else { throw Usage("Use --order input or adapter") }
+            return value
+        }
+        request.analyze = try number("analyze")
+        return request
+    }
+
+    func follow(_ id: String, on endpoint: Endpoint) async throws -> Int32 {
+        var cursor: Int = try number("after") ?? 0
+        while true {
+            var page = try await endpoint.status(.init(id, after: cursor, limit: 128, wait: 15000))
+            if stream {
+                for event in page.events {
+                    try write(Record(type: "event", job_id: id, event: event))
+                }
+            }
+            cursor = page.next_cursor
+            if page.state.finished && !page.has_more {
+                page.events = []
+                if stream { try write(Record(type: "summary", job_id: id, job: page)) }
+                else { try write(page) }
+                return page.state == .completed ? 0 : 2
+            }
+        }
+    }
+
+    func execute(_ endpoint: Endpoint) async throws -> Int32 {
+        switch command {
+        case .info:
+            try await write(endpoint.info())
+        case .speak, .batch:
+            try await write(endpoint.run(short(), single: command == .speak), pretty: true)
+        case .run, .submit:
+            let receipt = try await endpoint.submit(submission())
+            if command == .submit { try write(receipt); return 0 }
+            if stream { try write(Record(type: "submitted", job_id: receipt.job_id, job: receipt)) }
+            return try await follow(receipt.job_id, on: endpoint)
+        case .wait, .resume:
+            return try await follow(required("job-id"), on: endpoint)
+        case .cancel:
+            try await write(endpoint.cancel(required("job-id")))
+        case .status:
+            let query = try StatusQuery(required("job-id"), after: number("after"), limit: number("limit"),
+                                        wait: number("wait-ms"))
+            if flags["connect"] == nil {
+                guard query.wait_ms == nil else { throw Usage("Use --connect for long polling") }
+                try write(InferenceService.offlineStatus(query, output: options.output))
+            } else { try await write(endpoint.status(query)) }
+        }
+        return 0
+    }
+
+    func run() async throws -> Int32 {
+        let endpoint = try await Endpoint.open(options)
+        do {
+            let code = try await execute(endpoint)
+            await endpoint.close()
+            return code
+        } catch {
+            await endpoint.close()
+            throw error
+        }
+    }
 }
 
 if CommandLine.arguments.count == 1 || CommandLine.arguments.contains("--help") {
     print(usage)
 } else {
-    do { try await run(Array(CommandLine.arguments.dropFirst())) }
-    catch {
+    configureCommandPrecision()
+    do {
+        let invocation = try Invocation(Array(CommandLine.arguments.dropFirst()))
+        let status = try await invocation.run()
+        if status != 0 { exit(status) }
+    } catch {
         FileHandle.standardError.write(Data("irodori: \(error.localizedDescription)\n".utf8))
         exit(1)
     }

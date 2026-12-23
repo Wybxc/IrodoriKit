@@ -1,0 +1,85 @@
+import Darwin
+import Foundation
+import IrodoriCommand
+import IrodoriKit
+import MCP
+
+/// The connected CLI uses the same MCP contract as a remote stdio client.
+/// Local commands call the service directly and do not start another process.
+enum Endpoint: Sendable {
+    case local(InferenceService)
+    case shared(Client, Int32)
+
+    static func open(_ options: Options) async throws -> Endpoint {
+        guard let path = options.flags["connect"] else {
+            return .local(InferenceService(options, connection: "cli"))
+        }
+        let fd = try LocalSocket.connect(path)
+        let client = Client(name: "irodori-cli", version: "0.2.0")
+        let transport = StdioTransport(input: .init(rawValue: fd), output: .init(rawValue: fd))
+        do {
+            _ = try await client.connect(transport: transport)
+            return .shared(client, fd)
+        } catch {
+            await transport.disconnect()
+            Darwin.close(fd)
+            throw error
+        }
+    }
+
+    func close() async {
+        switch self {
+        case .local(let service): await service.shutdown()
+        case .shared(let client, let fd):
+            await client.disconnect()
+            Darwin.close(fd)
+        }
+    }
+
+    private func call<T: Decodable>(_ client: Client, _ name: String, _ args: some Encodable) async throws -> T {
+        let result = try await client.callTool(name: name, arguments: try Value(encoding: args).objectValue)
+        guard !result.isError, let content = result.structuredContent else {
+            throw Usage(result.content.compactMap(\.textValue).first ?? "The server returned no structured result")
+        }
+        return try JSONDecoder().decode(T.self, from: JSONEncoder().encode(content))
+    }
+
+    func info() async throws -> Inventory {
+        switch self {
+        case .local(let service): return await service.info()
+        case .shared(let client, _): return try await call(client, "irodori_info", [String: String]())
+        }
+    }
+
+    func run(_ batch: ShortBatch, single: Bool) async throws -> BatchResult {
+        switch self {
+        case .local(let service): return try await service.run(batch.items, mode: batch.mode)
+        case .shared(let client, _):
+            if single, batch.mode == nil, let line = batch.items.first {
+                return try await call(client, "irodori_speak", line)
+            }
+            return try await call(client, "irodori_batch", batch)
+        }
+    }
+
+    func submit(_ request: Submission) async throws -> JobStatus {
+        switch self {
+        case .local(let service): return try await service.submit(request)
+        case .shared(let client, _): return try await call(client, "irodori_submit", request)
+        }
+    }
+
+    func status(_ query: StatusQuery) async throws -> JobStatus {
+        switch self {
+        case .local(let service): return try await service.status(query)
+        case .shared(let client, _): return try await call(client, "irodori_status", query)
+        }
+    }
+
+    func cancel(_ id: String) async throws -> JobStatus {
+        switch self {
+        case .local(let service): return try await service.cancel(id)
+        case .shared(let client, _): return try await call(client, "irodori_cancel", JobID(id))
+        }
+    }
+}
