@@ -42,13 +42,18 @@ package enum CodecAssets: String {
         return url
     }
 
+    private func usableFile(_ file: URL) -> Bool {
+        let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isReadableKey])
+        return values?.isRegularFile == true && values?.isReadable == true && (values?.fileSize ?? 0) > 0
+    }
+
     func missing(in root: URL) -> [String] {
         let folder = folder(in: root)
         var missing = [String]()
         for graph in graphs {
             for file in Self.required {
                 let url = source(file, graph: graph, in: folder)
-                if !FileManager.default.isReadableFile(atPath: url.path) {
+                if !usableFile(url.resolvingSymlinksInPath()) {
                     missing.append(rawValue + "/" + graph + ".mlmodelc/" + file)
                 }
             }
@@ -63,8 +68,7 @@ package enum CodecAssets: String {
             let url = source(file, graph: name, in: folder)
             if Self.optional.contains(file), !fm.fileExists(atPath: url.path) { continue }
             let source = url.resolvingSymlinksInPath()
-            let values = try? source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-            guard values?.isRegularFile == true, (values?.fileSize ?? 0) > 0 else {
+            guard usableFile(source) else {
                 throw IrodoriTTSError.weights("Missing or empty Core ML file at \(url.path)")
             }
             let target = destination.appending(path: file)

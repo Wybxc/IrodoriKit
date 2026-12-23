@@ -20,7 +20,7 @@ func setupSummary(_ options: Options, _ report: AssetReport) -> String {
         lines.append("Missing      " + report.missing.joined(separator: "\n             "))
         lines.append("See https://github.com/Wybxc/IrodoriKit/blob/main/Docs/GettingStarted.md#prepare-the-default-assets")
     } else if report.issue == nil {
-        lines.append("Required files found. Run irodori speak --text 'こんにちは。' --play to test synthesis.")
+        lines.append("Required files found. Use irodori speak with the same model options to test synthesis.")
     }
     return lines.joined(separator: "\n") + "\n"
 }

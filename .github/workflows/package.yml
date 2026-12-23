@@ -39,6 +39,8 @@ jobs:
           for file in "$dir/bin/irodori" "$dir/bin/irodori-mcp"; do
             test "$(lipo -archs "$file")" = arm64
             if otool -l "$file" | grep '__llvm_prf' > /dev/null; then exit 1; fi
+            # Remove local and debug symbols before signing the distribution copy.
+            /usr/bin/strip -S -x "$file"
             codesign --force --sign - --timestamp=none "$file"
             codesign --verify --strict "$file"
             test "$("$file" --version)" = "$version"

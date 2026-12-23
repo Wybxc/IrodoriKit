@@ -41,6 +41,16 @@ extension EngineOptions {
             if let referenceEncoder { missing += CodecAssets.reference.missing(in: referenceEncoder) }
             else { missing.append("reference/dacvae_encode_stats.mlmodelc") }
         }
+        for (name, url) in references.sorted(by: { $0.key < $1.key }) {
+            if !FileManager.default.isReadableFile(atPath: url.path) { missing.append("recording/" + name) }
+        }
+        for (name, folder) in adapters.sorted(by: { $0.key < $1.key }) {
+            for file in ["adapter_config.json", "adapter_model.safetensors"] {
+                if !FileManager.default.isReadableFile(atPath: folder.appending(path: file).path) {
+                    missing.append("adapter/" + name + "/" + file)
+                }
+            }
+        }
         guard hasWeights else {
             return AssetReport(missing: missing, precision: nil, configuration: nil, issue: nil)
         }
