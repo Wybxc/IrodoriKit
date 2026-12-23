@@ -4,10 +4,9 @@ import MLXNN
 
 // MARK: - ModernBERT encoder (Swift port of mlx_audio/tts/models/irodori_tts/modernbert.py)
 //
-// Irodori-TTS v4 conditions on a pretrained encoder (sbintuitions/modernbert-ja-310m)
-// whose weights ship inside the checkpoint under `pretrained_text_backbone.backbone.*`,
-// so only the bidirectional encoder stack is needed. Property names are the camelCase
-// form of the HuggingFace module tree, which is what `IrodoriTTSModel.sanitize` emits.
+// v5 Small includes the pretrained text and caption backbones in the checkpoint.
+// Both use the bidirectional encoder stack. IrodoriTTSModel.moduleKey maps
+// Hugging Face parameter names to the Swift module tree.
 
 /// LayerNorm with optional bias that accumulates in float32 and casts back,
 /// matching the Python port bit-for-bit rather than the fused kernel's rounding.

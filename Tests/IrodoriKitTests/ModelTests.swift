@@ -48,6 +48,19 @@ import Testing
     }
 }
 
+@Test func upstreamEncoderVocabulary() throws {
+    let config = """
+        {"prefix_dim":768,"text_vocab_size":102400,"text_special_tokens":["<soft>","</soft>"]}
+        """
+    for count in [102400, 102402] {
+        let parsed = try IrodoriTTSConfig.fromV5Metadata([
+            "config_json": config, "text_encoder_config_json": #"{"vocab_size":\#(count)}"#,
+        ])
+        #expect(parsed.dit.textEncoderConfig?.vocabSize == 102402)
+    }
+    #expect(throws: IrodoriTTSError.self) { try IrodoriTTSConfig.fromV5Metadata(["config_json": config]) }
+}
+
 @Test func rejectUnsupportedLoRA() throws {
     for field in [#""use_dora":true"#, #""use_rslora":true"#, #""rank_pattern":{"wq":1}"#, #""bias":"all""#] {
         let json = #"{"r":2,"lora_alpha":4,"peft_type":"LORA","# + field + "}"

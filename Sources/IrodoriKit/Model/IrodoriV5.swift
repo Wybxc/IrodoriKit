@@ -3,25 +3,6 @@ import MLX
 import MLXNN
 import Tokenizers
 
-extension IrodoriTTSConfig {
-    /// Aratako's original files carry two JSON strings in the safetensors header.
-    static func fromV5Metadata(_ metadata: [String: String]) throws -> Self {
-        guard let raw = metadata["config_json"], let encoder = metadata["text_encoder_config_json"],
-              var dit = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
-              dit["prefix_dim"] != nil else {
-            throw IrodoriTTSError.generation("Expected config.json or Irodori v5 safetensors metadata")
-        }
-        dit["text_encoder_config"] = try JSONSerialization.jsonObject(with: Data(encoder.utf8))
-        var root = dit["sampling"] as? [String: Any] ?? [:]
-        root["model_version"] = 5
-        root["dit"] = dit
-        root["max_text_length"] = dit["max_text_len"]
-        root["max_voice_length"] = dit["max_voice_len"]
-        root["max_style_length"] = dit["max_style_len"]
-        return try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: root))
-    }
-}
-
 private let annotation = try! NSRegularExpression(pattern: #"\[[^\[\]]*\]|<[^<>]*>"#)
 
 func irodoriV5Normalize(_ input: String) -> String {

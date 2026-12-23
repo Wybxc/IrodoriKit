@@ -2,6 +2,33 @@ import Foundation
 import MLX
 import MLXNN
 
+extension IrodoriTTSConfig {
+    /// The upstream config is stored as JSON. Its encoder metadata is optional.
+    static func fromV5Metadata(_ metadata: [String: String], sidecar: URL? = nil) throws -> Self {
+        guard let raw = metadata["config_json"],
+              var dit = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
+              dit["prefix_dim"] != nil else {
+            throw IrodoriTTSError.generation("Expected config.json or Irodori v5 safetensors metadata")
+        }
+        if let encoder = metadata["text_encoder_config_json"] {
+            dit["text_encoder_config"] = try JSONSerialization.jsonObject(with: Data(encoder.utf8))
+        } else if dit["text_encoder_config"] == nil, let sidecar,
+                  FileManager.default.isReadableFile(atPath: sidecar.path) {
+            dit["text_encoder_config"] = try JSONSerialization.jsonObject(with: Data(contentsOf: sidecar))
+        }
+        guard dit["text_encoder_config"] is [String: Any] else {
+            throw IrodoriTTSError.weights("Missing text_encoder_config_json. Put the matching text_encoder_config.json beside the checkpoint.")
+        }
+        var root = dit["sampling"] as? [String: Any] ?? [:]
+        root["model_version"] = 5
+        root["dit"] = dit
+        root["max_text_length"] = dit["max_text_len"]
+        root["max_voice_length"] = dit["max_voice_len"]
+        root["max_style_length"] = dit["max_style_len"]
+        return try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: root))
+    }
+}
+
 /// Owned exclusively by the sampler actor. No MLX arrays cross actor boundaries.
 final class IrodoriTTSModel: Module {
     let config: IrodoriTTSConfig
@@ -77,7 +104,8 @@ final class IrodoriTTSModel: Module {
         let config: IrodoriTTSConfig
         if metadata["config_json"] != nil {
             // An upstream export is self-describing even beside an unrelated config.json.
-            config = try IrodoriTTSConfig.fromV5Metadata(metadata)
+            let encoder = file.deletingLastPathComponent().appending(path: "text_encoder_config.json")
+            config = try IrodoriTTSConfig.fromV5Metadata(metadata, sidecar: encoder)
         } else {
             let sidecar = file.deletingLastPathComponent().appending(path: "config.json")
             guard FileManager.default.isReadableFile(atPath: sidecar.path) else {

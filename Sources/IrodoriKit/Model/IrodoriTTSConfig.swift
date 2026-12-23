@@ -284,6 +284,15 @@ struct IrodoriTTSConfig: Codable, Sendable {
             sampler.maxSeconds = Float(maxClipFrames) / 25
         }
         try validateV5()
+        // Upstream may save the encoder configuration before or after adding the control tokens.
+        if var encoder = dit.textEncoderConfig, !dit.textSpecialTokens.isEmpty {
+            let (size, overflow) = dit.textVocabSize.addingReportingOverflow(dit.textSpecialTokens.count)
+            guard !overflow, encoder.vocabSize == dit.textVocabSize || encoder.vocabSize == size else {
+                throw IrodoriTTSError.weights("Text encoder vocabulary does not match the checkpoint's base vocabulary and control tokens")
+            }
+            encoder.vocabSize = size
+            dit.textEncoderConfig = encoder
+        }
     }
 
     private func validateV5() throws {
