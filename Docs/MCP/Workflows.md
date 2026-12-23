@@ -1,13 +1,13 @@
 # Run a voice session with an agent
 
-Use these as tool **arguments**. Your client supplies the MCP envelope. For a first connection see [client setup](GettingStarted.md). Check the available aliases and queue with `irodori_info` before referring to a cast or a voice.
+Use these as tool **arguments**. Your client supplies the MCP envelope. For a first connection see [client setup](GettingStarted.md). Check `service.speakers`, `service.adapters`, `service.references` and the queue in `irodori_info({})` before referring to a cast or a voice.
 
 ## Choose a tool
 
 | Intent | Tool | What to preserve |
 |---|---|---|
-| Check assets, available speakers or queue state | `irodori_info` | Available names and any setup issue |
-| [Load a path or warm a named model](Models.md) | `irodori_load_model` | Returned `model_id` and target-specific `delivery` |
+| Find models, speakers or queue state | `irodori_info` | Overview with `{}`. Pass `model_id` for target assets and delivery guidance. |
+| [Register a local path](Models.md#register-a-path), even while busy | `irodori_register_model` | Returned `model_id`, `model_revision` and `delivery` |
 | Audition one line now | `irodori_speak` | `files[0].path` and duration |
 | Get a few clips in a single response | `irodori_batch` | The ordered `files` array, up to 32 lines |
 | Record takes, keep partial work or queue behind active work | `irodori_submit` | The exact submitted input, `request_id` and returned `job_id` |
@@ -39,7 +39,7 @@ When the engine is busy, switch to a queued submission if the user wants a recor
 
 ## Record a host and a guest
 
-For this example, the person configuring the server registers [speakers.json](../../Examples/speakers.json) with `--speakers /absolute/path/to/speakers.json`. Verify `host` and `guest` in `irodori_info.speakers`. If the named cast is unavailable, use explicit [voice fields](../Reference/Voices.md) or obtain the right cast before submitting.
+For this example, the person configuring the server registers [speakers.json](../../Examples/speakers.json) with `--speakers /absolute/path/to/speakers.json`. Verify `host` and `guest` in `service.speakers` from `irodori_info({})`. If the named cast is unavailable, use explicit [voice fields](../Reference/Voices.md) or obtain the right cast before submitting.
 
 Send `irodori_submit` the same [three takes](../../Examples/round.jsonl) as the [CLI dialogue](../CLI/Recording.md). Choose a new request key for a new project.
 

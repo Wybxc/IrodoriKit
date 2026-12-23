@@ -61,7 +61,7 @@ Use `irodori doctor` to check local files. For a dialogue, [record the host and 
 
 Ask the agent to audition one line with `irodori_speak`. For a script, `irodori_submit` queues up to 4,096 takes and `irodori_status` delivers ready clips as the job progresses. A [shared service](Docs/MCP/SharedService.md) can keep the engine warm across client restarts.
 
-On the [development branch](Docs/CLI/Installation.md#multi-model-preview), [load a local path](Docs/MCP/Models.md) with `irodori_load_model` and use its `model_id` for the next line or job. Agents can read that model's delivery guide before directing dialogue, pacing a phrase or generating a wordless reaction. Homebrew 0.3.1 uses the [released interface](https://github.com/Wybxc/IrodoriKit/tree/v0.3.1/Docs/MCP).
+On the [development branch](Docs/CLI/Installation.md#multi-model-preview), [register a local checkpoint](Docs/MCP/Models.md) with `irodori_register_model`, even while another client is recording. Pass its `model_id` to the next line or job. The service loads weights on demand. Agents can read that model's delivery guide before directing dialogue, pacing a phrase or generating a wordless reaction. Homebrew 0.3.1 uses the [released interface](https://github.com/Wybxc/IrodoriKit/tree/v0.3.1/Docs/MCP).
 
 [Direct speech and vocal sounds](Docs/MCP/Delivery.md) · [Agent workflows](Docs/MCP/Workflows.md) · [Tools and protocol](Docs/MCP/Reference.md)
 

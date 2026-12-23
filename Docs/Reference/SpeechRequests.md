@@ -54,6 +54,8 @@ Keep the seed and all other inputs fixed to compare a single change. Vary the se
 
 Each line has independent controls and a complete waveform. For a synchronous CLI or MCP result, each `files[]` entry has a zero-based `index`, absolute `path`, `frames`, `sampleRate`, `seconds` and `metrics`. Caller labels are present when supplied. Divide `frames` by `sampleRate` for duration. The nested `metrics.frames` measures latent frames. Job outputs use `sample_rate` for the audio rate.
 
+The development build records `model_id` and `model_revision` once for the whole short result. Set `model_id` at the [top of an MCP request](../MCP/Models.md#render-or-queue-a-recording) or pass `--model-id` to the CLI. Keep each batch on one checkpoint.
+
 The short result also has the effective `mode`, `elapsed` and `rtf` (elapsed seconds divided by generated seconds). This interval includes writing the managed WAVs after model load. A failed short call discards its managed batch. To keep successful neighboring takes, use a job.
 
 [Voice rules](Voices.md) · [Recordings](RecordingJobs.md) · [Documentation](../README.md)

@@ -23,7 +23,7 @@ irodori doctor --model "studio=$MODEL" --codec "$CODEC"
 irodori speak --model "studio=$MODEL" --codec "$CODEC" --text 'こんにちは。'
 ```
 
-For **MCP**, [load the checkpoint by path](../MCP/Models.md#load-a-path) in a running multi-model server. Or [register it at launch](../MCP/GettingStarted.md#use-another-model-directory) and set `--codec` for a custom decoder. For **Swift**, pass the two URLs to [EngineOptions](../Swift/GettingStarted.md). If your tokenizer is separate, [point to it explicitly](CustomModels.md#choose-a-tokenizer).
+For **MCP**, [register the checkpoint by path](../MCP/Models.md#register-a-path) in a running multi-model server. Or [register it at launch](../MCP/GettingStarted.md#use-another-model-directory) and set `--codec` for a custom decoder. For **Swift**, pass the two URLs to [EngineOptions](../Swift/GettingStarted.md). If your tokenizer is separate, [point to it explicitly](CustomModels.md#choose-a-tokenizer).
 
 ## Prepare the default assets
 
@@ -91,8 +91,8 @@ IrodoriKit/
 
 ## Check the installation
 
-- In Terminal run `irodori doctor` with your model flags. Inspect the displayed paths if a file is missing. `irodori info` returns JSON with `assets.missing`, `assets.issue` and the local `paths` map.
-- In MCP call `irodori_info`, specifying `model_id` for a particular checkpoint. New checkpoint folders can appear while the server is running. If you replaced existing files, change their revision labels and restart the service.
+- In Terminal run `irodori doctor` with your model flags. Inspect the displayed paths if a file is missing. Use `irodori info` to list models. For a specific ID, `irodori info --model-id fp16` returns JSON with `assets.missing`, `assets.issue` and the local `paths` map.
+- In MCP call `irodori_info` with `{}` for the catalog or specify `model_id` for details. New checkpoint folders can appear while the server runs. Register changed weights with a new path or revision. To change a named binding, update its revision and restart the service.
 - In Swift use `options.inspect()`. It does not instantiate the networks.
 
 A complete setup has no missing files or configuration issue. Inspection reads the header and checks local dependencies. Run a real synthesis to exercise inference. With the standard decoder, test both a short line and a four-second line to check both stage 2 graph widths. [Check format and precision](Compatibility.md) if that fails.

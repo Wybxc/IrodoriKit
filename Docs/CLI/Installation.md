@@ -34,14 +34,14 @@ Use the same absolute root in future shells. For an [MCP host](../MCP/GettingSta
 
 ## Multi-model preview
 
-Homebrew and the 0.3.1 archive provide the released commands. To try path loading and per-request model selection, [build both commands from the same checkout](../../CONTRIBUTING.md#build). Verify `irodori --version` and `irodori-mcp --version` print `0.4.0-dev`. Set the MCP host's command to the absolute path of that server. Restart any existing shared listener too.
+Homebrew and the 0.3.1 archive provide the released commands. To try path registration and per-request model selection, [build both commands from the same checkout](../../CONTRIBUTING.md#build). Verify `irodori --version` and `irodori-mcp --version` print `0.4.0-dev`. Earlier previews use that version string too. Check for `register-model` in `irodori --help` and `irodori_register_model` in the server’s `tools/list`. Set the MCP host's command to the absolute path of that server. Restart any existing shared listener too.
 
 | On 0.3.1 | On the development branch |
 |---|---|
 | `--model /path/to/export` | `--model studio=/path/to/export` |
 | `--precision fp32` | `--model-id fp32` for the installed folder |
 | `--models DIR` for the standard layout | `--models DIR` also discovers other checkpoint subfolders |
-| A different server process for a different checkpoint | [Load a local path or choose an ID](../MCP/Models.md) within one service |
+| A different server process for a different checkpoint | [Register a local path or choose an ID](../MCP/Models.md) within one service |
 
 Use `--dtype` to change the in-memory weight type. [Finish version-bound recordings](../Reference/RecordingJobs.md#versioning-and-recovery) with their original runtime. Use a separate `--output` directory for preview work.
 

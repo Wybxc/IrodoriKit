@@ -2,10 +2,11 @@
 
 ## Unreleased
 
-- [Load a local checkpoint](Docs/MCP/Models.md) by absolute path or warm a registered ID with `irodori_load_model`. Inspect a target with `irodori_info` and use its `model_id` on an audition, batch or job. One engine serves multiple clients with a fixed default and a shared queue.
+- [Register a local checkpoint](Docs/MCP/Models.md) with `irodori_register_model` or `irodori register-model` while another client records. Pass a `path` and optional `revision`. Each request chooses its own model. One shared engine loads weights on demand.
+- **Preview change.** Registration replaces `irodori_load_model`. Use listed IDs directly. `irodori_info({})` returns `default_model_id`, `models` and `service`. Pass `model_id` for assets and delivery guidance. [See the new response shapes](Docs/MCP/Reference.md#inventory-fields).
 - [Direct expressive dialogue and wordless sounds](Docs/MCP/Delivery.md) with version-specific guidance. The tool list stays fixed. Only v5 Small RF is supported.
 - **Breaking CLI change.** Register `--model ID=PATH`, discover child folders with `--models DIR` and select one with `--model-id ID`. `--precision` is removed. `--dtype` still sets runtime precision. See the [migration table](Docs/CLI/Installation.md#multi-model-preview).
-- [Swift services](Docs/Swift/RecordingJobs.md#use-multiple-checkpoints) can bind requests to a model. New schema 1 plans record the resolved ID, recognized version and a locator for direct path loads. Finish older runtime-bound jobs with their original commands.
+- [Swift services](Docs/Swift/RecordingJobs.md#use-multiple-checkpoints) can register checkpoints and bind requests to a model. Short results and job receipts include the resolved ID and revision. New schema 1 plans record checkpoint metadata to catch file replacements at dispatch and recovery. Finish older runtime-bound jobs with their original commands.
 
 ## 0.3.1
 

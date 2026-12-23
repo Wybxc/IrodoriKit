@@ -47,7 +47,9 @@ MLX keeps the sampler flexible across durations and adapter changes. Core ML can
 
 The command layer resolves the Mac data directory. Libraries receive explicit URLs so an app can own its assets, use an existing export or run offline. Training, conversion, downloading and model distribution are outside the runtime.
 
-[ServiceModels](../../Sources/IrodoriJobs/ServiceModels.swift) binds local names and explicit checkpoint paths to configurations. Each request resolves its own model. One service owns one FIFO and at most one resident engine. Concurrent loads of the same target share a task. A warmup cannot evict an engine in use. This bounds weight memory without making the last warmup another client's default.
+[ServiceModels](../../Sources/IrodoriJobs/ServiceModels.swift) binds local names and explicit checkpoint paths to configurations. The catalog stores per-ID configurations and caches validated headers. A registration checks the checkpoint header and required local assets. It can run while another client renders because it needs no engine slot. A client can then queue a new checkpoint behind the current job.
+
+One service owns one FIFO and at most one resident engine. Only an accepted synchronous render or the active queue worker can load weights. Each request resolves its own model before rendering or queueing. The default stays fixed across registration, an engine change and idle release. The overview reports service state separately from the model summaries. Only a query for one ID or a successful registration includes that model's delivery guide.
 
 The MCP handshake and tools describe a stable protocol. A [checkpoint inspection](../../Sources/IrodoriKit/Model/AssetReport.swift) supplies the recognized family to the [delivery guide lookup](../../Sources/IrodoriCLI/Command/DeliveryGuide.swift). This keeps model syntax in the response for that target. Loading, switching or releasing an engine requires no MCP renegotiation. A new model family needs loader support and a curated guide. Checkpoints cannot supply instructions or URLs.
 

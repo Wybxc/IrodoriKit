@@ -16,7 +16,7 @@ Keep the printed path. The engine loads for inference and can be released after 
 
 ## Register models
 
-With the [development build](../CLI/Installation.md#multi-model-preview), you can [load a local path](Models.md#load-a-path) from a client at any time. For stable names across restarts, launch the listener with bindings. This example assumes the default decoder is installed.
+With the [development build](../CLI/Installation.md#multi-model-preview), you can [register a local path](Models.md#register-a-path) from a client while another model is recording. For stable names across restarts, launch the listener with bindings. This example assumes the default decoder is installed.
 
 ```sh
 SOCKET="$TMPDIR/irodori.sock"
@@ -42,21 +42,22 @@ irodori status --connect "$SOCKET" --job-id "$JOB" --limit 8 --wait-ms 5000
 irodori wait --connect "$SOCKET" --job-id "$JOB"
 ```
 
-Look for `connection: "unix"`. The receipt contains the durable job ID. `wait` starts reading at the beginning unless you specify a saved `--after` cursor. To stop unfinished work, use `irodori cancel --connect "$SOCKET" --job-id "$JOB"`.
+Check that `service.connection` is `unix`. The receipt contains the durable job ID. `wait` starts reading at the beginning unless you specify a saved `--after` cursor. To stop unfinished work, use `irodori cancel --connect "$SOCKET" --job-id "$JOB"`.
 
-### Load another checkpoint from Terminal
+### Register another checkpoint from Terminal
 
-Set `CHECKPOINT` to your local directory or safetensors file. A path load through the connected CLI uses the same tool as an MCP client.
+Set `CHECKPOINT` to your local directory or safetensors file. The connected CLI calls `irodori_register_model` and leaves the current render running. Use `submit` to join the queue.
 
 ```sh
 CHECKPOINT="/absolute/path/to/checkpoint"
-irodori load-model --connect "$SOCKET" --path "$CHECKPOINT" --revision take-12 > model.json
+irodori register-model --connect "$SOCKET" --path "$CHECKPOINT" --revision take-12 > model.json
 MODEL_ID="$(plutil -extract model_id raw -o - model.json)"
 irodori info --connect "$SOCKET" --model-id "$MODEL_ID"
-irodori speak --connect "$SOCKET" --model-id "$MODEL_ID" --text 'お待たせしました。'
+printf '%s\n' '{"text":"お待たせしました。"}' |
+  irodori submit --connect "$SOCKET" --model-id "$MODEL_ID" --input - --request-id take-12-01
 ```
 
-To prewarm an existing name, use `irodori load-model --connect "$SOCKET" --model-id studio`. No call changes the default for other clients.
+For an existing name, pass `--model-id studio` directly to `speak`, `batch` or `submit`. The listener loads the model when rendering starts. The configured default stays fixed for every client.
 
 ## Connect MCP clients
 
@@ -95,10 +96,10 @@ Short calls can return a busy error while the service is rendering. Durable subm
 - Use Ctrl-C or SIGTERM on the listener to pause unfinished work, release resources and remove the socket. Restart with the same output root and original configuration to recover pending jobs.
 - Use a socket path of at most 103 UTF-8 bytes inside a private directory. If it is in use, connect to the existing service or choose a different path. The listener can reclaim a stale socket it owns.
 - A busy job store means another process owns that output root. Connect to its service or choose another `--output` directory. Keep the writer lock intact.
-- Use `irodori_info` to check `active_job_id`, `queued_job_ids`, `blocked_job_ids`, `busy` and `loaded`. Restart after changing files or alias bindings.
+- In `irodori_info({})`, check `service.active_job_id`, `service.queued_job_ids`, `service.blocked_job_ids` and `service.loaded_model_id`. Restore original checkpoint files and bindings before restarting to recover blocked work.
 
 ## Local access
 
-The socket has permissions 0600 and both sides check the peer's effective user ID. Other processes running as the same macOS user can access job data, cancel work and request loads from local paths readable by the service. Share it only with trusted clients. `--models` controls discovery and does not restrict explicit loads. Protect recordings and speaker files accordingly. No TCP port, HTTP endpoint or login service is created.
+The socket has permissions 0600 and both sides check the peer's effective user ID. Other processes running as the same macOS user can access job data, cancel work and register checkpoints at local paths readable by the service. Share it only with trusted clients. `--models` controls discovery and does not restrict explicit registration. Protect recordings and speaker files accordingly. No TCP port, HTTP endpoint or login service is created.
 
 [Session measurements](../Performance/Sessions.md) · [Protocol lifecycle](Reference.md#lifecycle) · [Agent workflows](Workflows.md)

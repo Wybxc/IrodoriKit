@@ -1,6 +1,6 @@
 # Direct speech and vocal sounds
 
-For neutral speech, start with the script. For dialogue or a wordless reaction, follow the guide for the target checkpoint. With a [multi-model server](Reference.md#inventory-fields), read `model_version` and `delivery` from `irodori_info` or `irodori_load_model`. Use the same `model_id` when rendering. A model revision label or the server's own version cannot tell you which cues to write.
+For neutral speech, start with the script. For dialogue or a wordless reaction, follow the guide for the target checkpoint. With a [multi-model server](Reference.md#inventory-fields), read `model_version` and `delivery` from `irodori_info` with a `model_id` or from `irodori_register_model`. Use the same `model_id` when rendering. A model revision label or the server's own version cannot tell you which cues to write.
 
 ## Irodori-TTS v5
 

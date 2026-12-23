@@ -11,8 +11,8 @@ The model selection options below target the [development build](Installation.md
 | Command and required arguments | Result | Where it runs |
 |---|---|---|
 | `doctor` | Readable diagnostics and resolved paths | Local |
-| `info` | JSON inventory, aliases and runtime state | Local or connected |
-| `load-model --path PATH` or `load-model --model-id ID` | Load or prewarm a checkpoint and print its inventory | Connected |
+| `info` | List models and service state. Use `--model-id ID` for one model. | Local or connected |
+| `register-model --path PATH` | Check a local path and return model details without loading weights | Connected |
 | `prepare decoder --input DIR` | Prepared graph folder | Local |
 | `prepare encoder --input DIR` | Prepared reference encoder | Local |
 | `speak --text TEXT` | One clip | Local or connected |
@@ -31,9 +31,9 @@ Connected commands take `--connect SOCKET`. The [listener](../MCP/SharedService.
 
 - Register a local checkpoint with `--model ID=PATH`. Repeat for more names. A single explicit name becomes the default. For multiple names, select a default with `--default-model ID` or pass a target per request.
 - `--models DIR` discovers immediate child directories containing `model.safetensors` and supplies the root for default codec paths. It also works alongside named bindings. An explicit name wins over a discovered folder. With no registration flags, the standard models directory is used. With only `--models DIR`, `fp16` is the default if present.
-- IDs supplied at startup contain letters, numbers, `-`, `_` or `.`, up to 128 UTF-8 bytes, and cannot start with a dot. Treat IDs returned by path loads as opaque strings.
-- Use `--model-id ID` on `info`, `doctor`, `speak`, `batch`, `run` and `submit`. One batch or job uses one target. Omitting the ID selects the configured default. A retry always reuses its original target.
-- On a [shared service](../MCP/SharedService.md#load-another-checkpoint-from-terminal), `load-model --path PATH` accepts an optional `--revision LABEL`. The CLI expands a relative path before calling MCP. Use the returned `model_id` in subsequent commands. Prewarming never sets the default.
+- IDs supplied at startup contain letters, numbers, `-`, `_` or `.`, up to 128 UTF-8 bytes, and cannot start with a dot. Treat IDs returned by path registration as opaque strings.
+- Use `--model-id ID` on `info`, `doctor`, `speak`, `batch`, `run` and `submit`. One batch or job uses one target. Omitting the ID on synthesis selects the configured default. An unqualified `info` lists the catalog. A retry always reuses its original target.
+- On a [shared service](../MCP/SharedService.md#register-another-checkpoint-from-terminal), `register-model --path PATH` accepts an optional `--revision LABEL`. The CLI expands a relative path before calling MCP. Registration works while the engine is busy. Use the returned `model_id` on `submit` to join the queue.
 
 ```sh
 irodori info --model studio=./experiment --model preview=./step-12000.safetensors
@@ -103,10 +103,11 @@ Use `--input DIR` with a local graph folder or snapshot. `prepare decoder` accep
 
 | Command | Standard output |
 |---|---|
-| `doctor` | Human-readable text. `info` returns JSON even for missing assets. |
-| `info` | `assets`, `precision`, aliases, scheduling, queue and loading state. Local calls include `paths`. |
+| `doctor` | Human-readable text with local paths and missing assets |
+| `info` | `default_model_id`, `models` and `service` with aliases, scheduling, queue and loading state |
+| `info --model-id ID`, `register-model` | [Model details](../MCP/Reference.md#inventory-fields) with `model_id`, `model_revision`, `assets` and `loaded`. Local inspection also returns `paths`. |
 | `prepare` | `type` and prepared `path` |
-| `speak`, `batch` | [Short result](../Reference/SpeechRequests.md#batches-and-results) with `files`, `elapsed`, `rtf` and `mode` |
+| `speak`, `batch` | [Short result](../Reference/SpeechRequests.md#batches-and-results) with `model_id`, `model_revision`, `files`, `elapsed`, `rtf` and `mode` |
 | `submit`, `status`, `cancel` | One [job status](../Reference/RecordingJobs.md#read-progress-by-cursor) |
 | `run`, `wait`, `resume` | Default records have `type` and `job_id`. `run` begins with `submitted` and `job`. Each `event` record carries `event`. A final `summary` carries `job`. `--format json` prints only the final status object, with no event list contents. |
 | `picks` | Selected clip array with identifiers, input `index`, WAV `path`, `metrics` path, `frames`, `sample_rate` and `seconds` |

@@ -22,7 +22,7 @@ A speaker profile is a JSON object keyed by role name. Here `lead` and `studio` 
 }
 ```
 
-Pass the profile file with `--speakers FILE` or supply `ServiceConfiguration.speakers`. An MCP client chooses from the names in `irodori_info`. [The example cast](../../Examples/speakers.json) needs no private recordings or adapters.
+Pass the profile file with `--speakers FILE` or supply `ServiceConfiguration.speakers`. An MCP client chooses from `service.speakers` in `irodori_info({})`. The request chooses the base model for the entire batch or job. [The example cast](../../Examples/speakers.json) needs no private recordings or adapters.
 
 1. Look up the named speaker, if present. An unknown name is an error.
 2. Resolve `voice` and `reference` as a pair. An explicit description replaces an inherited recording. An explicit recording replaces an inherited description. Supplying both on the line is invalid. Without either, use the preset's identity.

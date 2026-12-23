@@ -62,16 +62,18 @@ This example requires the [development branch](../CLI/Installation.md#multi-mode
 ```swift
 let previewURL = URL(fileURLWithPath: "/absolute/path/to/step-12000.safetensors")
 let models = try ServiceModels(
-    base: config, named: ["studio": model, "preview": previewURL],
-    defaultID: "studio", revisions: ["studio": "original", "preview": "step-12000"])
+    base: config, named: ["studio": model],
+    defaultID: "studio", revisions: ["studio": "original"])
 let service = InferenceService(models: models)
 do {
-    let inventory = try await service.info(modelID: "preview")
-    print(inventory.modelVersion ?? "unknown", inventory.loaded)
-    let audition = try await service.run([Line(text: "また明日。")], modelID: "preview")
-    print(audition.files[0].path)
-    let original = try await service.loadModel("studio")
-    print(original.loaded)
+    let preview = try await service.registerModel(at: previewURL, revision: "step-12000")
+    print(preview.modelID, preview.modelVersion ?? "unknown", preview.loaded)
+    let catalog = await service.info()
+    print(catalog.models.map(\.modelID))
+    let audition = try await service.run([Line(text: "また明日。")], modelID: preview.modelID)
+    print(audition.modelRevision ?? "unknown", audition.files[0].path)
+    let original = try await service.run([Line(text: "おはよう。")])
+    print(original.modelID ?? "unknown", original.files[0].path)
 } catch {
     await service.shutdown()
     throw error
@@ -79,7 +81,9 @@ do {
 await service.shutdown()
 ```
 
-For a path selected at runtime, `try await service.loadModel(at: url, revision: "step-12000")` returns a `ServiceInfo` with a reusable `modelID`. Pass it to `run` or `Submission(items: lines, modelID: id)`. Omitting `modelID` uses `defaultID`. Set `defaultID` to `nil` to require an explicit target. The service shares the codec, cast and output settings and keeps at most one engine resident.
+`registerModel(at:revision:)` returns a `ModelInfo` without loading weights. It also works while another client renders. For an existing ID use `try await service.info(modelID: id)`. The overview from `await service.info()` separates `models` and `defaultModelID` from `service.loadedModelID` and the queue.
+
+Use `run` for an immediate audition or `Submission(items: lines, modelID: id)` for queued work. Both results identify the resolved model and revision. Omitting `modelID` selects `defaultID`, here `studio`. Set `defaultID` to `nil` to require an explicit target. The service shares the codec, cast and output settings and keeps at most one engine resident.
 
 ## Decide who owns the queue
 

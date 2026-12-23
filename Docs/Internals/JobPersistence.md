@@ -19,7 +19,9 @@ At open, the store reads headers from UUID directories with a `state.json` and r
 
 [ServiceModels](../../Sources/IrodoriJobs/ServiceModels.swift) resolves a named target, a stored path with its revision, or a unique legacy match. Each candidate must pass the existing binding and revision checks. A changed default cannot retarget a pending job. A missing binding leaves the job blocked. A retry uses the same resolution and fails before submission if the binding is unavailable.
 
-A direct load stores the path only in the local plan. The stable ID is derived from the standardized path and a caller-supplied revision label. It does not detect an in-place weight change. Give replacements a different revision. The runtime never hashes all the model weights.
+Path registration derives a stable ID from the standardized path and a caller-supplied revision label. Only the local plan stores the path. A receipt, status page or final manifest identifies the model and revision. When an older receipt lacks its revision, the reader can recover the label from its plan on demand.
+
+New plans save a `checkpoint_stamp` when the checkpoint is available. It captures device, inode, byte length and modification time including nanoseconds. Dispatch and recovery compare the saved stamp with the current file. A mismatch leaves the job blocked and its journal intact. Retrying or reusing a resident model also checks the binding. This catches ordinary replacements without a full weight digest. Keep files unchanged while in use and give replacements a new path or revision.
 
 ## Commit one result
 
@@ -56,6 +58,6 @@ A retry creates a new plan under the original settings, excluding previously rea
 
 [JobFormat.swift](../../Sources/IrodoriJobs/JobFormat.swift) checks the schema version and identities of assets used by the plan. Runtime and model component revisions are labels. Recorded voice file digests must still match. A dependency that was missing at submission can be restored without changing a previously recorded digest.
 
-Unversioned headers require the original request-key encoding. Legacy plans lack some identity fields. A writer must be able to read earlier events in a resumed job. Unknown versions fail decoding. When changing the format, exercise replay, partial writes and cancellation with the [job tests](../../Tests/IrodoriJobsTests).
+Unversioned headers require the original request-key encoding. Earlier schema 1 plans can lack a checkpoint stamp or a model ID. Replay checks the earlier plan encoding for those requests. A writer must be able to read earlier events in a resumed job. Unknown versions fail decoding. When changing the format, exercise replay, partial writes and cancellation with the [job tests](../../Tests/IrodoriJobsTests).
 
 [Public recovery rules](../Reference/RecordingJobs.md#versioning-and-recovery) · [Scheduling](Scheduling.md) · [Architecture](Architecture.md)
