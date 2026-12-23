@@ -176,7 +176,6 @@ def stdio(command, plans, cli):
     print("stdio: snapshot, EOF resume, partial results, retry, pickups and progress passed", flush=True)
 
 
-
 @contextlib.contextmanager
 def listening(command, socket):
     process = subprocess.Popen([*command, "--listen", socket, "--idle-seconds", "2", "--queue-limit", "2"])
@@ -199,7 +198,16 @@ def listening(command, socket):
         assert process.returncode == 0 and not socket.exists(), process.returncode
 
 
-def native_tasks(client):
+def task_job(client, key):
+    for _ in range(100):
+        state = client.call("tasks/get", key)
+        if state.get("statusMessage", "").startswith("job_id="):
+            return state["statusMessage"].split()[0].split("=")[1]
+        time.sleep(0.02)
+    raise AssertionError("Missing durable job ID in native task status")
+
+
+def native_tasks(client, proxy):
     assert client.init["capabilities"]["tasks"]["requests"]["tools"]["call"] == {}
     request = {"name": "irodori_submit", "task": {"ttl": 60000}, "_meta": {"progressToken": "native"},
                "arguments": {"items": [line(10), line(11)]}}
@@ -212,24 +220,56 @@ def native_tasks(client):
     request["arguments"]["items"] = [line(i) for i in range(16)]
     task = client.call("tools/call", request)["task"]
     key = {"taskId": task["taskId"]}
-    info = client.call("tasks/get", key)
-    for _ in range(50):
-        if info.get("statusMessage", "").startswith("job_id="):
-            break
-        time.sleep(0.02)
-        info = client.call("tasks/get", key)
-    job = info["statusMessage"].split()[0].split("=")[1]
+    job = task_job(client, key)
     assert client.call("tasks/cancel", key)["status"] == "cancelled"
     last = list(client.follow(job))[-1]
     assert last["state"] == "cancelled" and last["cancelled"] > 0, last
+    # Dropping only the native task observer must leave the service job running.
+    with Session(proxy) as viewer:
+        request["arguments"]["items"] = [line(i) for i in range(5)]
+        task = viewer.call("tools/call", request)["task"]
+        job = task_job(viewer, {"taskId": task["taskId"]})
+    assert list(client.follow(job))[-1]["ready"] == 5
 
 
+def cancel_while_waiting(client, job):
+    client.send("tools/call", {"name": "irodori_status", "arguments": {"job_id": job, "wait_ms": 30000}}, 901)
+    client.send("tools/call", {"name": "irodori_cancel", "arguments": {"job_id": job}}, 902)
+    responses = {}
+    while len(responses) < 2:
+        message = client.read()
+        if message.get("id") in (901, 902):
+            responses[message["id"]] = message["result"]["structuredContent"]
+    assert all(r["state"] == "cancelled" and r["cancelled"] == 1 for r in responses.values())
 
-def shared(command, cli, count):
+
+def restore_adapter(client, link, lora):
+    items = [line(1), line(2, adapter="late", style="自然に"), line(3)]
+    original = client.tool("submit", items=items)
+    job = original["job_id"]
+    last = list(client.follow(job))[-1]
+    events = json.loads(Path(last["manifest"]).read_text())["events"]
+    assert [e["state"] for e in events] == ["ready", "failed", "ready"]
+    assert events[1]["error"]["code"] == "missing_asset" and events[1]["error"]["retryable"]
+    first = check_file(last, events[0])
+    saved = first.stat().st_mtime_ns
+    link.symlink_to(lora.resolve(), target_is_directory=True)
+    retry = client.tool("submit", retry_of=job)
+    final = list(client.follow(retry["job_id"]))[-1]
+    assert final["ready"] == final["total"] == 1
+    take = json.loads((Path(final["directory"]) / "metrics/0000.json").read_text())["take"]
+    assert take["line_id"] == "2" and take["effective"]["seed"] == 2
+    assert take["effective"]["style"] == "自然に" and first.stat().st_mtime_ns == saved
+
+
+def shared(command, cli, count, lora):
     # Keep under Darwin's sun_path limit even when the project path is long.
     with tempfile.TemporaryDirectory(prefix="irodori-", dir="/tmp") as tmp:
         sock = Path(tmp) / "server.sock"
         proxy = [command[0], "--connect", sock]
+        link = Path(tmp) / "late-adapter"
+        if lora:
+            command = [*command, "--adapter", f"late={link}"]
         with listening(command, sock):
             with Session(proxy) as a, Session(proxy) as b:
                 assert not a.tool("info")["loaded"]
@@ -243,15 +283,16 @@ def shared(command, cli, count):
                     assert "queue full" in str(error)
                 else:
                     raise AssertionError("Queue limit ignored")
-                stopped = b.tool("cancel", job_id=queued["job_id"])
-                assert stopped["state"] == "cancelled" and stopped["cancelled"] == 1
+                cancel_while_waiting(b, queued["job_id"])
                 first = next(a.follow(current))
                 path = check_file(first, first["events"][0])
                 stopped = cli("cancel", "--job-id", current, "--connect", sock)
                 assert stopped["state"] == "cancelled" and stopped["ready"] + stopped["cancelled"] == 24
                 assert stopped["ready"] and stopped["cancelled"] and path.is_file()
                 assert a.tool("cancel", job_id=current) == stopped
-                native_tasks(a)
+                native_tasks(a, proxy)
+                if lora:
+                    restore_adapter(a, link, lora)
                 assert b.tool("info")["loaded"]
                 start = time.monotonic()
                 long = b.tool("submit", items=[line(i) for i in range(count)], request_id="disconnect")
@@ -288,7 +329,10 @@ def main():
     parser.add_argument("--models", type=Path, default=Path("models"))
     parser.add_argument("--decoder", choices=("standard", "fast"), default="standard")
     parser.add_argument("--count", type=int, default=75)
+    parser.add_argument("--lora", type=Path, help="optionally exercise recovery after a missing PEFT asset")
     args = parser.parse_args()
+    if not 2 <= args.count <= 4096:
+        parser.error("Use --count 2...4096")
     with tempfile.TemporaryDirectory(prefix="irodori-jobs-") as tmp:
         root = Path(tmp)
         speakers = root / "speakers.json"
@@ -306,7 +350,7 @@ def main():
             return json.loads(result.stdout)
 
         stdio(command, root, cli)
-        shared(command, cli, args.count)
+        shared(command, cli, args.count, args.lora)
 
 
 if __name__ == "__main__":

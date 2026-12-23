@@ -147,7 +147,7 @@ python3 Scripts/mcp_smoke.py .build/xcode/Build/Products/Release/irodori-mcp
 python3 Scripts/jobs_smoke.py .build/xcode/Build/Products/Release
 ```
 
-The tests default to FP16 and standard audio. Override with `TEST_RUNNER_IRODORI_PRECISION=fp32` or `TEST_RUNNER_IRODORI_DECODER=fast`. The first smoke test covers the three synchronous tools. The second covers job recovery, native Tasks, multiple sessions, CLI access, cancellation and idle reload with local assets. It accepts `--decoder fast` and `--count 12` for a shorter run. None of these scripts are invoked by the runtime.
+The tests default to FP16 and standard audio. Override with `TEST_RUNNER_IRODORI_PRECISION=fp32` or `TEST_RUNNER_IRODORI_DECODER=fast`. The first smoke test covers the three synchronous tools. The second covers job recovery, native Tasks, multiple sessions, CLI access, cancellation and idle reload with local assets. It accepts `--decoder fast` and `--count 12` for a shorter run. Supply `--lora local/role` to test restoring an unavailable adapter and retrying only its failed line. None of these scripts are invoked by the runtime.
 
 The [benchmark guide](Benchmarks/README.md) covers batch size, stage timings, Core ML placement and power measurements. For the schedule benchmark, build `Scripts/build.sh irodori-bench`. The benchmark alternates serial-first and pipeline-first pairs. It excludes the initial warm-up from the summary. The developer script below uses [macmon](https://github.com/vladkens/macmon) to sample **system-wide** power. Run from the repository root with other compute workloads idle.
 
