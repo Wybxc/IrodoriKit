@@ -31,7 +31,7 @@ models/
   reference/  dacvae_encode_stats.mlmodelc/
 ```
 
-Only the chosen checkpoint and decoder are required for a text-only call. `--models DIR` changes the root. `--model DIR` and `--codec DIR` override individual directories. The reference encoder remains under `--models`. Use `irodori info --models "$M"` to inspect the declared configuration, readable files, safetensors header and observed dtype. A missing list or reported issue is a diagnostic. Successful inspection does not guarantee every tensor, tokenizer or Core ML graph will load. A service reports its first inventory until restart.
+Only the chosen checkpoint and decoder are required for a text-only call. `--models DIR` changes the root. `--model DIR` and `--codec DIR` override individual directories. The reference encoder remains under `--models`. Use `irodori info --models "$M"` to inspect the declared configuration, readable files, safetensors header and observed dtype. Entries in `missing` or a reported `issue` are diagnostics. Successful inspection does not guarantee every tensor, tokenizer or Core ML graph will load. A service reports its first inventory until restart.
 
 ## Optional assets
 

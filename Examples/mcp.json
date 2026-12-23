@@ -1,12 +1,12 @@
 {
   "mcpServers": {
     "irodori": {
-      "command": "/absolute/path/to/IrodoriKit/.build/xcode/Build/Products/Release/irodori-mcp",
+      "command": "/absolute/path/to/IrodoriKit-0.2.0/bin/irodori-mcp",
       "args": [
-        "--models", "/absolute/path/to/IrodoriKit/models",
+        "--models", "/absolute/path/to/models",
         "--precision", "fp16",
         "--decoder", "standard",
-        "--output", "/absolute/path/to/IrodoriKit/artifacts"
+        "--output", "/absolute/path/to/recordings"
       ]
     }
   }

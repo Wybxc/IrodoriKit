@@ -1,0 +1,64 @@
+name: Package macOS arm64
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build with the pinned packages
+        run: |
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcodebuild build -scheme IrodoriKit-Package -configuration Release \
+            -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/xcode \
+            -xcconfig Config/MLX.xcconfig -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO
+      - name: Stage commands, Metal resources and notices
+        shell: bash
+        run: |
+          products=.build/xcode/Build/Products/Release
+          version=$("$products/irodori" --version)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          name="IrodoriKit-$version"
+          dir="$RUNNER_TEMP/$name"
+          mkdir -p "$dir/bin" dist
+          cp "$products/irodori" "$products/irodori-mcp" "$dir/bin/"
+          cp -R "$products"/*.bundle "$dir/bin/"
+          test -s "$dir/bin/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+          for file in "$dir/bin/irodori" "$dir/bin/irodori-mcp"; do
+            test "$(lipo -archs "$file")" = arm64
+            if otool -l "$file" | grep '__llvm_prf' > /dev/null; then exit 1; fi
+            codesign --force --sign - --timestamp=none "$file"
+            codesign --verify --strict "$file"
+            test "$("$file" --version)" = "$version"
+          done
+          cp -R LICENSE LICENSES NOTICE Package.resolved "$dir/"
+          printf 'IrodoriKit %s (%s)\nhttps://github.com/Wybxc/IrodoriKit/blob/%s/Docs/GettingStarted.md\n' \
+            "$version" "$GITHUB_SHA" "$GITHUB_SHA" > "$dir/README.txt"
+          (
+            cd .build/xcode/SourcePackages/checkouts
+            find . -type f \( -iname LICENSE -o -iname 'LICENSE.*' -o -iname NOTICE -o -iname NOTICE.txt -o -name COPYING \) -print0 |
+            while IFS= read -r -d '' file; do
+              dest="$dir/LICENSES/Dependencies/$file"
+              mkdir -p "$(dirname "$dest")"
+              cp "$file" "$dest"
+            done
+          )
+          (cd "$RUNNER_TEMP" && python3 "$GITHUB_WORKSPACE/Tests/EndToEnd/smoke.py" "$dir/bin")
+          cd dist
+          archive="$name-macos-arm64.tar.gz"
+          COPYFILE_DISABLE=1 tar -czf "$archive" -C "$RUNNER_TEMP" "$name"
+          shasum -a 256 "$archive" > "$archive.sha256"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: IrodoriKit-macos-arm64
+          path: dist/*
+          if-no-files-found: error

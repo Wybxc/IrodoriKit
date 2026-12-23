@@ -1,7 +1,7 @@
 {
   "mcpServers": {
     "irodori": {
-      "command": "/absolute/path/to/IrodoriKit/.build/xcode/Build/Products/Release/irodori-mcp",
+      "command": "/absolute/path/to/IrodoriKit-0.2.0/bin/irodori-mcp",
       "args": ["--connect", "/absolute/short/path/irodori.sock"]
     }
   }
