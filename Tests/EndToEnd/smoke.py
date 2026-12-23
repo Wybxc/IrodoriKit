@@ -13,8 +13,8 @@ import wave
 
 
 class Session:
-    def __init__(self, args):
-        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+    def __init__(self, args, env=None):
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0, env=env)
         self.number = 0
         self.notifications = []
         self.buffer = b""
@@ -154,15 +154,14 @@ def main():
         socket = Path(tmp) / "voice.sock"
         flags = ["--models", (args.models or Path(tmp)).resolve(), "--decoder", args.decoder, "--output", tmp]
         proxy = [server, "--connect", socket]
-        with Session([server, *flags]) as direct:
+        with Session([server, "--output", tmp], env=dict(os.environ, IRODORI_HOME=tmp)) as direct:
             assert "delivery.guide_url" in direct.init["instructions"]
             tools = direct.call("tools/list", {})["tools"]
             assert {t["name"] for t in tools} == {"irodori_" + name for name in
                                                  ("info", "load_model", "speak", "batch", "submit", "status", "cancel")}
             info = direct.tool("info")
             assert info["connection"] == "stdio" and not info["loaded"]
-            if not args.models:
-                assert not info["model_ids"] and "delivery" not in info
+            assert not info["model_ids"] and "default_model_id" not in info and "delivery" not in info
         flags += ["--speakers", examples / "speakers.json", "--plans", examples]
         with listening([server, *flags], socket), Session(proxy) as client:
             def command(name, *options, expected=0):

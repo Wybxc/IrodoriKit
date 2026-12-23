@@ -6,6 +6,12 @@ For a normal request with a working default, go straight to `irodori_speak`. To 
 
 ## Load a path
 
+You can start the server with just a decoder. If no generators are installed, the initial inventory has empty `model_ids` and no default. Loading a path adds an ID without making it the default.
+
+```sh
+irodori-mcp --codec /absolute/path/to/decoder
+```
+
 Call `irodori_load_model` with an **absolute path on the server's Mac**. Use a trusted [v5 Small RF export](../Models/Compatibility.md#checkpoint-layout). No startup registration is needed.
 
 ```json

@@ -56,7 +56,13 @@ import Testing
         let parsed = try IrodoriTTSConfig.fromV5Metadata([
             "config_json": config, "text_encoder_config_json": #"{"vocab_size":\#(count)}"#,
         ])
-        #expect(parsed.dit.textEncoderConfig?.vocabSize == 102402)
+        #expect(parsed.modelVersion == 5 && parsed.dit.textEncoderConfig?.vocabSize == 102402)
+    }
+    #expect(throws: IrodoriTTSError.self) {
+        try IrodoriTTSConfig.fromV5Metadata([
+            "config_json": #"{"prefix_dim":768,"model_version":"4.1"}"#,
+            "text_encoder_config_json": #"{"vocab_size":102400}"#,
+        ])
     }
     #expect(throws: IrodoriTTSError.self) { try IrodoriTTSConfig.fromV5Metadata(["config_json": config]) }
 }

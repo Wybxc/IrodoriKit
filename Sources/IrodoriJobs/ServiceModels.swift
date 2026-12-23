@@ -61,13 +61,20 @@ public struct ServiceModels: Sendable {
 
     public func resolve(_ requested: String? = nil) throws -> ServiceConfiguration {
         guard let id = requested ?? defaultID else {
-            throw JobIssue("Specify model_id. Available models: \(ids.joined(separator: ", "))")
+            throw selectionIssue("Specify model_id.")
         }
         if let bound = bindings[id] { return bound }
         if let folder = discovered(id) {
             return try base.binding(id, model: folder, revision: revisions[id] ?? "local")
         }
-        throw JobIssue("Unknown model_id: \(id). Available models: \(ids.joined(separator: ", "))")
+        throw selectionIssue("Unknown model_id: \(id).")
+    }
+
+    private func selectionIssue(_ message: String) -> JobIssue {
+        let names = ids
+        let hint = names.isEmpty ? "No models registered. Load a local checkpoint path first."
+            : "Available models: \(names.joined(separator: ", "))"
+        return JobIssue("\(message) \(hint)")
     }
 
     /// Keep the path to the snapshot, even if model.safetensors is a symlink

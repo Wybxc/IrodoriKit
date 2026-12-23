@@ -73,7 +73,8 @@ private struct Invocation {
     init(_ args: [String]) throws {
         guard let name = args.first, let action = Command(rawValue: name) else { throw Usage(usage) }
         command = action
-        options = try Options(Array(args.dropFirst()), extra: action.flags)
+        options = try Options(Array(args.dropFirst()), extra: action.flags,
+                              inspectInstallation: action == .info || action == .doctor)
         output = try reserveJSONOutput()
         if flags["connect"] != nil {
             let local = Set(options.flags.keys).subtracting(action.flags).subtracting(["mode"])

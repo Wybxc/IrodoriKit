@@ -63,7 +63,7 @@ package struct Options: Sendable {
     --queue-limit N        Maximum outstanding jobs, including the active one (default 8)
     """
 
-    package init(_ args: [String], extra: Set<String> = []) throws {
+    package init(_ args: [String], extra: Set<String> = [], inspectInstallation: Bool = false) throws {
         let common: Set<String> = ["models", "default-model", "decoder", "codec", "output", "mode",
                                    "speakers", "plans", "decoder-revision", "tokenizer-revision",
                                    "reference-cache", "encoder-revision", "encoder", "tokenizer", "dtype"]
@@ -109,12 +109,13 @@ package struct Options: Sendable {
         let root = CommandPaths.models(values["models"])
         hasRegistrations = !adapters.isEmpty || !references.isEmpty || !named.isEmpty || !revisions.isEmpty
         let directory = named.isEmpty || values["models"] != nil ? root : nil
-        // With no registrations the standard installation uses fp16. Keep it
-        // inspectable even before the user has installed any files.
+        // A local setup check can report missing files before installation.
+        // A running server must not advertise an absent checkpoint as a target.
+        let inspectDefault = inspectInstallation && named.isEmpty && values["models"] == nil
         var defaultID = values["default-model"]
         if defaultID == nil {
             if named.count == 1 { defaultID = named.keys.first }
-            else if named.isEmpty && (values["models"] == nil ||
+            else if named.isEmpty && (inspectDefault ||
                 FileManager.default.isReadableFile(atPath: root.appending(path: "fp16/model.safetensors").path)) {
                 defaultID = "fp16"
             }
@@ -130,7 +131,7 @@ package struct Options: Sendable {
                 where revisions[id] == nil && named[id] == nil {
                 revisions[id] = pin
             }
-            if defaultID == "fp16", named["fp16"] == nil, values["models"] == nil {
+            if inspectDefault, defaultID == "fp16" {
                 named["fp16"] = directory.appending(path: "fp16")
             }
         }
