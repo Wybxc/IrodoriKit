@@ -1,6 +1,7 @@
 import Foundation
 import MLX
 import MLXNN
+import Tokenizers
 
 extension IrodoriTTSConfig {
     /// Aratako's original files carry two JSON strings in the safetensors header.
@@ -110,23 +111,47 @@ struct IrodoriV5Conditions {
     }
 }
 
-extension IrodoriTTSModel {
-    func v5Conditions(
-        text: String, voice: String?, style: String?, ref: MLXArray?, prefixText: String? = nil
-    ) throws -> IrodoriV5Conditions {
-        guard let tokenizer, let backbone = model.pretrainedTextBackbone,
-              let captionBackbone = model.pretrainedCaptionBackbone,
-              let textProj = model.textEncoder as? IrodoriPretrainedConditionProjector,
-              let voiceProj = model.captionEncoder as? IrodoriPretrainedConditionProjector,
-              let styleProj = model.styleEncoder, let voiceNorm = model.captionNorm, let styleNorm = model.styleNorm,
-              let speakerEncoder = model.speakerEncoder, let speakerNorm = model.speakerNorm else {
-            throw IrodoriTTSError.generation("Missing v5 encoders")
+struct Prepared: Sendable {
+    let request: SpeechRequest
+    let text: [Int32]
+    let plain: [Int32]?
+    let voice: [Int32]?
+    let style: [Int32]?
+    let reference: [Float]?
+    let interval: StageInterval
+}
+
+/// CPU-only work, including the optional reference codec, may run ahead by one utterance.
+actor Frontend {
+    let tokenizer: any Tokenizers.Tokenizer
+    let config: IrodoriTTSConfig
+    let options: EngineOptions
+    private var references: [String: [Float]] = [:]
+    private var referenceEncoder: ReferenceEncoder?
+
+    init(tokenizer: any Tokenizers.Tokenizer, config: IrodoriTTSConfig, options: EngineOptions) {
+        self.tokenizer = tokenizer
+        self.config = config
+        self.options = options
+    }
+
+    private func reference(_ name: String) throws -> [Float] {
+        if let entry = references[name] { return entry }
+        guard let url = options.references[name], let encoder = options.referenceEncoder else {
+            throw IrodoriTTSError.generation("Unknown reference alias")
         }
+        if referenceEncoder == nil { referenceEncoder = try ReferenceEncoder(folder: encoder) }
+        guard let referenceEncoder else { throw IrodoriTTSError.generation("Missing reference encoder") }
+        let values = try referenceEncoder.encode(url, config: config)
+        references[name] = values
+        return values
+    }
+
+    func prepare(_ request: SpeechRequest) throws -> Prepared {
+        try Task.checkCancellation()
+        let start = ProcessInfo.processInfo.systemUptime
         let cfg = config.dit
-        if cfg.useMeanflow && !(voice ?? "").irodoriPythonStripped().isEmpty {
-            throw IrodoriTTSError.generation("Exported Irodori v5 MeanFlow models do not support voice descriptions")
-        }
-        func ids(_ value: String, _ limit: Int) throws -> MLXArray {
+        func ids(_ value: String, _ limit: Int) throws -> [Int32] {
             // UnigramTokenizer resolves only its base vocabulary. Scoped tags
             // are added tokens, with IDs specified by the checkpoint.
             var tokens: [Int32] = []
@@ -148,39 +173,55 @@ extension IrodoriTTSModel {
             guard !tokens.isEmpty, tokens.count <= limit else {
                 throw IrodoriTTSError.tokenizer("Expected 1...\(limit) tokens, got \(tokens.count)")
             }
-            return MLXArray(tokens).reshaped(1, -1)
+            return tokens
         }
-        func caption(
-            _ label: String, _ value: String?, _ limit: Int,
-            _ proj: IrodoriPretrainedConditionProjector, _ norm: EchoRMSNorm
-        ) throws -> MLXArray? {
+        func caption(_ label: String, _ value: String?, _ limit: Int) throws -> [Int32]? {
             guard let value = value?.irodoriPythonStripped(), !value.isEmpty else { return nil }
-            return norm(proj(captionBackbone(try ids(label + value, limit), mask: nil), mask: nil))
+            return try ids(label + value, limit)
         }
-        func encode(_ ids: MLXArray) -> MLXArray { model.textNorm(textProj(backbone(ids, mask: nil), mask: nil)) }
-        let newText = irodoriV5Normalize(text)
-        let target = newText.irodoriPythonStripped()
-        guard !target.isEmpty else { throw IrodoriTTSError.generation("Empty v5 transcript") }
-        let tokens = try ids(target, config.maxTextLength)
-        let durationText = encode(tokens)
-        let normalized = ((prefixText.map(irodoriV5Normalize) ?? "") + newText).irodoriPythonStripped()
-        let transcript = normalized == target ? durationText : encode(try ids(normalized, config.maxTextLength))
+        let text = irodoriV5Normalize(request.text).irodoriPythonStripped()
+        guard !text.isEmpty else { throw IrodoriTTSError.generation("Empty v5 transcript") }
         let stripped = annotation.stringByReplacingMatches(
-            in: normalized, range: NSRange(normalized.startIndex..., in: normalized), withTemplate: "")
-        var plain: MLXArray?
+            in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
         let s = config.sampler
         let guideTags = s.cfgScaleTag != s.cfgScaleText || s.cfgMinTTag > s.cfgMinT
-        if !cfg.useMeanflow && guideTags && stripped != normalized && !stripped.irodoriPythonStripped().isEmpty {
-            plain = encode(try ids(stripped, config.maxTextLength))
+        let plain = guideTags && stripped != text && !stripped.irodoriPythonStripped().isEmpty
+            ? try ids(stripped, config.maxTextLength) : nil
+        return try Prepared(request: request, text: ids(text, config.maxTextLength), plain: plain,
+                            voice: caption("Voice: ", request.voice, config.maxVoiceLength),
+                            style: caption("Style: ", request.style, config.maxStyleLength),
+                            reference: request.reference.map(reference), interval: StageInterval(from: start))
+    }
+}
+
+extension IrodoriTTSModel {
+    func v5Conditions(_ input: Prepared) throws -> IrodoriV5Conditions {
+        guard let backbone = model.pretrainedTextBackbone,
+              let captionBackbone = model.pretrainedCaptionBackbone,
+              let textProj = model.textEncoder as? IrodoriPretrainedConditionProjector,
+              let voiceProj = model.captionEncoder as? IrodoriPretrainedConditionProjector,
+              let styleProj = model.styleEncoder, let voiceNorm = model.captionNorm, let styleNorm = model.styleNorm,
+              let speakerEncoder = model.speakerEncoder, let speakerNorm = model.speakerNorm else {
+            throw IrodoriTTSError.generation("Missing v5 encoders")
         }
+        let cfg = config.dit
+        func caption(_ value: [Int32]?, _ proj: IrodoriPretrainedConditionProjector, _ norm: EchoRMSNorm) -> MLXArray? {
+            guard let value else { return nil }
+            return norm(proj(captionBackbone(MLXArray(value).reshaped(1, -1), mask: nil), mask: nil))
+        }
+        func encode(_ ids: MLXArray) -> MLXArray { model.textNorm(textProj(backbone(ids, mask: nil), mask: nil)) }
+        let tokens = MLXArray(input.text).reshaped(1, -1)
+        let transcript = encode(tokens)
+        let plain = input.plain.map { encode(MLXArray($0).reshaped(1, -1)) }
+        let ref = input.reference.map { MLXArray($0).reshaped(1, -1, 32) }
         let speaker = ref.map {
             let x = speakerNorm(speakerEncoder(irodoriV5Patch($0, size: cfg.speakerPatchSize), mask: nil))
             return concatenated([x.mean(axis: 1, keepDims: true), x], axis: 1)
         }
-        return try IrodoriV5Conditions(
-            durationIDs: tokens, durationText: durationText, text: transcript, speaker: speaker,
-            voice: caption("Voice: ", voice, config.maxVoiceLength, voiceProj, voiceNorm),
-            style: caption("Style: ", style, config.maxStyleLength, styleProj, styleNorm),
+        return IrodoriV5Conditions(
+            durationIDs: tokens, durationText: transcript, text: transcript, speaker: speaker,
+            voice: caption(input.voice, voiceProj, voiceNorm),
+            style: caption(input.style, styleProj, styleNorm),
             plain: plain)
     }
 

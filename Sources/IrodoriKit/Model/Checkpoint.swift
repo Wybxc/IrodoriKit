@@ -1,14 +1,12 @@
 import Foundation
 import MLX
 import MLXNN
-import Tokenizers
 
 /// Owned exclusively by the sampler actor. No MLX arrays cross actor boundaries.
 final class IrodoriTTSModel: Module {
     let config: IrodoriTTSConfig
     var sampleRate: Int { config.sampleRate }
     @ModuleInfo(key: "model") var model: IrodoriDiT
-    let tokenizer: (any Tokenizers.Tokenizer)?
     let precision: String
     // Module.update mutates the destination MLXArray objects in place. Retain
     // the original checkpoint handles separately, outside the Module tree.
@@ -33,9 +31,8 @@ final class IrodoriTTSModel: Module {
         adapters.patched = Set(patch.keys)
     }
 
-    private init(config: IrodoriTTSConfig, tokenizer: any Tokenizers.Tokenizer, precision: String) throws {
+    private init(config: IrodoriTTSConfig, precision: String) throws {
         self.config = config
-        self.tokenizer = tokenizer
         self.precision = precision
         self._model = ModuleInfo(wrappedValue: try IrodoriDiT(cfg: config.dit))
     }
@@ -65,11 +62,9 @@ final class IrodoriTTSModel: Module {
         return "model." + path
     }
 
-    static func load(at directory: URL) async throws -> IrodoriTTSModel {
+    static func load(at directory: URL) throws -> IrodoriTTSModel {
         let file = directory.appending(path: "model.safetensors")
         let configFile = directory.appending(path: "config.json")
-        let folder = try irodoriSanitizedTokenizerCopy(of: directory.appending(path: "tokenizer"))
-        let tokenizer = try await AutoTokenizer.from(modelFolder: folder)
         let (raw, metadata) = try loadArraysAndMetadata(url: file)
         let config = FileManager.default.fileExists(atPath: configFile.path)
             ? try JSONDecoder().decode(IrodoriTTSConfig.self, from: Data(contentsOf: configFile))
@@ -88,7 +83,7 @@ final class IrodoriTTSModel: Module {
         guard let dtype = mapped["model.inProj.weight"]?.dtype, dtype == .float32 || dtype == .float16 else {
             throw IrodoriTTSError.weights("Expected original FP32 or MLX FP16 weights")
         }
-        let network = try IrodoriTTSModel(config: config, tokenizer: tokenizer,
+        let network = try IrodoriTTSModel(config: config,
                                         precision: dtype == .float16 ? "fp16" : "fp32")
         try network.update(parameters: ModuleParameters.unflattened(mapped), verify: .all)
         network.adapters.originals = mapped

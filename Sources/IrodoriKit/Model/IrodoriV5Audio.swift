@@ -1,5 +1,6 @@
 import Foundation
-import MLX
+import AVFoundation
+import CoreML
 
 /// K-weighting at the 48 kHz DACVAE sample rate. These are the two biquads
 /// used by audiotools' default pyloudnorm meter (high shelf, then high pass).
@@ -46,11 +47,10 @@ func irodoriV5Loudness(_ samples: [Float]) -> Double {
 
 /// Normalize mono reference audio, then reflect at the right edge before
 /// encoding. DACVAE's default zero padding changes the last speaker patch.
-func irodoriV5CodecInput(_ audio: MLXArray, hop: Int, targetDB: Float?, ensureMax: Bool) throws -> MLXArray {
-    guard hop > 0, audio.ndim == 1, audio.size >= hop else {
+func irodoriV5CodecInput(_ samples: [Float], hop: Int, targetDB: Float?, ensureMax: Bool) throws -> [Float] {
+    guard hop > 0, samples.count >= hop else {
         throw IrodoriTTSError.generation("Expected at least one frame of mono audio")
     }
-    let samples = audio.asType(.float32).asArray(Float.self)
     guard samples.allSatisfy(\.isFinite) else {
         throw IrodoriTTSError.generation("Non-finite Irodori audio")
     }
@@ -59,11 +59,61 @@ func irodoriV5CodecInput(_ audio: MLXArray, hop: Int, targetDB: Float?, ensureMa
         let peak = samples.reduce(0.0) { max($0, abs(Double($1))) }
         if peak > 0 { gain = min(gain, 1 / peak) }
     }
-    var input = audio.asType(.float32) * Float(gain)
-    let pad = (hop - audio.size % hop) % hop
-    if pad > 0 {
-        let indices = MLX.arange(audio.size - 2, audio.size - 2 - pad, step: -1, dtype: .int32)
-        input = concatenated([input, input[indices]], axis: 0)
+    var input = samples.map { $0 * Float(gain) }
+    let pad = (hop - samples.count % hop) % hop
+    for i in 0..<pad { input.append(input[samples.count - 2 - i]) }
+    return input
+}
+
+/// Local, startup-registered recordings only. Cached values are codec latents,
+/// so the speaker network is re-evaluated after an adapter change.
+final class ReferenceEncoder {
+    let model: MLModel
+
+    init(folder: URL) throws {
+        let config = MLModelConfiguration()
+        config.computeUnits = .cpuOnly
+        model = try MLModel(contentsOf: folder.appending(path: "dacvae_encode_stats.mlmodelc"), configuration: config)
     }
-    return input.reshaped(1, -1, 1)
+
+    func encode(_ url: URL, config: IrodoriTTSConfig) throws -> [Float] {
+        let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+        let format = file.processingFormat
+        guard format.sampleRate == 48000, (1...2).contains(format.channelCount),
+              file.length >= 1920, file.length <= 30 * 48000,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)) else {
+            throw IrodoriTTSError.generation("Use a 48 kHz mono or stereo reference between 40 ms and 30 s")
+        }
+        try file.read(into: buffer)
+        guard let channels = buffer.floatChannelData else { throw IrodoriTTSError.generation("Invalid reference") }
+        let mono = (0..<Int(buffer.frameLength)).map { i in
+            format.channelCount == 1 ? channels[0][i] : (channels[0][i] + channels[1][i]) * 0.5
+        }
+        guard mono.contains(where: { abs($0) > 1e-6 }) else {
+            throw IrodoriTTSError.generation("Silent reference")
+        }
+        let input = try irodoriV5CodecInput(mono, hop: 1920, targetDB: config.sampler.refNormalizeDB,
+                                            ensureMax: config.sampler.refEnsureMax)
+        let frames = input.count / 1920
+        var latent = [Float](repeating: 0, count: frames * 32)
+        for cursor in stride(from: 0, to: frames, by: 80) {
+            try Task.checkCancellation()
+            let left = max(0, min(cursor - 8, frames - 96))
+            let right = min(frames, left + 96)
+            try autoreleasepool {
+                let samples = Array(input[(left * 1920)..<(right * 1920)])
+                let audio = try floatArray([1, 1, samples.count], values: samples)
+                let stats = try tensor(model.prediction(from: features(["waveform": audio])), "out_0")
+                guard stats.dataType == .float32, stats.shape.map(\.intValue) == [1, 32, right - left] else {
+                    throw IrodoriTTSError.generation("Incompatible DACVAE encoder")
+                }
+                let source = stats.dataPointer.assumingMemoryBound(to: Float.self)
+                let strides = stats.strides.map(\.intValue)
+                for i in cursor..<min(cursor + 80, frames) {
+                    for j in 0..<32 { latent[i * 32 + j] = source[j * strides[1] + (i - left) * strides[2]] }
+                }
+            }
+        }
+        return latent
+    }
 }

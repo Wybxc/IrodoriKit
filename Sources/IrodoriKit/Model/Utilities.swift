@@ -91,17 +91,3 @@ func irodoriSanitizedTokenizerCopy(of source: URL, cacheDirectory: URL? = nil) t
     }
     return dest
 }
-
-/// Wall-clock phase timings of one Irodori-TTS generation, in seconds.
-struct IrodoriTTSTimings: Sendable {
-    /// Text, caption and speaker conditioning, including any raw reference audio encoding.
-    var encode: Double = 0
-    /// DACVAE reference encoding included in `encode`. Zero when using prepared conditioning or no reference.
-    var referenceEncode: Double = 0
-    var duration: Double = 0
-    var sampler: Double = 0
-    /// DACVAE decode plus silence trimming.
-    var decode: Double = 0
-    /// Latent frames requested from the sampler (predicted or manual duration).
-    var latentFrames: Int = 0
-}

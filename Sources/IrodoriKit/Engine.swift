@@ -1,0 +1,157 @@
+import Foundation
+import MLX
+import Tokenizers
+
+/// Contiguous [frame,32] is the only large tensor crossing the GPU/codec boundary.
+private struct Latent: Sendable {
+    let id: String?
+    let values: [Float]
+    let samples48k: Int
+    let prepare, adapter, encode, duration, sample: StageInterval
+    let precision: String
+}
+
+private actor Sampler {
+    let network: IrodoriTTSModel
+    let options: EngineOptions
+    nonisolated let config: IrodoriTTSConfig
+    nonisolated let precision: String
+
+    init(_ options: EngineOptions) throws {
+        self.options = options
+        let loaded = try IrodoriTTSModel.load(at: options.model)
+        config = loaded.config
+        precision = loaded.precision
+        network = loaded
+    }
+
+    func generate(_ input: Prepared) throws -> Latent {
+        try Task.checkCancellation()
+        let request = input.request
+        let start = ProcessInfo.processInfo.systemUptime
+        try network.select(request.adapter.flatMap { options.adapters[$0] })
+        let adapter = StageInterval(from: start)
+        let c = try network.v5Conditions(input)
+        eval([c.text, c.speaker, c.voice, c.style, c.plain].compactMap { $0 })
+        let encode = StageInterval(from: adapter.end)
+        let length = try network.v5TargetLength(c, seconds: request.seconds, continuing: false)
+        let duration = StageInterval(from: encode.end)
+        let latent = try network.sampleV5(c, frames: length.frames, seed: request.seed ?? 0)
+        var samples = length.samples
+        let s = config.sampler
+        if s.trimTail, request.seconds == nil {
+            let end = irodoriFindSilencePoint(latent[0], windowSize: s.tailWindowSize,
+                                             stdThreshold: s.tailStdThreshold, meanThreshold: s.tailMeanThreshold)
+            if end > 0 { samples = min(samples, end * config.audioDownsampleFactor) }
+        }
+        let values = latent.asArray(Float.self)
+        guard values.count == length.frames * 32, values.allSatisfy(\.isFinite) else {
+            throw IrodoriTTSError.generation("Invalid sampled latent")
+        }
+        return Latent(id: request.id, values: values, samples48k: samples,
+                      prepare: input.interval, adapter: adapter, encode: encode, duration: duration,
+                      sample: StageInterval(from: duration.end), precision: precision)
+    }
+}
+
+private actor Decoder {
+    private enum Graph {
+        case standard(StandardDecoder)
+        case fast(FastDecoder)
+    }
+    private let graph: Graph
+    let sampleRate: Int
+
+    init(_ options: EngineOptions) throws {
+        sampleRate = options.decoder.sampleRate
+        switch options.decoder {
+        case .standard: graph = .standard(try StandardDecoder(folder: options.codec))
+        case .fast: graph = .fast(try FastDecoder(url: options.codec.appending(path: "ANE128.mlmodelc")))
+        }
+    }
+
+    func render(_ latent: Latent) throws -> Speech {
+        try Task.checkCancellation()
+        let start = ProcessInfo.processInfo.systemUptime
+        var pcm: [Float]
+        switch graph {
+        case .standard(let decoder): pcm = try decoder.render(latent.values)
+        case .fast(let decoder): pcm = try decoder.render(latent.values)
+        }
+        let count = (latent.samples48k * sampleRate + 24000) / 48000
+        guard count > 0, count <= pcm.count, pcm.allSatisfy(\.isFinite) else {
+            throw IrodoriTTSError.generation("Invalid waveform from Core ML")
+        }
+        pcm.removeLast(pcm.count - count)
+        let metrics = InferenceMetrics(prepare: latent.prepare, adapter: latent.adapter, encode: latent.encode,
+                                       duration: latent.duration, sample: latent.sample, decode: StageInterval(from: start),
+                                       frames: latent.values.count / 32, precision: latent.precision)
+        return Speech(id: latent.id, samples: pcm, sampleRate: sampleRate, metrics: metrics)
+    }
+
+}
+
+/// A long-lived local engine. Each actor exclusively owns its mutable device state.
+public final class IrodoriEngine: Sendable {
+    public let options: EngineOptions
+    public let precision: String
+    private let frontend: Frontend
+    private let sampler: Sampler
+    private let decoder: Decoder
+
+    public init(_ options: EngineOptions) async throws {
+        self.options = options
+        let folder = try irodoriSanitizedTokenizerCopy(of: options.model.appending(path: "tokenizer"))
+        let tokenizer = try await AutoTokenizer.from(modelFolder: folder)
+        let worker = try Sampler(options)
+        precision = worker.precision
+        sampler = worker
+        frontend = Frontend(tokenizer: tokenizer, config: worker.config, options: options)
+        decoder = try Decoder(options)
+    }
+
+    public func synthesize(_ request: SpeechRequest) async throws -> Speech {
+        try request.validate(options)
+        let input = try await frontend.prepare(request)
+        let latent = try await sampler.generate(input)
+        return try await decoder.render(latent)
+    }
+
+    /// Ordered, bounded batch. The sink applies backpressure and may throw to stop production.
+    /// Completed outputs are retained by the caller. No unbounded queue or implicit tensor padding.
+    public func batch(_ requests: [SpeechRequest], mode: BatchMode = .serial,
+                      emit: @Sendable (Int, Speech) async throws -> Void) async throws {
+        for request in requests { try request.validate(options) }
+        guard let first = requests.first else { return }
+        if mode == .serial {
+            for (i, request) in requests.enumerated() {
+                try await emit(i, synthesize(request))
+            }
+            return
+        }
+        var input = try await frontend.prepare(first)
+        var pending: Latent?
+        for i in requests.indices {
+            try Task.checkCancellation()
+            // Structured child tasks inherit cancellation. At most one next input and
+            // one previous latent are outstanding while the current GPU step runs.
+            let prior = pending
+            async let delivered: Void = deliver(prior, at: i - 1, emit: emit)
+            async let ahead: Prepared? = prepareNext(requests, at: i + 1)
+            pending = try await sampler.generate(input)
+            try await delivered
+            if let next = try await ahead { input = next }
+        }
+        try await deliver(pending, at: requests.count - 1, emit: emit)
+    }
+
+    private func prepareNext(_ requests: [SpeechRequest], at index: Int) async throws -> Prepared? {
+        guard index < requests.count else { return nil }
+        return try await frontend.prepare(requests[index])
+    }
+
+    private func deliver(_ latent: Latent?, at index: Int,
+                         emit: @Sendable (Int, Speech) async throws -> Void) async throws {
+        if let latent { try await emit(index, decoder.render(latent)) }
+    }
+}

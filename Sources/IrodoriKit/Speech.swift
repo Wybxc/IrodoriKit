@@ -1,0 +1,131 @@
+import Foundation
+
+/// An alias is resolved against the engine's startup configuration, never as a client path.
+public struct SpeechRequest: Codable, Sendable {
+    public var text: String
+    public var id: String?
+    public var voice: String?
+    public var style: String?
+    public var adapter: String?
+    public var reference: String?
+    public var seed: Int?
+    public var seconds: Float?
+
+    public init(text: String, id: String? = nil, voice: String? = nil, style: String? = nil,
+                adapter: String? = nil, reference: String? = nil, seed: Int? = nil, seconds: Float? = nil) {
+        self.text = text
+        self.id = id
+        self.voice = voice
+        self.style = style
+        self.adapter = adapter
+        self.reference = reference
+        self.seed = seed
+        self.seconds = seconds
+    }
+
+    func validate(_ options: EngineOptions) throws {
+        guard !text.irodoriPythonStripped().isEmpty, text.utf8.count <= 16384,
+              (voice?.utf8.count ?? 0) <= 4096, (style?.utf8.count ?? 0) <= 4096,
+              (id?.utf8.count ?? 0) <= 128 else {
+            throw IrodoriTTSError.generation("Provide a nonblank transcript up to 16384 bytes, captions up to 4096 bytes and id up to 128 bytes")
+        }
+        if let adapter, options.adapters[adapter] == nil {
+            throw IrodoriTTSError.generation("Unknown adapter alias")
+        }
+        if let reference {
+            guard options.references[reference] != nil, options.referenceEncoder != nil else {
+                throw IrodoriTTSError.generation("Unknown reference or missing reference encoder")
+            }
+            guard voice == nil else { throw IrodoriTTSError.generation("Choose either voice or reference") }
+        }
+        if let seconds, !(0.5...60).contains(seconds) {
+            throw IrodoriTTSError.generation("seconds must be between 0.5 and 60")
+        }
+    }
+}
+
+public enum BatchMode: String, Codable, Sendable {
+    case serial
+    case pipeline
+}
+
+public enum AudioDecoder: String, Codable, Sendable {
+    case standard
+    case fast
+
+    public var sampleRate: Int { self == .standard ? 48000 : 24000 }
+}
+
+public struct EngineOptions: Sendable {
+    public var model: URL
+    public var decoder: AudioDecoder
+    public var codec: URL
+    public var adapters: [String: URL]
+    public var references: [String: URL]
+    public var referenceEncoder: URL?
+
+    public init(model: URL, codec: URL, decoder: AudioDecoder = .standard,
+                adapters: [String: URL] = [:], references: [String: URL] = [:], referenceEncoder: URL? = nil) {
+        self.model = model
+        self.decoder = decoder
+        self.codec = codec
+        self.adapters = adapters
+        self.references = references
+        self.referenceEncoder = referenceEncoder
+    }
+}
+
+/// Monotonic seconds since system boot. A stage includes its device synchronization.
+public struct StageInterval: Codable, Sendable {
+    public let start: Double
+    public let end: Double
+    public var seconds: Double { end - start }
+    init(from start: Double) {
+        self.start = start
+        end = ProcessInfo.processInfo.systemUptime
+    }
+}
+
+public struct InferenceMetrics: Codable, Sendable {
+    public let prepare: StageInterval
+    public let adapter: StageInterval
+    public let encode: StageInterval
+    public let duration: StageInterval
+    public let sample: StageInterval
+    public let decode: StageInterval
+    public let frames: Int
+    public let precision: String
+}
+
+public struct Speech: Sendable {
+    public let id: String?
+    public let samples: [Float]
+    public let sampleRate: Int
+    public let metrics: InferenceMetrics
+    public var duration: Double { Double(samples.count) / Double(sampleRate) }
+
+    /// Mono PCM16. Attenuate only when the waveform would clip.
+    public func wav() -> Data {
+        var data = Data(capacity: 44 + samples.count * 2)
+        func ascii(_ text: String) { data.append(contentsOf: text.utf8) }
+        func integer<T: FixedWidthInteger>(_ value: T) {
+            withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
+        }
+        ascii("RIFF")
+        integer(UInt32(36 + samples.count * 2))
+        ascii("WAVEfmt ")
+        integer(UInt32(16))
+        integer(UInt16(1))
+        integer(UInt16(1))
+        integer(UInt32(sampleRate))
+        integer(UInt32(sampleRate * 2))
+        integer(UInt16(2))
+        integer(UInt16(16))
+        ascii("data")
+        integer(UInt32(samples.count * 2))
+        let gain = 32767 / samples.reduce(Float(1)) { max($0, abs($1)) }
+        samples.map { Int16(clamping: Int(($0 * gain).rounded())).littleEndian }
+            .withUnsafeBytes { data.append(contentsOf: $0) }
+        return data
+    }
+}

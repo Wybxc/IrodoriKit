@@ -22,3 +22,27 @@ python3 Scripts/fetch.py fp32 fast reference
 ```
 
 The MLX sampler always feeds a Core ML decoder. The standard path uses the [48 kHz codec graphs](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/v0.1.0/fp16) shared across the v5 family. Only the codec components are downloaded from that package. The optional [24 kHz Fast Decoder](https://huggingface.co/AILogDev/Semantic-DACVAE-Japanese-32dim-Fast-Decoder-CoreML/tree/v0.1.0) trades audio bandwidth for lower decoding cost.
+
+## Swift
+
+The package targets macOS 15+ on Apple Silicon. Use Xcode with Swift 6.3+ and the Metal toolchain. Apply `Config/MLX.xcconfig` to builds for precise Metal arithmetic.
+
+```swift
+import Foundation
+import IrodoriKit
+
+let models = URL(fileURLWithPath: "models")
+let engine = try await IrodoriEngine(.init(
+    model: models.appending(path: "fp16"),
+    codec: models.appending(path: "standard"),
+    adapters: ["role": URL(fileURLWithPath: "local/role")]))
+let lines: [SpeechRequest] = [
+    .init(text: "おはようございます。", id: "one", voice: "明るい女性の声。", seed: 42),
+    .init(text: "また明日。", id: "two", style: "穏やかに", adapter: "role", seed: 43)
+]
+try await engine.batch(lines, mode: .pipeline) { index, speech in
+    try speech.wav().write(to: URL(fileURLWithPath: "line-\(index).wav"), options: .withoutOverwriting)
+}
+```
+
+Use `try await engine.synthesize(request)` for one item. A batch emits one complete utterance per callback, in input order. Serial and pipelined modes use the same MLX sampler and Core ML codec. Pipeline mode prepares input i+1 while sampling i and decoding i-1. It bounds lookahead to one and waits for the previous sink before advancing. A thrown error stops the batch. Already delivered items belong to the caller.
