@@ -70,7 +70,8 @@ private func ended(_ id: String, service: InferenceService) async throws -> JobS
     #expect(status.failed == 2)
     #expect(status.events.first?.error?.code == "invalid_item")
     #expect(await !service.info().loaded)
-    #expect(try await service.submit(request).job_id == id)
+    let replay = try await service.submit(request)
+    #expect(replay.job_id == id && replay.has_more && replay.next_cursor == 0)
     request.items?[0].seed = 14
     await #expect(throws: Usage.self) { try await service.submit(request) }
     request.items?[0].seed = nil
@@ -123,6 +124,7 @@ private func ended(_ id: String, service: InferenceService) async throws -> JobS
     #expect(result.events.map(\.index) == [2, 0, 1])
     let manifest = try JobJSON.read(JobStatus.self, URL(fileURLWithPath: try #require(result.manifest)))
     #expect(manifest.events.map(\.index) == [0, 1, 2])
+    #expect(!manifest.has_more && manifest.next_cursor == 3)
     await server.shutdown()
 }
 
@@ -180,4 +182,16 @@ private func ended(_ id: String, service: InferenceService) async throws -> JobS
     #expect(chosen[0].seconds == 1.5)
     #expect(throws: Usage.self) { try resolvePicks([first, first], output: dir) }
     #expect(throws: Usage.self) { try resolvePicks([Pick(job_id: id, line_id: "2", take_id: "B")], output: dir) }
+}
+
+@Test func isolateMissingTextAndClassifyErrors() throws {
+    let lines = try Plans.decode(Data(#"[{"text":"一"},{"line_id":"empty"},{"text":"三"}]"#.utf8))
+    let plan = try JobPlan(Submission(), lines: lines, options: Options([]))
+    #expect(plan.items[0].effective?.text == "一")
+    #expect(plan.items[1].error?.code == "invalid_item")
+    #expect(plan.items[2].effective?.text == "三")
+    #expect(!JobError.inference(IrodoriTTSError.tokenizer("token limit")).retryable)
+    #expect(!JobError.inference(IrodoriTTSError.weights("bad shape")).retryable)
+    #expect(JobError.inference(CocoaError(.fileReadNoSuchFile)).code == "missing_asset")
+    #expect(JobError.inference(CocoaError(.fileReadNoSuchFile)).retryable)
 }

@@ -27,7 +27,6 @@ private enum Schema {
                         "description": "Omit for predicted duration unless supplied by speaker."],
         ],
         "required": ["text"], "additionalProperties": false,
-        "not": ["required": ["voice", "reference"]],
     ]
     static let batch: Value = [
         "type": "object", "properties": [
@@ -48,7 +47,6 @@ private enum Schema {
                       "description": "Default input. Group by adapter for offline work. Manifest always uses input order."],
             "analyze": ["type": "boolean", "description": "Include quiet ranges and approximate text rate in metrics."],
         ],
-        "oneOf": [["required": ["items"]], ["required": ["plan"]], ["required": ["retry_of"]]],
         "additionalProperties": false,
     ]
     static let status: Value = [
@@ -72,11 +70,11 @@ private func progress(_ context: Server.HandlerContext) -> ProgressSink? {
     return { count, total in try? await context.reportProgress(Double(count), total: Double(total)) }
 }
 
-private func receipt(_ value: JobStatus) throws -> CallTool.Result {
+private func receipt(_ value: JobStatus, task: Bool = false) throws -> CallTool.Result {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.withoutEscapingSlashes]
     let text = String(decoding: try encoder.encode(value), as: UTF8.self)
-    return try .structured(value, content: [.text(text)], isError: value.state == .failed)
+    return try .structured(value, content: [.text(text)], isError: task && value.state == .failed)
 }
 
 /// The persistent job owns its work. A negotiated MCP task observes it until
@@ -103,7 +101,7 @@ private func submit(_ request: Submission, service: InferenceService, task: Task
         value.events = []
         value.next_cursor = 0
         value.has_more = value.ready + value.failed + value.cancelled > 0
-        return try receipt(value)
+        return try receipt(value, task: true)
     } catch is CancellationError {
         if try await manager.record(id: taskID)?.status == .cancelled {
             _ = try? await service.cancel(id)

@@ -258,7 +258,7 @@ package actor InferenceService {
                 header.status.state = .failed
                 header.status.failed = header.status.total - header.status.ready
                 header.status.error = JobError(code: "storage", message: error.localizedDescription, retryable: true)
-                try? store.save(header)
+                store.recordStorageFailure(header)
             }
         }
     }
@@ -306,8 +306,7 @@ package actor InferenceService {
         case .success(let speech):
             try journal.write(index, speech: speech)
         case .failure(let error):
-            try journal.append(index, state: .failed,
-                               error: .init(code: "inference", message: error.localizedDescription, retryable: true))
+            try journal.append(index, state: .failed, error: .inference(error))
         }
         wake(journal.header.status.job_id)
     }

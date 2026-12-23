@@ -11,7 +11,8 @@ package struct Speaker: Codable, Sendable {
 
 /// Shared by short calls, JSON arrays, JSON Lines and durable jobs.
 package struct Line: Codable, Sendable {
-    package var text: String
+    // Decode absent text as a per-item problem so neighbouring takes survive.
+    package var text: String?
     package var id, line_id, take_id, speaker, reading: String?
     package var voice, style, adapter, reference: String?
     package var seed: Int?
@@ -24,7 +25,7 @@ package struct Line: Codable, Sendable {
             guard let value = options.speakers[key] else { throw Usage("Unknown speaker alias") }
             return value
         }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               text.utf8.count <= 16384 else { throw Usage("Expected nonblank text up to 16384 bytes") }
         let description = voice ?? (reference == nil ? defaults?.voice : nil)
         let recording = reference ?? (voice == nil ? defaults?.reference : nil)

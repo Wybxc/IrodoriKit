@@ -180,7 +180,7 @@ actor Frontend {
             return try ids(label + value, limit)
         }
         let text = irodoriV5Normalize(request.text).irodoriPythonStripped()
-        guard !text.isEmpty else { throw IrodoriTTSError.generation("Empty v5 transcript") }
+        guard !text.isEmpty else { throw IrodoriTTSError.tokenizer("Empty v5 transcript") }
         let stripped = annotation.stringByReplacingMatches(
             in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
         let s = config.sampler

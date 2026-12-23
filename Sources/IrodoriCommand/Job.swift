@@ -40,6 +40,21 @@ package struct JobError: Codable, Sendable {
     package let code: String
     package let message: String
     package let retryable: Bool
+
+    static func inference(_ error: Error) -> Self {
+        let message = error.localizedDescription
+        if let failure = error as? IrodoriTTSError {
+            switch failure {
+            case .tokenizer: return .init(code: "invalid_text", message: message, retryable: false)
+            case .weights: return .init(code: "invalid_weights", message: message, retryable: false)
+            case .generation: break
+            }
+        }
+        if (error as? CocoaError)?.code == .fileReadNoSuchFile {
+            return .init(code: "missing_asset", message: message, retryable: true)
+        }
+        return .init(code: "inference", message: message, retryable: true)
+    }
 }
 
 package struct JobEvent: Codable, Sendable {
@@ -70,6 +85,7 @@ package struct JobStatus: Codable, Sendable {
     package var events = [JobEvent]()
 
     mutating func record(_ event: JobEvent) {
+        has_more = true
         switch event.state {
         case .ready: ready += 1
         case .failed: failed += 1

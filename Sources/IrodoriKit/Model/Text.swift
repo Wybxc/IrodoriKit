@@ -97,12 +97,12 @@ extension String {
 
 // MARK: - Errors
 
-enum IrodoriTTSError: Error, LocalizedError {
+package enum IrodoriTTSError: Error, LocalizedError {
     case tokenizer(String)
     case weights(String)
     case generation(String)
 
-    var errorDescription: String? {
+    package var errorDescription: String? {
         switch self {
         case .tokenizer(let m): return "IrodoriTTS tokenizer error: \(m)"
         case .weights(let m): return "IrodoriTTS weights error: \(m)"

@@ -157,7 +157,8 @@ def stdio(command, plans, cli):
         assert final["state"] == "completed_with_errors" and final["ready"] == 3, final
         log = json.loads(Path(final["manifest"]).read_text())["events"]
         assert [event["line_id"] for event in log if event["state"] == "failed"] == ["21", "23"]
-        assert log[1]["error"]["code"] == "inference" and log[3]["error"]["code"] == "invalid_item"
+        assert log[1]["error"]["code"] == "invalid_text" and not log[1]["error"]["retryable"]
+        assert log[3]["error"]["code"] == "invalid_item"
         check_file(final, log[0])
         check_file(final, log[-1])
         retry = server.tool("submit", retry_of=mixed["job_id"])
@@ -186,7 +187,7 @@ def listening(command, socket):
                 raise RuntimeError("Service did not open a socket")
             time.sleep(0.02)
         assert socket.stat().st_mode & 0o777 == 0o600
-        yield
+        yield process
     finally:
         process.terminate()
         try:

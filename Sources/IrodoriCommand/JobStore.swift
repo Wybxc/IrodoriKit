@@ -66,6 +66,13 @@ final class JobStore {
         if let name = header.status.request_id { requests[name] = id }
     }
 
+    /// A full disk can prevent even the last state file from being updated.
+    /// Live readers must still see the failure and stop waiting.
+    func recordStorageFailure(_ header: JobHeader) {
+        headers[header.status.job_id] = header
+        try? save(header)
+    }
+
     func create(_ plan: JobPlan, requestID: String?, key: String?) throws -> JobHeader {
         let id = UUID().uuidString
         let dir = folder(id)
@@ -115,6 +122,7 @@ extension JobStatus {
         ready = 0
         failed = 0
         cancelled = 0
+        has_more = false
         for event in events { record(event) }
     }
 }
@@ -193,6 +201,7 @@ final class Journal {
         var manifest = header.status
         manifest.events = events.sorted { $0.index < $1.index }
         manifest.next_cursor = events.count
+        manifest.has_more = false
         try JobJSON.write(manifest, to: url)
         try store.save(header)
     }
