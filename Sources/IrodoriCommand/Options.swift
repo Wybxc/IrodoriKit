@@ -17,6 +17,13 @@ package struct Options: Sendable {
     package let output: URL
     package let mode: BatchMode
     package let flags: [String: String]
+    package let speakers: [String: Speaker]
+    package let plans: URL?
+    package let precision: String
+    package let revision: String
+    package let idleSeconds: Int
+    package let queueLimit: Int
+    package let hasRegistrations: Bool
 
     package static let help = """
     --models DIR           Root containing fp16/, fp32/, standard/, fast/ and reference/ as needed (default models)
@@ -26,12 +33,21 @@ package struct Options: Sendable {
     --codec DIR            Explicit Core ML decoder folder
     --adapter NAME=DIR     Register a PEFT directory (repeatable)
     --reference NAME=FILE  Register a 48 kHz recording (repeatable)
+    --speakers FILE        JSON object mapping speaker names to aliases and defaults
+    --plans DIR            Allow relative .json and .jsonl plans under this directory
+    --model-revision ID    Label a custom model revision in job snapshots
     --mode auto|serial|pipeline  Default auto pipelines 2+ standard items, otherwise serial
     --output DIR           Parent of unique output directories (default artifacts)
     """
 
+    package static let serviceHelp = """
+    --idle-seconds N       Release the engine after N idle seconds (0 keeps it loaded)
+    --queue-limit N        Maximum outstanding jobs, including the active one (default 8)
+    """
+
     package init(_ args: [String], extra: Set<String> = []) throws {
-        let common: Set<String> = ["models", "precision", "model", "decoder", "codec", "output", "mode"]
+        let common: Set<String> = ["models", "precision", "model", "decoder", "codec", "output", "mode",
+                                   "speakers", "plans", "model-revision"]
         var values = [String: String]()
         var adapters = [String: URL]()
         var references = [String: URL]()
@@ -55,7 +71,7 @@ package struct Options: Sendable {
             }
         }
         let root = URL(fileURLWithPath: values["models"] ?? "models")
-        let precision = values["precision"] ?? "fp16"
+        precision = values["precision"] ?? "fp16"
         guard ["fp16", "fp32"].contains(precision),
               let decoder = AudioDecoder(rawValue: values["decoder"] ?? "standard"),
               let policy = BatchMode(rawValue: values["mode"] ?? "auto") else {
@@ -63,6 +79,20 @@ package struct Options: Sendable {
         }
         mode = policy
         flags = values
+        hasRegistrations = !adapters.isEmpty || !references.isEmpty
+        guard let idle = Int(values["idle-seconds"] ?? "0"), (0...86400).contains(idle),
+              let limit = Int(values["queue-limit"] ?? "8"), (1...128).contains(limit) else {
+            throw Usage("Expected --idle-seconds 0...86400 and --queue-limit 1...128")
+        }
+        idleSeconds = idle
+        queueLimit = limit
+        let pinned = precision == "fp16" ? "9979d5f4ee39f402815b32dd55e334a848c206bb"
+                                        : "041d283300abd513046421c706165700e0b2c1dd"
+        revision = values["model-revision"] ?? (values["model"] == nil ? pinned : "local")
+        speakers = try values["speakers"].map {
+            try JSONDecoder().decode([String: Speaker].self, from: Data(contentsOf: URL(fileURLWithPath: $0)))
+        } ?? [:]
+        plans = values["plans"].map { URL(fileURLWithPath: $0, isDirectory: true).resolvingSymlinksInPath() }
         output = URL(fileURLWithPath: values["output"] ?? "artifacts")
         engine = EngineOptions(
             model: values["model"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: precision),

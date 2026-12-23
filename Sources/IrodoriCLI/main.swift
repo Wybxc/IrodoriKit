@@ -14,7 +14,7 @@ func run(_ args: [String]) async throws {
     let options = try Options(Array(args.dropFirst()), extra: command == "speak"
                               ? ["text", "voice", "ref", "style", "lora", "seed", "seconds"] : ["input"])
     let flags = options.flags
-    let requests: [SpeechRequest]
+    let requests: [Line]
     if command == "speak" {
         guard let text = flags["text"] else { throw Usage("Missing --text") }
         let seed = try flags["seed"].map { value in
@@ -25,16 +25,22 @@ func run(_ args: [String]) async throws {
             guard let n = Float(value) else { throw Usage("Invalid --seconds") }
             return n
         }
-        requests = [.init(text: text, voice: flags["voice"], style: flags["style"],
-                          adapter: flags["lora"], reference: flags["ref"], seed: seed, seconds: seconds)]
+        var line = Line(text: text)
+        line.voice = flags["voice"]
+        line.style = flags["style"]
+        line.adapter = flags["lora"]
+        line.reference = flags["ref"]
+        line.seed = seed
+        line.seconds = seconds
+        requests = [line]
     } else {
         guard let file = flags["input"] else { throw Usage("Missing --input") }
         let data = file == "-" ? FileHandle.standardInput.readDataToEndOfFile() : try Data(contentsOf: URL(fileURLWithPath: file))
-        requests = try JSONDecoder().decode([SpeechRequest].self, from: data)
+        requests = try JSONDecoder().decode([Line].self, from: data)
     }
     let output = try reserveJSONOutput()
     let engine = try await IrodoriEngine(options.engine)
-    let result = try await render(requests, engine: engine, output: options.output, mode: options.mode)
+    let result = try await render(requests, options: options, engine: engine, mode: options.mode)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
     var data = try encoder.encode(result)

@@ -1,0 +1,191 @@
+import Darwin
+import Foundation
+import IrodoriKit
+
+private let permissions: [FileAttributeKey: Int] = [.posixPermissions: 0o700]
+
+struct JobHeader: Codable, Sendable {
+    let created: Double
+    let key: String?
+    var status: JobStatus
+}
+
+/// Only the service actor mutates a store. The advisory lock covers other
+/// processes. Offline readers use complete JSONL records and atomic state files.
+final class JobStore {
+    let root: URL
+    private let lock: FileHandle
+    private(set) var headers = [String: JobHeader]()
+    private(set) var requests = [String: String]()
+
+    init(output: URL) throws {
+        root = output.appending(path: "jobs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: permissions)
+        let fd = open(root.appending(path: ".writer").path,
+                      O_CLOEXEC | O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else {
+            throw Usage("Cannot lock the job store. Use --connect to share a live server or choose another --output.")
+        }
+        lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        for name in try FileManager.default.contentsOfDirectory(atPath: root.path) where Self.isID(name) {
+            let file = root.appending(path: name).appending(path: "state.json")
+            // A crash before this last atomic write never published a job.
+            guard FileManager.default.fileExists(atPath: file.path) else { continue }
+            let header = try JobJSON.read(JobHeader.self, file)
+            headers[name] = header
+            if let request = header.status.request_id { requests[request] = name }
+        }
+    }
+
+    static func isID(_ id: String) -> Bool {
+        UUID(uuidString: id)?.uuidString == id
+    }
+
+    func header(_ id: String) throws -> JobHeader {
+        guard let header = headers[id] else { throw Usage("Unknown job_id") }
+        return header
+    }
+
+    func folder(_ id: String) -> URL { root.appending(path: id, directoryHint: .isDirectory) }
+
+    func plan(_ id: String) throws -> JobPlan {
+        _ = try header(id)
+        return try JobJSON.read(JobPlan.self, folder(id).appending(path: "plan.json"))
+    }
+
+    func save(_ header: JobHeader) throws {
+        let id = header.status.job_id
+        try JobJSON.write(header, to: folder(id).appending(path: "state.json"))
+        headers[id] = header
+        if let name = header.status.request_id { requests[name] = id }
+    }
+
+    func create(_ plan: JobPlan, requestID: String?, key: String?) throws -> JobHeader {
+        let id = UUID().uuidString
+        let dir = folder(id)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: permissions)
+        try FileManager.default.createDirectory(at: dir.appending(path: "metrics"),
+                                                withIntermediateDirectories: false, attributes: permissions)
+        let log = dir.appending(path: "results.jsonl")
+        try JobJSON.write(plan, to: dir.appending(path: "plan.json"))
+        try Data().write(to: log, options: .withoutOverwriting)
+        let decoder = plan.configuration.decoder
+        let status = JobStatus(job_id: id, request_id: requestID, parent_job_id: plan.parent_job_id,
+                               retry_of: plan.retry_of, directory: dir.path, results: log.path,
+                               total: plan.items.count, sample_rate: decoder.sampleRate,
+                               mode: plan.mode.resolved(for: decoder, count: plan.items.count),
+                               order: plan.order, state: .queued)
+        let header = JobHeader(created: Date().timeIntervalSince1970, key: key, status: status)
+        try save(header)
+        return header
+    }
+
+    static func events(at dir: URL, repair: Bool = false) throws -> [JobEvent] {
+        let log = dir.appending(path: "results.jsonl")
+        let bytes = try Data(contentsOf: log)
+        let end = bytes.lastIndex(of: 10).map { $0 + 1 } ?? 0
+        if repair && end < bytes.count {
+            let handle = try FileHandle(forWritingTo: log)
+            defer { try? handle.close() }
+            try handle.truncate(atOffset: UInt64(end))
+        }
+        let decoder = JSONDecoder()
+        return try bytes[..<end].split(separator: 10).map { try decoder.decode(JobEvent.self, from: $0) }
+    }
+
+    static func read(output: URL, query: StatusQuery) throws -> JobStatus {
+        try query.validate()
+        guard isID(query.job_id) else { throw Usage("Invalid job_id") }
+        let dir = output.appending(path: "jobs").appending(path: query.job_id)
+        var status = try JobJSON.read(JobHeader.self, dir.appending(path: "state.json")).status
+        let events = try events(at: dir)
+        if !status.state.finished { status.recount(events) }
+        return try status.page(events, query)
+    }
+}
+
+extension JobStatus {
+    mutating func recount(_ events: [JobEvent]) {
+        ready = 0
+        failed = 0
+        cancelled = 0
+        for event in events { record(event) }
+    }
+}
+
+private struct ClipDetail: Encodable {
+    let job_id: String
+    let index: Int
+    let take: Take
+    let configuration: Configuration
+    let precision: String
+    let sample_rate, frames: Int
+    let metrics: InferenceMetrics
+    let analysis: ClipAnalysis?
+}
+
+/// A single writable journal per active job. A record is the commit point:
+/// complete WAV and metrics first, then one newline-terminated event.
+final class Journal {
+    var header: JobHeader
+    let plan: JobPlan
+    let dir: URL
+    private let handle: FileHandle
+    private(set) var events: [JobEvent]
+    private(set) var done: Set<Int>
+
+    init(_ id: String, store: JobStore) throws {
+        header = try store.header(id)
+        plan = try store.plan(id)
+        dir = store.folder(id)
+        events = try JobStore.events(at: dir, repair: true)
+        done = Set(events.map(\.index))
+        header.status.recount(events)
+        handle = try FileHandle(forWritingTo: dir.appending(path: "results.jsonl"))
+        try handle.seekToEnd()
+    }
+
+    func write(_ index: Int, speech: Speech) throws {
+        let stem = String(format: "%04d", index)
+        let name = stem + ".wav"
+        let take = plan.items[index]
+        let detail = ClipDetail(job_id: header.status.job_id, index: index, take: take,
+                                configuration: plan.configuration, precision: speech.metrics.precision,
+                                sample_rate: speech.sampleRate, frames: speech.samples.count,
+                                metrics: speech.metrics,
+                                analysis: plan.analyze ? ClipAnalysis(speech, text: take.effective?.text ?? "") : nil)
+        try speech.wav().write(to: dir.appending(path: name), options: .atomic)
+        try JobJSON.write(detail, to: dir.appending(path: "metrics/\(stem).json"))
+        try append(index, state: .ready, name: name, frames: speech.samples.count)
+    }
+
+    func append(_ index: Int, state: JobEvent.State, name: String? = nil,
+                frames: Int? = nil, error: JobError? = nil) throws {
+        let item = plan.items[index]
+        let event = JobEvent(seq: events.count + 1, index: index, line_id: item.line_id, take_id: item.take_id,
+                             id: item.source.id, state: state, file: name, frames: frames, error: error)
+        var bytes = try JobJSON.data(event)
+        bytes.append(10)
+        try handle.write(contentsOf: bytes)
+        done.insert(index)
+        events.append(event)
+        header.status.record(event)
+    }
+
+    func finish(_ state: JobState, store: JobStore, error: JobError? = nil) throws {
+        if state == .cancelled {
+            for index in plan.items.indices where !done.contains(index) { try append(index, state: .cancelled) }
+        }
+        try handle.close()
+        header.status.state = state
+        header.status.error = error
+        if state == .failed { header.status.failed = header.status.total - header.status.ready }
+        let url = dir.appending(path: "manifest.json")
+        header.status.manifest = url.path
+        var manifest = header.status
+        manifest.events = events.sorted { $0.index < $1.index }
+        manifest.next_cursor = events.count
+        try JobJSON.write(manifest, to: url)
+        try store.save(header)
+    }
+}

@@ -4,7 +4,7 @@ import IrodoriKit
 import MCP
 
 struct Batch: Decodable, Sendable {
-    let items: [SpeechRequest]
+    let items: [Line]
     let mode: BatchMode?
 }
 
@@ -27,7 +27,7 @@ actor Service {
 
     init(options: Options) { self.options = options }
 
-    func run(_ items: [SpeechRequest], mode: BatchMode? = nil) async throws -> BatchResult {
+    func run(_ items: [Line], mode: BatchMode? = nil) async throws -> BatchResult {
         guard (1...Self.limit).contains(items.count) else { throw Usage("Expected 1 to 32 items") }
         guard !busy else { throw Usage("A synthesis request is already running. Retry after it completes.") }
         busy = true
@@ -40,7 +40,7 @@ actor Service {
             engine = loaded
         }
         try Task.checkCancellation()
-        return try await render(items, engine: loaded, output: options.output, mode: mode ?? options.mode)
+        return try await render(items, options: options, engine: loaded, mode: mode ?? options.mode)
     }
 }
 
@@ -80,7 +80,7 @@ func start(_ options: Options) async throws {
     await server.addTool(
         Tool(name: "irodori_speak", description: "Synthesize Japanese speech. Creates a local WAV and returns its path and timings.",
              inputSchema: line),
-        arguments: SpeechRequest.self, output: BatchResult.self
+        arguments: Line.self, output: BatchResult.self
     ) { item, _ in try await service.run([item]) }
     await server.addTool(
         Tool(name: "irodori_batch", description: "Generate up to 32 local WAVs. Returns paths in request order.",

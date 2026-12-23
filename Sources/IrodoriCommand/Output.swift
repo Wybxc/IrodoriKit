@@ -17,8 +17,12 @@ package func reserveJSONOutput() throws -> FileHandle {
 
 package struct AudioFile: Codable, Sendable {
     package let id: String?
+    package let line_id: String?
+    package let take_id: String?
+    package let speaker: String?
     package let index: Int
     package let path: String
+    package let frames: Int
     package let seconds: Double
     package let sampleRate: Int
     package let metrics: InferenceMetrics
@@ -41,20 +45,29 @@ private actor Writer {
                                                 attributes: [.posixPermissions: 0o700])
     }
 
-    func write(_ index: Int, _ speech: Speech) throws {
+    func write(_ index: Int, _ speech: Speech, line: Line) throws {
         let dest = folder.appending(path: String(format: "%04d.wav", index))
-        try speech.wav().write(to: dest, options: .withoutOverwriting)
-        files.append(.init(id: speech.id, index: index, path: dest.path, seconds: speech.duration,
+        try speech.wav().write(to: dest, options: .atomic)
+        files.append(.init(id: speech.id, line_id: line.line_id, take_id: line.take_id,
+                           speaker: line.speaker, index: index, path: dest.path,
+                           frames: speech.samples.count, seconds: speech.duration,
                            sampleRate: speech.sampleRate, metrics: speech.metrics))
     }
 }
 
-package func render(_ requests: [SpeechRequest], engine: IrodoriEngine, output: URL, mode: BatchMode) async throws -> BatchResult {
+package typealias ProgressSink = @Sendable (_ completed: Int, _ total: Int) async -> Void
+
+package func render(_ lines: [Line], options: Options, engine: IrodoriEngine,
+                    mode: BatchMode, progress: ProgressSink? = nil) async throws -> BatchResult {
+    let requests = try lines.map { try $0.resolve(in: options) }
     guard !requests.isEmpty else { throw Usage("Expected at least one line") }
-    let writer = try Writer(output)
+    let writer = try Writer(options.output)
     let start = ProcessInfo.processInfo.systemUptime
     do {
-        let schedule = try await engine.batch(requests, mode: mode) { try await writer.write($0, $1) }
+        let schedule = try await engine.batch(requests, mode: mode) { index, speech in
+            try await writer.write(index, speech, line: lines[index])
+            await progress?(index + 1, lines.count)
+        }
         let elapsed = ProcessInfo.processInfo.systemUptime - start
         let files = await writer.files
         let seconds = files.reduce(0) { $0 + $1.seconds }
