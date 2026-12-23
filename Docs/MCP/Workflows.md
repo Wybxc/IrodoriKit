@@ -7,11 +7,14 @@ Use these as tool **arguments**. Your client supplies the MCP envelope. For a fi
 | Intent | Tool | What to preserve |
 |---|---|---|
 | Check assets, available speakers or queue state | `irodori_info` | Available names and any setup issue |
+| [Load a path or warm a named model](Models.md) | `irodori_load_model` | Returned `model_id` and target-specific `delivery` |
 | Audition one line now | `irodori_speak` | `files[0].path` and duration |
 | Get a few clips in a single response | `irodori_batch` | The ordered `files` array, up to 32 lines |
 | Record takes, keep partial work or queue behind active work | `irodori_submit` | The exact submitted input, `request_id` and returned `job_id` |
 | Reconnect or collect more takes | `irodori_status` | Latest processed `next_cursor` per job |
 | Stop outstanding work | `irodori_cancel` | Ready clips and the final state |
+
+For a particular checkpoint, [choose the target](Models.md) and include its `model_id` at the top of each synthesis call below. Calls without an ID use the configured default. Keep the same model for comparable auditions. For expressive speech or vocal sounds, read that target's `delivery.guide_url` once per revision, or use `delivery.guide` offline.
 
 If the user wants another performance, try a [new direction](Delivery.md#which-controls-can-i-use) or seed. See how to [compare two readings](Delivery.md#compare-two-performances), [slow a rushed ending](Delivery.md#fix-a-rushed-ending) or [make a wordless reaction](Delivery.md#generate-non-speech-vocal-sounds). A job is useful even for one line when a lost response or a later edit matters.
 

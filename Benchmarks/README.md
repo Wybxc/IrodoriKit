@@ -22,7 +22,7 @@ python3 Benchmarks/analyze.py artifacts/six.jsonl --csv artifacts/six.csv
 python3 Benchmarks/analyze.py artifacts/sizes.jsonl
 ```
 
-Use `--precision fp32` or `--decoder fast` with the matching local assets. To measure FP32 storage with FP16 runtime weights, pass `--precision fp32 --dtype fp16`. Record both choices. For order effects, pass `--input Benchmarks/workloads/short-long.json` and repeat with `long-short.json`. Keep each workload and decoder in its own log.
+Use `--model-id fp32` or `--decoder fast` with the matching local assets. To measure FP32 storage with FP16 runtime weights, pass `--model-id fp32 --dtype fp16`. Record both choices. For order effects, pass `--input Benchmarks/workloads/short-long.json` and repeat with `long-short.json`. Keep each workload and decoder in its own log.
 
 ## Measure a voice change
 

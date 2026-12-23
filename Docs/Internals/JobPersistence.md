@@ -13,7 +13,13 @@ At open, the store reads headers from UUID directories with a `state.json` and r
 1. [Plan resolution](../../Sources/IrodoriJobs/Plan.swift) decodes the lines and applies the configured speakers. [JobPlan](../../Sources/IrodoriJobs/Job.swift) captures the sources, effective requests or item errors, settings, lineage and asset identities. Duplicate line and take pairs are rejected for the whole plan.
 2. For a `request_id` already in the index, compare the digest of the sorted-key plan encoding with the saved key. Return the existing summary on a match. Reject a conflict. This lookup happens before the queue capacity check.
 3. For a new job, create its directory and `metrics/`, atomically write `plan.json` and create an empty `results.jsonl`. Publish the queued header in `state.json` last. A crash before that last step leaves an unpublished directory that the store skips.
-4. Enqueue the ID. The worker sets the state to `running` and renders pending indices. The service can answer queries while waiting for inference or long polls.
+4. Enqueue the ID and its resolved model configuration. The worker sets the state to `running` and renders pending indices. The service can answer queries while waiting for inference or long polls.
+
+## Restore the recorded model
+
+[ServiceModels](../../Sources/IrodoriJobs/ServiceModels.swift) resolves a named target, a stored path with its revision, or a unique legacy match. Each candidate must pass the existing binding and revision checks. A changed default cannot retarget a pending job. A missing binding leaves the job blocked. A retry uses the same resolution and fails before submission if the binding is unavailable.
+
+A direct load stores the path only in the local plan. The stable ID is derived from the standardized path and a caller-supplied revision label. It does not detect an in-place weight change. Give replacements a different revision. The runtime never hashes all the model weights.
 
 ## Commit one result
 

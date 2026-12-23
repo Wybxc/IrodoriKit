@@ -55,6 +55,32 @@ await service.shutdown()
 
 The first run writes two WAVs and a manifest. The same submission retrieves the original job. The loop starts at zero even on a replay so it also sees existing takes. For a UI, save the job ID and the cursor after processing each page. The shared [recording contract](../Reference/RecordingJobs.md) defines identity, state and recovery.
 
+## Use multiple checkpoints
+
+This example requires the [development branch](../CLI/Installation.md#multi-model-preview) of both libraries. For a local checkout, use `.package(path: "/path/to/IrodoriKit")` in the example application's dependencies. Keep `config` from the preceding example. Replace the service and recording loop with the following code and set `previewURL` to a compatible checkpoint.
+
+```swift
+let previewURL = URL(fileURLWithPath: "/absolute/path/to/step-12000.safetensors")
+let models = try ServiceModels(
+    base: config, named: ["studio": model, "preview": previewURL],
+    defaultID: "studio", revisions: ["studio": "original", "preview": "step-12000"])
+let service = InferenceService(models: models)
+do {
+    let inventory = try await service.info(modelID: "preview")
+    print(inventory.modelVersion ?? "unknown", inventory.loaded)
+    let audition = try await service.run([Line(text: "また明日。")], modelID: "preview")
+    print(audition.files[0].path)
+    let original = try await service.loadModel("studio")
+    print(original.loaded)
+} catch {
+    await service.shutdown()
+    throw error
+}
+await service.shutdown()
+```
+
+For a path selected at runtime, `try await service.loadModel(at: url, revision: "step-12000")` returns a `ServiceInfo` with a reusable `modelID`. Pass it to `run` or `Submission(items: lines, modelID: id)`. Omitting `modelID` uses `defaultID`. Set `defaultID` to `nil` to require an explicit target. The service shares the codec, cast and output settings and keeps at most one engine resident.
+
 ## Decide who owns the queue
 
 - Keep one service per writable output root. `ServiceConfiguration` binds the model, output, speakers and optional named plans. Supply `modelRevision`, `tokenizerRevision` and `decoderRevision` for your assets. Use `referenceEncoderRevision` on `EngineOptions` when applicable.

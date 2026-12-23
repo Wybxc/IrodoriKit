@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- [Load a local checkpoint](Docs/MCP/Models.md) by absolute path or warm a registered ID with `irodori_load_model`. Inspect a target with `irodori_info` and use its `model_id` on an audition, batch or job. One engine serves multiple clients with a fixed default and a shared queue.
+- [Direct expressive dialogue and wordless sounds](Docs/MCP/Delivery.md) with version-specific guidance. The tool list stays fixed. Only v5 Small RF is supported.
+- **Breaking CLI change.** Register `--model ID=PATH`, discover child folders with `--models DIR` and select one with `--model-id ID`. `--precision` is removed. `--dtype` still sets runtime precision. See the [migration table](Docs/CLI/Installation.md#multi-model-preview).
+- [Swift services](Docs/Swift/RecordingJobs.md#use-multiple-checkpoints) can bind requests to a model. New schema 1 plans record the resolved ID, recognized version and a locator for direct path loads. Finish older runtime-bound jobs with their original commands.
+
 ## 0.3.1
 
 - Start with a [Terminal, MCP or Swift guide](Docs/README.md). Shared references describe models, speech, voices and recording jobs. The performance overview distinguishes first-clip latency from batch throughput.

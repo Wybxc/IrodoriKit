@@ -4,12 +4,15 @@
 
 [First WAV](GettingStarted.md) · [Synthesis guide](Synthesis.md) · [Dialogue walkthrough](Recording.md) · [Install or upgrade](Installation.md)
 
+The model selection options below target the [development build](Installation.md#multi-model-preview). For Homebrew 0.3.1 see the [released reference](https://github.com/Wybxc/IrodoriKit/blob/v0.3.1/Docs/CLI/Reference.md).
+
 ## Commands
 
 | Command and required arguments | Result | Where it runs |
 |---|---|---|
 | `doctor` | Readable diagnostics and resolved paths | Local |
 | `info` | JSON inventory, aliases and runtime state | Local or connected |
+| `load-model --path PATH` or `load-model --model-id ID` | Load or prewarm a checkpoint and print its inventory | Connected |
 | `prepare decoder --input DIR` | Prepared graph folder | Local |
 | `prepare encoder --input DIR` | Prepared reference encoder | Local |
 | `speak --text TEXT` | One clip | Local or connected |
@@ -22,7 +25,20 @@
 | `cancel --job-id ID` | Request a stop and return status | Connected |
 | `picks --input FILE` | Resolve selected clips in edit order | Local |
 
-Connected commands take `--connect SOCKET`. The [listener](../MCP/SharedService.md) owns the model paths, output, voice aliases and plans. Supply those settings at server startup. The connecting CLI reads `--input` and handles `--out` and `--play` on the client. A per-call `--mode` can override scheduling.
+Connected commands take `--connect SOCKET`. The [listener](../MCP/SharedService.md) owns the engine, output, voice aliases and plans. Set the shared defaults at server startup. The connecting CLI reads `--input` and handles `--out` and `--play` on the client. A per-call `--mode` can override scheduling.
+
+## Model selection
+
+- Register a local checkpoint with `--model ID=PATH`. Repeat for more names. A single explicit name becomes the default. For multiple names, select a default with `--default-model ID` or pass a target per request.
+- `--models DIR` discovers immediate child directories containing `model.safetensors` and supplies the root for default codec paths. It also works alongside named bindings. An explicit name wins over a discovered folder. With no registration flags, the standard models directory is used. With only `--models DIR`, `fp16` is the default if present.
+- IDs supplied at startup contain letters, numbers, `-`, `_` or `.`, up to 128 UTF-8 bytes, and cannot start with a dot. Treat IDs returned by path loads as opaque strings.
+- Use `--model-id ID` on `info`, `doctor`, `speak`, `batch`, `run` and `submit`. One batch or job uses one target. Omitting the ID selects the configured default. A retry always reuses its original target.
+- On a [shared service](../MCP/SharedService.md#load-another-checkpoint-from-terminal), `load-model --path PATH` accepts an optional `--revision LABEL`. The CLI expands a relative path before calling MCP. Use the returned `model_id` in subsequent commands. Prewarming never sets the default.
+
+```sh
+irodori info --model studio=./experiment --model preview=./step-12000.safetensors
+irodori speak --models ./models --model-id fp32 --text 'こんにちは。'
+```
 
 ## Global options
 
@@ -30,9 +46,9 @@ For local synthesis, inventory or service startup. `prepare` uses its own option
 
 | Option | Meaning and default |
 |---|---|
-| `--models DIR` | Root of the [model layout](../Models/Setup.md#where-the-commands-look) |
-| `--precision fp16\|fp32` | Select the model subfolder. Default `fp16` |
-| `--model PATH` | Select a directory or `.safetensors` file directly |
+| `--model ID=PATH` | Register a directory or `.safetensors` file. Repeat with distinct names. |
+| `--models DIR` | Discover model directories and locate [local codecs](../Models/Setup.md#where-the-commands-look) |
+| `--default-model ID` | Select the fallback target for requests with no ID |
 | `--tokenizer DIR` | Override [tokenizer lookup](../Models/CustomModels.md#choose-a-tokenizer) |
 | `--dtype fp16\|fp32` | Cast [runtime weights](../Models/Compatibility.md#precision) |
 | `--decoder standard\|fast` | Default `standard` (48 kHz). `fast` returns 24 kHz |
@@ -42,7 +58,7 @@ For local synthesis, inventory or service startup. `prepare` uses its own option
 | `--adapter NAME=DIR`, `--reference NAME=FILE` | Register aliases. Repeat with distinct names |
 | `--speakers FILE` | JSON [speaker presets](../Reference/Voices.md#speaker-defaults) |
 | `--plans DIR` | Root for server-side or local named plans |
-| `--model-revision ID`, `--tokenizer-revision ID`, `--decoder-revision ID`, `--encoder-revision ID` | [Asset labels](../Models/CustomModels.md#label-custom-assets-for-jobs) for recovery and cache identity |
+| `--model-revision [ID=]REV`, `--tokenizer-revision ID`, `--decoder-revision ID`, `--encoder-revision ID` | [Asset labels](../Models/CustomModels.md#label-custom-assets-for-jobs) for recovery and cache identity |
 | `--output DIR` | Artifact root for synthesis, jobs, status and selection |
 | `--mode auto\|serial\|pipeline` | Default `auto`. Pipeline for two or more standard items, serial otherwise |
 

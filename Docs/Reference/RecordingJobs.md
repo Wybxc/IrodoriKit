@@ -106,6 +106,10 @@ Pick one ready take per `line_id` in the desired output order. `irodori picks` a
 
 Current records use `schema_version: 1`. Allow additional fields within a supported schema. Readers accept the original unversioned format and its request keys. A resumed legacy job can have both unversioned and versioned events. An unknown version produces an error.
 
+The service resolves the model when it accepts a job. New receipts include `model_id`. A different ID changes the request key even if two names refer to the same file. Set `model_id` once for the recording round. `retry_of` preserves the original target. Use a new job for a different model.
+
+The plan stores `configuration.model_id` and the recognized `configuration.model_version`. A job created from a [direct path load](../MCP/Models.md#load-a-path) also stores an absolute `model_path` locally in `plan.json` so a restart can recover the binding. Keep this file private. A named job requires its original name and binding. Legacy jobs without an ID need one unambiguous match. A blocked job does not prevent other compatible work from running.
+
 The plan records runtime precision in `precision` and storage type in `storage_precision` when known. It also records model, tokenizer, decoder, applicable encoder and runtime revision labels, relevant bindings and available voice file digests. [Label custom assets](../Models/CustomModels.md#label-custom-assets-for-jobs) and keep them unchanged while the service runs. A changed binding, recorded digest or runtime can prevent resumption. Legacy jobs have fewer identity checks.
 
 Finish pending jobs with the original runtime before an upgrade. Restore the original settings to resume missing work. Keep a backup of the full output root before moving between versions. Completed clips remain readable. [Storage implementation](../Internals/JobPersistence.md) · [Documentation](../README.md)

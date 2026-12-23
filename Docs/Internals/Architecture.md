@@ -47,6 +47,10 @@ MLX keeps the sampler flexible across durations and adapter changes. Core ML can
 
 The command layer resolves the Mac data directory. Libraries receive explicit URLs so an app can own its assets, use an existing export or run offline. Training, conversion, downloading and model distribution are outside the runtime.
 
+[ServiceModels](../../Sources/IrodoriJobs/ServiceModels.swift) binds local names and explicit checkpoint paths to configurations. Each request resolves its own model. One service owns one FIFO and at most one resident engine. Concurrent loads of the same target share a task. A warmup cannot evict an engine in use. This bounds weight memory without making the last warmup another client's default.
+
+The MCP handshake and tools describe a stable protocol. A [checkpoint inspection](../../Sources/IrodoriKit/Model/AssetReport.swift) supplies the recognized family to the [delivery guide lookup](../../Sources/IrodoriCLI/Command/DeliveryGuide.swift). This keeps model syntax in the response for that target. Loading, switching or releasing an engine requires no MCP renegotiation. A new model family needs loader support and a curated guide. Checkpoints cannot supply instructions or URLs.
+
 A private stdio server follows the client's lifetime. A [local listener](../MCP/SharedService.md) amortizes startup across clients and can keep accepted work running across disconnects. Same-user socket checks match the local paths and trust model. Session state belongs to each connection. Job state belongs to the configured output root.
 
 [Build and contribute](../../CONTRIBUTING.md) · [Public recording contract](../Reference/RecordingJobs.md) · [Documentation](../README.md)

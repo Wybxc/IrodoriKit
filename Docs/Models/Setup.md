@@ -14,16 +14,16 @@ For ordinary speech you need a **checkpoint**, its **tokenizer** and a **decoder
 
 Point at an original v5 Small RF directory, an individual `.safetensors` export or an MLX FP16 directory. For the standard decoder, a prepared directory, a snapshot root or its `fp16/` directory all work. There is no prerequisite conversion.
 
-For **Terminal**, substitute your two paths. You can use these outside the data directory.
+For **Terminal**, substitute your two paths. You can use these outside the data directory. The example uses [named models on the development branch](../CLI/Installation.md#multi-model-preview). For the [0.3.1 commands](https://github.com/Wybxc/IrodoriKit/blob/v0.3.1/Docs/Models/Setup.md#i-have-local-files) pass `--model "$MODEL"` without the name.
 
 ```sh
 MODEL="/absolute/path/to/Irodori-TTS-v5-Small"
 CODEC="/absolute/path/to/decoder-snapshot"
-irodori doctor --model "$MODEL" --codec "$CODEC"
-irodori speak --model "$MODEL" --codec "$CODEC" --text 'こんにちは。'
+irodori doctor --model "studio=$MODEL" --codec "$CODEC"
+irodori speak --model "studio=$MODEL" --codec "$CODEC" --text 'こんにちは。'
 ```
 
-For **MCP**, put the same paths in the [server configuration](../MCP/GettingStarted.md#use-another-model-directory) and restart it. For **Swift**, pass the two URLs to [EngineOptions](../Swift/GettingStarted.md). If your tokenizer is separate, [point to it explicitly](CustomModels.md#choose-a-tokenizer).
+For **MCP**, [load the checkpoint by path](../MCP/Models.md#load-a-path) in a running multi-model server. Or [register it at launch](../MCP/GettingStarted.md#use-another-model-directory) and set `--codec` for a custom decoder. For **Swift**, pass the two URLs to [EngineOptions](../Swift/GettingStarted.md). If your tokenizer is separate, [point to it explicitly](CustomModels.md#choose-a-tokenizer).
 
 ## Prepare the default assets
 
@@ -87,12 +87,12 @@ IrodoriKit/
   artifacts/    generated WAVs and jobs/
 ```
 
-`--models DIR` changes the model root. `--model PATH`, `--tokenizer DIR`, `--codec DIR` and `--encoder DIR` set individual paths. `--output DIR` on synthesis commands changes where recordings go. A shared service owns these settings for its clients.
+`--models DIR` changes the model root and discovers checkpoint folders. `--model ID=PATH` registers a directory or export by name. Use `--tokenizer DIR`, `--codec DIR` and `--encoder DIR` to set individual paths. `--output DIR` on synthesis commands changes where recordings go. A shared service owns these settings for its clients.
 
 ## Check the installation
 
 - In Terminal run `irodori doctor` with your model flags. Inspect the displayed paths if a file is missing. `irodori info` returns JSON with `assets.missing`, `assets.issue` and the local `paths` map.
-- In MCP call `irodori_info`. If files changed since launch, restart the service to refresh its inventory.
+- In MCP call `irodori_info`, specifying `model_id` for a particular checkpoint. New checkpoint folders can appear while the server is running. If you replaced existing files, change their revision labels and restart the service.
 - In Swift use `options.inspect()`. It does not instantiate the networks.
 
 A complete setup has no missing files or configuration issue. Inspection reads the header and checks local dependencies. Run a real synthesis to exercise inference. With the standard decoder, test both a short line and a four-second line to check both stage 2 graph widths. [Check format and precision](Compatibility.md) if that fails.

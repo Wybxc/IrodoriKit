@@ -2,12 +2,16 @@
 
 For connection instructions see [Connect an agent](GettingStarted.md). For example tool arguments see [Agent workflows](Workflows.md). The server uses the [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk). The [tool definitions](../../Sources/IrodoriMCP/Tools.swift) and the running server's `tools/list` provide the input schemas.
 
+The [multi-model preview](../CLI/Installation.md#multi-model-preview) adds `irodori_load_model`. Check the server's tool list before sending `model_id`. [Load a checkpoint by path](Models.md) or use a registered name.
+
 ## Lifecycle
 
 1. Launch `irodori-mcp` on [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), or launch a [local proxy](SharedService.md) with `--connect SOCKET`.
 2. Follow the [initialization handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). Read the negotiated capabilities and any `instructions` from `initialize`. Send `notifications/initialized`, then `tools/list`. Initialize each session once.
 3. Use `tools/call` with `name` and `arguments`. Reuse the session across calls. Prefer `structuredContent` on success. A text block provides a fallback. File paths refer to the server's Mac.
 4. Close stdin to end a session. A private server pauses unfinished jobs and releases the engine. A proxy leaves the listener running. Reconnect using the same output root and bindings, then query the saved job ID. Recovery may already be using the engine.
+
+Model registration, loading, switching and eviction leave `initialize.instructions` and `tools/list` unchanged. No new handshake is needed. The server supplies version-specific [delivery guidance](Delivery.md) in the model inventory.
 
 Here is a complete request after initialization. Other JSON examples in the guides show just the `arguments` object.
 
@@ -21,9 +25,14 @@ See the [delivery guide](Delivery.md) for expressive dialogue, local pacing and 
 
 | Tool | Arguments | Returned data |
 |---|---|---|
-| `irodori_info` | `{}` | Inventory. This query does not load the model. |
+| `irodori_info` | `{}` or `{"model_id":"studio"}` | Inventory, including target details when selected. Reads the header without loading an engine. |
+| `irodori_load_model` | Exactly one of `model_id` or `path`. Optional `model_revision` with `path` only | Inventory for the loaded target, including the ID to pass on subsequent requests |
 | `irodori_speak` | One [line object](../Reference/SpeechRequests.md#field-names-and-limits), with `text` required | One entry in `files` |
 | `irodori_batch` | `items` containing 1–32 lines, optional `mode` | [Short result](../Reference/SpeechRequests.md#batches-and-results) with one file per item in input order |
+
+Use `path` only with `irodori_load_model`. Supply an absolute path to a local directory or `.safetensors` file on the server's Mac. A path load registers an ID only after success. The revision label defaults to `local`.
+
+`irodori_speak`, `irodori_batch` and a new `irodori_submit` accept an optional top-level `model_id`. Omit it to use the configured default, even when a different engine is warm. A missing default or an unknown ID produces an error. Never put `model_id` inside `items`. The result includes the resolved `model_id`.
 
 Pass line fields directly to `irodori_speak`. For example, use `{"text":"また明日。","seconds":1.5}`. Use registered names for `speaker`, `adapter` and `reference`. The only `mode` values are `auto`, `serial` and `pipeline`. Playback and export destinations belong to the caller.
 
@@ -31,11 +40,16 @@ Pass line fields directly to `irodori_speak`. For example, use `{"text":"また�
 
 | Purpose | Fields |
 |---|---|
+| Model selection | `model_ids`, optional `default_model_id` and `model_id` for the target being described |
+| Engine state | Optional `loading_model_id` and `loaded_model_id` across the service. `loaded` applies to the described target. |
+| Delivery | Recognized `model_version`, `delivery.profile`, `delivery.guide_url` and offline `delivery.guide` |
 | Available voices | `adapters`, `references`, `speakers`, `speaker_versions` |
 | Assets | `model_revision`, `assets.missing`, optional `assets.issue` and `assets.precision` (storage type), `precision` (runtime), `decoder`, `sampleRate` |
 | Scheduling and limits | `mode`, `maxBatch`, `max_job_items`, `queue_limit`, `idle_seconds` |
 | Service | `connection` (`stdio` or `unix`), `loaded`, `busy`, `jobs`, `plans`, `job_store_busy` |
 | Work | Optional `active_job_id`, `queued_job_ids` and `blocked_job_ids` |
+
+An empty query describes the default when present. Without one, it reports the available IDs and service state. Specific assets and delivery guidance require a target. `model_version` identifies the checkpoint family. `model_revision` is a label for persistence. `serverInfo.version` identifies the executable. See [how to choose a guide](Models.md#choose-the-right-delivery-rules).
 
 `plans` indicates whether the server can accept a named input file. The local CLI's asset `paths` map is omitted on MCP connections.
 
@@ -51,9 +65,9 @@ Supply exactly one source. The server checks combinations after decoding the too
 | `plan` | A relative `.json` or `.jsonl` file under the server's `--plans` directory. Regular files up to 8 MiB, with no symlinks or `..` components. |
 | `retry_of` | Job ID for a [technical retry](../Reference/RecordingJobs.md#retry-or-record-a-pickup) |
 
-Use a stable `request_id` (1–128 UTF-8 bytes) for [idempotent submission](../Reference/RecordingJobs.md#submit-once-and-reconnect). For `items` and `plan` you may also pass `parent_job_id` for a pickup, `mode`, `order` (`input` or `adapter`) and `analyze` (boolean). For `retry_of` the only optional argument is `request_id`.
+Use a stable `request_id` (1–128 UTF-8 bytes) for [idempotent submission](../Reference/RecordingJobs.md#submit-once-and-reconnect). For `items` and `plan` you may also pass `model_id`, `parent_job_id` for a pickup, `mode`, `order` (`input` or `adapter`) and `analyze` (boolean). For `retry_of` the only optional argument is `request_id`.
 
-A plain call returns a compact receipt. Save `job_id`. The receipt contains `state`, counts, `mode`, `order`, `sample_rate`, `directory` and `results`. Even a replay with ready files can have an empty `events` array.
+A plain call returns a compact receipt. Save `job_id`. The receipt contains `model_id`, `state`, counts, `mode`, `order`, `sample_rate`, `directory` and `results`. Even a replay with ready files can have an empty `events` array.
 
 ### irodori_status
 
@@ -74,7 +88,7 @@ Pass only `job_id`. The response is the latest summary. Follow `irodori_status` 
 
 For [progress notifications](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/progress) on a synchronous synthesis or task-augmented submission, include `_meta.progressToken` in `params` alongside `name` and `arguments`. Plain submissions return immediately. Notifications are transient. Reconnect using the durable job and its cursor.
 
-Only `irodori_submit` supports optional [MCP Tasks](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks), experimental in the tested 2025-11-25 protocol. All six tools work without this extension.
+Only `irodori_submit` supports optional [MCP Tasks](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks), experimental in the tested 2025-11-25 protocol. All seven tools work without this extension.
 
 - When negotiated, attach `task` to `params`. Use the returned `task.taskId` as `taskId` with `tasks/get` and `tasks/result`. The status message starts with `job_id=` once the job has been accepted. The result is a compact final summary. Read events via `irodori_status`.
 - The protocol task belongs to one session. Closing a shared proxy drops the observer. An explicit `tasks/cancel` asks the service to cancel the corresponding job. A new session can still use `irodori_cancel` with the durable ID.

@@ -2,13 +2,15 @@
 
 Start with a [supported generator](Compatibility.md#generators) and [one decoder](Setup.md). The examples assume the standard decoder is installed. To use a local snapshot instead, add `--codec /path/to/snapshot`. MCP hosts can pass the same model options when launching the server.
 
+The named model examples use the [multi-model preview](../CLI/Installation.md#multi-model-preview). For Homebrew 0.3.1, use the [released examples](https://github.com/Wybxc/IrodoriKit/blob/v0.3.1/Docs/Models/CustomModels.md).
+
 ## Select a checkpoint
 
-For an upstream directory containing `model.safetensors`, pass the directory itself.
+For an upstream directory containing `model.safetensors`, give the directory a name. One named registration becomes the default. A running MCP server can also [load a local path](../MCP/Models.md) directly.
 
 ```sh
-irodori doctor --model ./Irodori-TTS-v5-Small
-irodori speak --model ./Irodori-TTS-v5-Small --text 'こんにちは。' --play
+irodori doctor --model studio=./Irodori-TTS-v5-Small
+irodori speak --model studio=./Irodori-TTS-v5-Small --text 'こんにちは。' --play
 ```
 
 To obtain the original FP32 checkpoint in the standard layout, allow about 4.8 GB and use the external `hf` CLI.
@@ -19,7 +21,7 @@ hf download Aratako/Irodori-TTS-v5-Small \
   --revision 041d283300abd513046421c706165700e0b2c1dd \
   model.safetensors tokenizer/tokenizer.json tokenizer/tokenizer_config.json \
   --local-dir "$MODELS/fp32"
-irodori speak --precision fp32 --text 'こんにちは。'
+irodori speak --model-id fp32 --text 'こんにちは。'
 ```
 
 ### Load an individual training export
@@ -37,8 +39,8 @@ experiment/
 ```
 
 ```sh
-irodori doctor --model ./experiment/checkpoints/step-12000.safetensors
-irodori speak --model ./experiment/checkpoints/step-12000.safetensors \
+irodori doctor --model studio=./experiment/checkpoints/step-12000.safetensors
+irodori speak --model studio=./experiment/checkpoints/step-12000.safetensors \
   --text 'また明日。' --out audition.wav
 ```
 
@@ -49,7 +51,7 @@ The loader recognizes common `model.`, `module.` and `_orig_mod.` wrappers. If e
 Follow the [upstream directory layout](https://github.com/Aratako/Irodori-TTS/blob/main/irodori_tts/checkpoint.py) or supply `--tokenizer DIR`. This is useful when a nearby folder contains a different vocabulary. In Swift set `EngineOptions.tokenizer`.
 
 ```sh
-irodori speak --model ./experiment/checkpoints/step-12000.safetensors \
+irodori speak --model studio=./experiment/checkpoints/step-12000.safetensors \
   --tokenizer ./experiment/tokenizer --dtype fp16 --text 'また明日。'
 ```
 
@@ -58,13 +60,13 @@ irodori speak --model ./experiment/checkpoints/step-12000.safetensors \
 For the original model in `models/fp32`, select the folder and request FP16 in memory.
 
 ```sh
-irodori info --precision fp32 --dtype fp16
-irodori speak --precision fp32 --dtype fp16 --text 'おはようございます。'
+irodori info --model-id fp32 --dtype fp16
+irodori speak --model-id fp32 --dtype fp16 --text 'おはようございます。'
 ```
 
 Look for `"precision": "fp32"` **inside** `assets` and `"precision": "fp16"` **at the top level**. The first reports the file's input projection type. The second reports the runtime weights. A generated clip records `metrics.precision`. The source file stays intact.
 
-- `--model PATH` overrides the folder chosen by `--precision`. Omit `--dtype` to preserve FP32 or FP16.
+- `--model-id` selects the checkpoint by name. `--dtype` applies to the selected weights. Omit `--dtype` to preserve FP32 or FP16.
 - Preconverted FP16 saves disk space and can reduce peak load memory. For BF16 storage, [choose an explicit dtype](Compatibility.md#precision).
 - In Swift, use [model URLs and dtype](../Swift/Inference.md#choose-the-model-and-decoder).
 
@@ -90,7 +92,9 @@ MCP uses aliases registered on the server. In Swift supply an `adapters` diction
 
 ## Label custom assets for jobs
 
-A [recording plan](../Reference/RecordingJobs.md#versioning-and-recovery) uses revision labels for the large files. The commands assume the documented revisions for the default layout. An explicit `--model`, `--codec` or `--encoder` defaults its label to `local`. The tokenizer follows the model unless given its own path or revision.
+A [recording plan](../Reference/RecordingJobs.md#versioning-and-recovery) uses revision labels for the large files. The commands assume the documented revisions for discovered `fp16` and `fp32` folders. Other discovered names use `local`. An explicit `--model`, `--codec` or `--encoder` defaults its label to `local`. The tokenizer follows the model unless given its own path or revision.
+
+Set `--model-revision studio=step-12000` for a named target. Repeat with a distinct ID per revision, or use a bare label for the default model. For a path load, pass `model_revision` in `irodori_load_model` or `--revision` in `irodori load-model`.
 
 Pass `--model-revision`, `--tokenizer-revision`, `--decoder-revision` and `--encoder-revision` for the assets you replace, including replacements under the default paths. Use stable labels such as a release or training step. They are recorded locally. They never trigger a download or a weight scan.
 
