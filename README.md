@@ -43,7 +43,7 @@ irodori speak --text 'こんにちは！' --play
 
 Use `irodori doctor` to check local files. For a dialogue, [record the host and guest](Docs/CLI/Recording.md), replace one performance and keep the original takes.
 
-[Voice and pronunciation controls](Docs/CLI/Synthesis.md) · [Command reference](Docs/CLI/Reference.md) · [Upgrade from 0.2](Docs/CLI/Installation.md#upgrade-from-02) · [Release archive](Docs/CLI/Installation.md#release-archive)
+[Voice and pronunciation controls](Docs/CLI/Synthesis.md) · [Command reference](Docs/CLI/Reference.md) · [Upgrade](Docs/CLI/Installation.md#upgrade-the-commands) · [Release archive](Docs/CLI/Installation.md#release-archive)
 
 ## MCP server
 
@@ -68,7 +68,7 @@ Ask the agent to audition one line with `irodori_speak`. For a script, `irodori_
 Add the library with Swift Package Manager. Your app supplies the model and decoder URLs.
 
 ```swift
-.package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.3.0"))
+.package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.3.1"))
 ```
 
 ```swift

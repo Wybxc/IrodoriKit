@@ -15,4 +15,4 @@
 - [Voices](Reference/Voices.md) explains how descriptions, recordings, adapters and speaker defaults interact.
 - [Recording jobs](Reference/RecordingJobs.md) defines take identities, retries, cursors, recovery and output files.
 
-[Upgrade an installation](CLI/Installation.md#upgrade-from-02) · [Install the command archive](CLI/Installation.md#release-archive) · [Run a benchmark](../Benchmarks/README.md) · [Changelog](../CHANGELOG.md)
+[Upgrade an installation](CLI/Installation.md#upgrade-the-commands) · [Install the command archive](CLI/Installation.md#release-archive) · [Run a benchmark](../Benchmarks/README.md) · [Changelog](../CHANGELOG.md)

@@ -2,7 +2,7 @@
 
 You need an Apple Silicon Mac running macOS 15 or later, [Homebrew](https://brew.sh/) and about 3 GB of free space for the default voice model and decoder. Allow extra space for Homebrew dependencies and recordings. You can run the commands from any directory.
 
-[Upgrading from 0.2](Installation.md#upgrade-from-02) · [Install without Homebrew](Installation.md#release-archive) · [Use files you already have](../Models/Setup.md#i-have-local-files)
+[Upgrade an installation](Installation.md#upgrade-the-commands) · [Install without Homebrew](Installation.md#release-archive) · [Use files you already have](../Models/Setup.md#i-have-local-files)
 
 ## Install the commands
 
@@ -11,7 +11,7 @@ brew install wybxc/tap/irodorikit
 irodori --version
 ```
 
-Check that the version is 0.3.0 or newer. Homebrew installs `irodori` and `irodori-mcp` together. The commands run without Xcode.
+The current release is 0.3.1. Homebrew installs `irodori` and `irodori-mcp` together. The commands run without Xcode.
 
 ## Prepare the default assets
 

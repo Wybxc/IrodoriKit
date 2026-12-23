@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.1
 
 - Start with a [Terminal, MCP or Swift guide](Docs/README.md). Shared references describe models, speech, voices and recording jobs. The performance overview distinguishes first-clip latency from batch throughput.
 - The MCP initialization response includes tool selection, cursor and retry guidance for agents. Existing tools and their arguments are unchanged.
-- When assets are missing, `irodori doctor` links directly to [model setup](Docs/Models/Setup.md).
+- When assets are missing, `irodori doctor` links directly to [model setup](Docs/Models/Setup.md). The archive links to the [documentation index](Docs/README.md). The old shared getting-started page has been retired.
+- [Upgrade from 0.3.0](Docs/CLI/Installation.md#upgrade-from-030) using the same local assets. Complete pending jobs on their original runtime. This release keeps job schema 1.
 
 ## 0.3.0
 
