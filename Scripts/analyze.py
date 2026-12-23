@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Pair benchmark trials with macmon JSONL. No third-party Python dependencies."""
+import argparse
+import csv
+from datetime import datetime
+import json
+from pathlib import Path
+from statistics import mean, median
+
+
+def read_jsonl(path):
+    with path.open() as stream:
+        for line in stream:
+            if line.strip():
+                yield json.loads(line)
+
+
+def window(a, b):
+    return max(0.0, min(a[1], b[1]) - max(a[0], b[0]))
+
+
+def duration(d):
+    return d["end"] - d["start"]
+
+
+def summarize(trial, power):
+    stages = trial["stages"]
+    elapsed = trial["elapsed"]
+    wall = trial["startEpoch"]
+    offset = wall - trial["uptime"]
+    hops = [(s["decode"]["start"] + offset, s["decode"]["end"] + offset) for s in stages]
+    gpu = [(s["encode"]["start"] + offset, s["sample"]["end"] + offset) for s in stages]
+    overlap = sum(window(d, g) for d, g in zip(hops, gpu[1:]))
+    row = dict(precision=stages[0]["precision"], decoder=trial["decoder"], pair=trial["pair"],
+               mode=trial["mode"], count=len(stages), elapsed_s=elapsed, audio_s=trial["audioSeconds"],
+               rtf=elapsed / trial["audioSeconds"], overlap_ms=1000*overlap,
+               first_ms=1000*(stages[0]["decode"]["end"] - trial["uptime"]))
+    for key in ["prepare", "adapter", "encode", "duration", "sample", "decode"]:
+        row[key+"_ms"] = mean(duration(s[key]) for s in stages)*1000
+    if not power:
+        return row
+
+    # Each macmon reading describes the interval ending at its timestamp.
+    # Apportion partial boundary samples rather than counting them twice.
+    total = active = freq = 0
+    keys = ("cpu_power", "gpu_power", "ane_power", "chip_power", "ram_power")
+    energy = dict.fromkeys(keys, 0.0)
+    paired = 0
+    for a, b, sample in power:
+        dt = window((wall, wall+elapsed), (a, b))
+        if not dt:
+            continue
+        total += dt
+        for key in keys:
+            energy[key] += dt * sample[key]
+        # Average only the GPU portion of each trial. Including serial
+        # decode gaps would bias frequency towards the pipeline.
+        busy = sum(window((a, b), g) for g in gpu)
+        active += busy
+        freq += busy * sample["gpu_freq_mhz"]
+        if sample["gpu_active_ratio"] > 0.25 and sample["ane_power"] > 0.05:
+            paired += dt
+    if total < elapsed * 0.98 or active == 0:
+        raise ValueError("Power log does not cover trial")
+    row.update({k.replace("_power", "_w"): v / total for k, v in energy.items()})
+    row.update(gpu_mhz=freq/active, chip_j_per_s=energy["chip_power"]/trial["audioSeconds"],
+               gpu_ane_coactive_s=paired)
+    return row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("trials", type=Path)
+    parser.add_argument("--power", type=Path)
+    parser.add_argument("--csv", type=Path)
+    args = parser.parse_args()
+    samples = []
+    if args.power:
+        previous = None
+        for sample in read_jsonl(args.power):
+            t = datetime.fromisoformat(sample["timestamp"].replace("Z", "+00:00")).timestamp()
+            if previous is not None:
+                samples.append((previous, t, sample))
+            previous = t
+    rows = [summarize(t, samples) for t in read_jsonl(args.trials) if t["pair"] >= 0]
+    if not rows:
+        raise SystemExit("No measured trials yet")
+    if args.csv:
+        with args.csv.open("w", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+    by_mode = {mode: {r["pair"]: r for r in rows if r["mode"] == mode}
+               for mode in ("serial", "pipeline")}
+    pairs = sorted(by_mode["serial"].keys() & by_mode["pipeline"].keys())
+    if not pairs:
+        return
+    def values(mode, key):
+        return [by_mode[mode][p][key] for p in pairs]
+    print(f"{len(pairs)} measured pairs. Means per batch, then paired elapsed-time reduction.")
+    for key in list(rows[0])[5:]:
+        a, b = values("serial", key), values("pipeline", key)
+        print(f"{key:<20} {mean(a):>10.4f} {mean(b):>10.4f}")
+    reductions = [100*(1-y/x) for x, y in zip(values("serial","elapsed_s"), values("pipeline","elapsed_s"))]
+    print("Paired %:", [round(x, 2) for x in reductions], "median", round(median(reductions), 2))
+
+
+if __name__ == "__main__":
+    main()

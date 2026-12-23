@@ -1,0 +1,19 @@
+# Measuring the pipeline
+
+Use `Scripts/build.sh irodori-bench`, then run from the repository root with the models prepared. Install [macmon](https://github.com/vladkens/macmon) separately for power measurements.
+
+```sh
+Scripts/measure.sh artifacts/standard --precision fp16 --decoder standard --pairs 6
+Scripts/measure.sh artifacts/fast --precision fp16 --decoder fast --pairs 4
+Scripts/measure.sh artifacts/original --precision fp32 --decoder standard --pairs 4
+```
+
+Both schedules run the same runtime. The benchmark uses the six fixed-duration requests in [lines.json](lines.json), with 26 seconds of requested audio. Pass `--input path.json` for other workloads, including dynamic duration, voice references and adapter switches. A warm-up batch is labeled pair -1 and omitted from the summary. The first request in a process can be much slower due to Core ML graph specialization and Metal shader compilation.
+
+Each measured pair runs both schedules back to back. The order flips each pair. Output is discarded after collecting timings, so there is no WAV serialization or disk I/O inside a trial. The JSONL records stage boundaries in monotonic seconds. Elapsed time covers the first preparation through the last returned buffer. Batch RTF is elapsed time divided by the total duration of the returned waveforms.
+
+The pipeline overlaps the CPU frontend for i+1 and the Core ML decoder for i-1 with the current MLX pass. `overlap_ms` sums intersections of each decode interval with the following MLX conditioning-through-sampling interval. These are host-observed stage intervals, including dispatch, synchronization and CPU work. They do not establish the duration of simultaneous hardware instructions. The first clip is always a complete waveform.
+
+The optional analyzer aligns macmon samples by wall time, weights each reading by its overlap with the trial and integrates chip power to estimate joules per generated audio second. GPU clock averages cover the MLX stage only. The GPU/ANE coactivity column counts 100 ms sampling windows with GPU activity above 25% and ANE power above 0.05 W. This is coarse telemetry, particularly for the fast decoder. Very short bursts can fall in the same window even during serial scheduling. Other apps, charging, cooling and memory traffic can change the result. Do not interpret differences as proof of a specific power cap.
+
+Each prefix produces a timing log (`.jsonl`), a machine-wide telemetry log (`.power`) and a summary (`.csv`). Keep raw logs local. Record hardware, OS, power mode, build settings, model revision and background load when comparing runs.

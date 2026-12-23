@@ -86,3 +86,23 @@ try await engine.batch(lines, mode: .pipeline) { index, speech in
 ```
 
 Use `try await engine.synthesize(request)` for one item. A batch emits one complete utterance per callback, in input order. Serial and pipelined modes use the same MLX sampler and Core ML codec. Pipeline mode prepares input i+1 while sampling i and decoding i-1. It bounds lookahead to one and waits for the previous sink before advancing. A thrown error stops the batch. Already delivered items belong to the caller.
+
+## Development
+
+```sh
+Scripts/build.sh test
+# Optional local integration tests
+TEST_RUNNER_IRODORI_MODELS="$PWD/models" TEST_RUNNER_IRODORI_LORA="$PWD/local/role" Scripts/build.sh test
+python3 Scripts/mcp_smoke.py .build/xcode/Build/Products/Release/irodori-mcp --mode pipeline
+```
+
+The tests default to FP16 and standard audio. Override with `TEST_RUNNER_IRODORI_PRECISION=fp32` or `TEST_RUNNER_IRODORI_DECODER=fast`. The MCP smoke test starts a real server, calls all three tools and writes local audio. None of these scripts are invoked by the runtime.
+
+For the schedule benchmark, build `Scripts/build.sh irodori-bench`. The benchmark alternates serial-first and pipeline-first pairs. It excludes the initial warm-up from the summary. The developer script below uses [macmon](https://github.com/vladkens/macmon) to sample **system-wide** power. Run from the repository root with other compute workloads idle.
+
+```sh
+Scripts/measure.sh artifacts/run --precision fp16 --decoder standard --pairs 6
+# Or record timings alone
+.build/xcode/Build/Products/Release/irodori-bench --precision fp16 --decoder fast > timings.jsonl
+python3 Scripts/analyze.py timings.jsonl
+```
