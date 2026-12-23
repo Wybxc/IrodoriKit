@@ -1,10 +1,12 @@
-# Measuring the pipeline
+# Reproduce a pipeline measurement
 
-See the [paired M4 and M5 Pro results](../Docs/Performance.md) and the [published measurements](Results). The benchmark runs both schedules for every workload. The [production scheduler](../Docs/Architecture.md#scheduling) chooses one.
+For help choosing a configuration, see the [performance guide](../Docs/Performance/README.md).
+
+See the [paired M4 and M5 Pro results](../Docs/Performance/Pipeline.md) and the [published measurements](Results). The benchmark runs both schedules for every workload. The [production scheduler](../Docs/Internals/Scheduling.md) chooses one.
 
 ## Run a paired experiment
 
-Start at the repository root with [local assets](../Docs/Models.md). The benchmark uses the same model root as the CLI, with FP16 and the standard decoder by default. For a checkout with existing `models/`, set `export IRODORI_HOME="$PWD"` or pass `--models "$PWD/models"`. The logs below stay under the checkout. Python 3.10 or later with the standard library is sufficient for analysis.
+Start at the repository root with [local assets](../Docs/Models/Setup.md). The benchmark uses the same model root as the CLI, with FP16 and the standard decoder by default. For a checkout with existing `models/`, set `export IRODORI_HOME="$PWD"` or pass `--models "$PWD/models"`. The logs below stay under the checkout. Python 3.10 or later with the standard library is sufficient for analysis.
 
 ```sh
 xcodebuild build -scheme irodori-bench -configuration Release \
@@ -24,7 +26,7 @@ Use `--precision fp32` or `--decoder fast` with the matching local assets. To me
 
 ## Measure a voice change
 
-For a workload like the [three-line recording](../Docs/Performance.md#three-line-dialogue-with-a-voice-change), supply a JSON array of three `SpeechRequest` values. Use the same voice description on each, set `adapter` to `low` on the middle request only, and omit `seconds` to enable duration prediction. Pass `--input path.json --adapter "low=$ROLE" --pairs 8` with `ROLE` pointing to your own compatible PEFT directory. The published measurements used a local single-layer adapter. Other adapters will differ in switching cost and output duration.
+For a workload like the [three-line recording](../Docs/Performance/Pipeline.md#three-line-dialogue-with-a-voice-change), supply a JSON array of three `SpeechRequest` values. Use the same voice description on each, set `adapter` to `low` on the middle request only, and omit `seconds` to enable duration prediction. Pass `--input path.json --adapter "low=$ROLE" --pairs 8` with `ROLE` pointing to your own compatible PEFT directory. The published measurements used a local single-layer adapter. Other adapters will differ in switching cost and output duration.
 
 ## Optional power measurements
 

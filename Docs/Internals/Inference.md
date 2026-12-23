@@ -1,0 +1,48 @@
+# How an utterance becomes audio
+
+This guide follows [IrodoriEngine](../../Sources/IrodoriKit/Engine.swift) through a v5 Small RF request. For accepted files see [model compatibility](../Models/Compatibility.md). For caller behavior see [Swift inference](../Swift/Inference.md).
+
+## Load an export
+
+[Asset inspection](../../Sources/IrodoriKit/Model/AssetReport.swift) can report missing files and inspect the safetensors header without creating an engine. Synthesis goes further. It opens the tokenizer and installs actual tensors in the sampler.
+
+1. [Checkpoint.swift](../../Sources/IrodoriKit/Model/Checkpoint.swift) first checks for embedded `config_json`. An upstream export takes precedence over a neighboring `config.json`. Encoder settings come from the embedded encoder metadata, the nested configuration or a local sidecar. An MLX export without embedded settings uses `config.json`.
+2. Wrapper prefixes and parameter names are mapped into the MLX module tree. The projection shapes distinguish the expected single 32-channel output from incompatible heads. The loader rejects duplicate mapped keys and checks the tensors against the model.
+3. An explicit runtime dtype casts the floating-point parameters in memory. The duration predictor's bracket codes stay Int8. The engine keeps the checkpoint untouched and retains the original parameter handles for later adapter changes.
+
+The model repository and training revision are unnecessary for this process. The loader needs the actual encoder configuration and a compatible local vocabulary. The command layer's [revision labels](../Models/CustomModels.md#label-custom-assets-for-jobs) identify saved jobs.
+
+## Prepare text and references on the CPU
+
+[Frontend](../../Sources/IrodoriKit/Model/IrodoriV5.swift) protects scoped tags during normalization, applies the tokenizer and inserts tag IDs from the model configuration. The prepared value carries token IDs, normalized text, the request and optional reference features.
+
+For reference audio the frontend looks up a content digest, then checks its in-memory features and optional disk cache. On a miss it loads the reference encoder lazily. The [disk key](../../Sources/IrodoriKit/Model/VoiceIdentity.swift) includes the recording digest, normalization settings and encoder revision or local path. A missing or unreadable feature entry can be recomputed. Only normalized codec latents are reusable across adapters. The speaker network still runs with the current parameters.
+
+## Select a voice without accumulating changes
+
+MLX module updates mutate parameter objects. The sampler therefore retains base handles outside the live module tree. [Adapter.swift](../../Sources/IrodoriKit/Model/Adapter.swift) maps each A/B pair to its target and computes `W + (alpha / rank) × (B × A)` in FP32 before casting back to the target dtype.
+
+Switching from A to B computes B from the base, then restores keys unique to A. Switching back to the base restores all patched keys. The sampler owns selection and generation together, so another request cannot change weights mid-utterance. See [voice conditioning](../Reference/Voices.md) for user-visible behavior.
+
+## Sample the latent on MLX
+
+The sampler encodes text, voice and style conditions after selecting the adapter. It predicts duration or uses the supplied target and constructs seeded noise for the requested frames.
+
+- The [flow loop](../../Sources/IrodoriKit/Model/IrodoriV5.swift) follows a decreasing [time schedule](../../Sources/IrodoriKit/Model/Sampling.swift). The standard configuration has 40 steps. The integrator and classifier-free guidance use FP32. DiT inputs follow the projection dtype to avoid promoting FP16 weights at every step.
+- Timestep modulation and rotary tables are built once for the utterance. When context caching is enabled, projected keys, values and masks are reused across steps. Packs depend on the active guidance branches. Crossing the speaker scaling threshold invalidates them.
+- MLX submits one step ahead, waits on prior work and evaluates the final latent before it leaves the sampler. This overlap within a request is separate from the [pipeline across requests](Scheduling.md).
+
+A predicted duration can be trimmed at a detected silent tail when configured. The sampler checks for finite values and exports a contiguous `[frames, 32]` array of Float values. At 25 frames per second, four seconds require 12,800 bytes at this boundary.
+
+## Decode, crop and return
+
+| Path | Execution |
+|---|---|
+| [Standard 48 kHz](../../Sources/IrodoriKit/Codec/StandardDecoder.swift) | The CPU runs stage 0. Later stages use Core ML with CPU and Neural Engine enabled. Overlapping windows are cropped before joining. The input length selects the stage 1 function and stage 2 width. |
+| [Fast 24 kHz](../../Sources/IrodoriKit/Codec/FastDecoder.swift) | The ANE128 graph predicts spectral windows. Accelerate reconstructs and combines the waveform on the CPU. |
+
+[CodecAssets](../../Sources/IrodoriKit/Codec/CodecAssets.swift) handles snapshots that share the two stage 2 weight files. Direct loading can materialize the wide graph in temporary storage on first use. Local preparation can instead copy the complete graph set ahead of time. Core ML chooses actual placement within the allowed devices. [Placement estimates](../Performance/Pipeline.md#what-could-explain-longer-stage-times) alone cannot prove ANE execution.
+
+The decoder converts the 48 kHz target sample count to the output rate, checks finite PCM and removes excess samples. The resulting `Speech` carries complete audio, normalized text and stage timings. WAV encoding and file publication happen outside the sampler.
+
+[Architecture](Architecture.md) · [Scheduling](Scheduling.md) · [Performance](../Performance/README.md)

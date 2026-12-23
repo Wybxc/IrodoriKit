@@ -1,5 +1,7 @@
 # How much does pipelining help?
 
+[Performance overview](README.md) · [Scheduling internals](../Internals/Scheduling.md)
+
 **Two ready lines were enough to reduce total time on both Macs.** These are paired measurements of 40-step Irodori v5 Small. The two schedules use identical model code. Each item produces a full waveform. A batch is an ordered stream of independent requests. The sampler processes one utterance at a time.
 
 - One request has no preceding decoder to overlap. Use the single-request API for interactive prompts.
@@ -7,11 +9,11 @@
 - The standard 48 kHz decoder has enough work to overlap. With the lightweight 24 kHz decoder the opportunity is much smaller. Choose the codec based on output needs.
 - Power measurements cover the whole chip. The same Mac can give substantially different results under different workloads.
 
-[Per-pair times](../Benchmarks/Results/paired-times.csv) · [Stage and power means](../Benchmarks/Results/stage-means.csv) · [Decoder routing trials](../Benchmarks/Results/decoder-routing.csv) · [Reproduction instructions](../Benchmarks/README.md)
+[Per-pair times](../../Benchmarks/Results/paired-times.csv) · [Stage and power means](../../Benchmarks/Results/stage-means.csv) · [Decoder routing trials](../../Benchmarks/Results/decoder-routing.csv) · [Reproduction instructions](../../Benchmarks/README.md)
 
 ## Release build check
 
-A separate M5 Pro session used the v0.2.0 Release configuration with coverage disabled, the six-line FP16 workload, 48 kHz decoding, no adapter or reference, and six alternating pairs after warm-up. The [individual trials](../Benchmarks/Results/release-m5-pro.csv) include 100 ms macmon readings summarized per trial. Wall time excludes loading and output serialization.
+A separate M5 Pro session used the v0.2.0 Release configuration with coverage disabled, the six-line FP16 workload, 48 kHz decoding, no adapter or reference, and six alternating pairs after warm-up. The [individual trials](../../Benchmarks/Results/release-m5-pro.csv) include 100 ms macmon readings summarized per trial. Wall time excludes loading and output serialization.
 
 | Mean per batch | Serial | Pipeline |
 |---|---:|---:|
@@ -38,13 +40,13 @@ We ran three lines of Japanese dialogue on an M5 Pro using the v0.2.0 Release bu
 
 **Why the mean can reverse.** This session had substantial timing variation. For FP32 at 24 kHz, pair 3 took 13.20 s serial and 4.67 s pipelined. Pair 5 took 6.56 s serial and 22.47 s pipelined. The MLX intervals account for 22.38 s of that slow trial. Serial FP32 decoding of the first two lines took a median of only 13 ms at 24 kHz. Treat the large swings as unresolved variability. The measurements do not establish a cause or a reliable speedup for Fast Decoder.
 
-[All 64 trials](../Benchmarks/Results/dialogue-m5-pro.csv) include those outliers. The four configurations ran consecutively in table order, with 100 ms system-wide power sampling. Compare schedules within pairs. Differences between rows also include changes in system load, clock rates and thermal state. This one-layer example does not establish switching costs for larger adapters.
+[All 64 trials](../../Benchmarks/Results/dialogue-m5-pro.csv) include those outliers. The four configurations ran consecutively in table order, with 100 ms system-wide power sampling. Compare schedules within pairs. Differences between rows also include changes in system load, clock rates and thermal state. This one-layer example does not establish switching costs for larger adapters.
 
-[Measure your own voice changes](../Benchmarks/README.md#measure-a-voice-change)
+[Measure your own voice changes](../../Benchmarks/README.md#measure-a-voice-change)
 
 ## Scaling with queue depth
 
-Each line is the same fixed four-second utterance with FP16 and the 48 kHz decoder. One resident engine ran six alternating pairs for each size, rotating the size order each round. Each entry with an arrow is the mean for **serial → pipeline**. Savings are the median of individual paired reductions, computed as 100 × (1 − pipeline / serial). A negative number means a slowdown. A win means a lower batch time. The single-item row measures ordinary timing variation.
+In the [1416552 size sweep](https://github.com/Wybxc/IrodoriKit/commit/141655211bd8523baa18f8fda85c9b4af2e8dab1), each line is the same fixed four-second utterance with FP16 and the 48 kHz decoder. One resident engine ran six alternating pairs for each size, rotating the size order each round. Each entry with an arrow is the mean for **serial → pipeline**. Savings are the median of individual paired reductions, computed as 100 × (1 − pipeline / serial). A negative number means a slowdown. A win means a lower batch time. The single-item row measures ordinary timing variation.
 
 | Chip | Lines | Batch s | Savings | Wins | First waveform ms | Chip J/audio s |
 |---|---:|---:|---:|---:|---:|---:|
@@ -65,7 +67,7 @@ For equal-length clips, let C be CPU preparation time, G MLX time and D decode t
 
 ## Two lines with different lengths
 
-The same [short and long utterances](../Benchmarks/workloads/short-long.json) also ran in the [opposite order](../Benchmarks/workloads/long-short.json) with FP16 and the standard decoder. Both orders produce eight seconds of audio. In each batch only the first decode can overlap the next MLX pass. Each order had its own warm-up and ten alternating serial/pipeline pairs.
+The same [short and long utterances](../../Benchmarks/workloads/short-long.json) also ran in the [opposite order](../../Benchmarks/workloads/long-short.json) with FP16 and the standard decoder. Both orders produce eight seconds of audio. In each batch only the first decode can overlap the next MLX pass. Each order had its own warm-up and ten alternating serial/pipeline pairs.
 
 | Chip | Seconds in order | Batch s | Savings | Wins | First waveform ms | Chip J/audio s |
 |---|---|---:|---:|---:|---:|---:|
@@ -78,7 +80,7 @@ On the M4, the first decode took 66 ms in the short-first serial run and 282 ms 
 
 ## Separate runs with different workloads
 
-The [six-line set](../Benchmarks/workloads/lines.json) totals 26 seconds of speech. The [two-line set](../Benchmarks/workloads/twins.json) repeats the first four-second line twice. The two-line measurements here and the size sweep above use separate sessions. Differences between sessions are useful context for small samples.
+The [six-line set](../../Benchmarks/workloads/lines.json) totals 26 seconds of speech. The [two-line set](../../Benchmarks/workloads/twins.json) repeats the first four-second line twice. The two-line measurements here and the size sweep above use separate sessions. Differences between sessions are useful context for small samples.
 
 | Chip | Checkpoint, codec, lines | Batch s | Savings | Wins | First waveform ms | Chip J/audio s |
 |---|---|---:|---:|---:|---:|---:|
@@ -137,10 +139,10 @@ These before/after runs used different sessions and include a change to build in
 ## Method and limitations
 
 - Apple M4, 10 CPU cores, 10 GPU cores, 16 GB, macOS 26.7.3, Xcode 27.2. Apple M5 Pro, 18 CPU cores, 20 GPU cores, 24 GB, macOS 27.3, Xcode 27.3. Low Power Mode was off. Neither machine was a controlled laboratory environment.
-- Xcode Release, MLX Swift 0.33.0, `MLX_ENABLE_TF32=0`, [pinned local assets](Models.md), fixed seeds, no reference recordings and no adapter changes except in the voice-switching run. Exact software, power mode, other applications, cooling and sentence lengths affect the results.
-- One warm-up batch per run, then paired schedules with alternating order. Each batch includes CPU preprocessing through the last returned audio buffer. No loading, file writes, playback, MCP transport or user waiting time. First output is the time to the first complete internal waveform. The Swift callback can deliver it immediately. The CLI and MCP tools return their manifests only after the whole batch completes.
+- Xcode Release, MLX Swift 0.33.0, `MLX_ENABLE_TF32=0`, [pinned assets from the experiment](https://github.com/Wybxc/IrodoriKit/tree/adf2cf87779d7033af78a1b5bd9960a47fad4291), fixed seeds, no reference recordings and no adapter changes except in the voice-switching run. Exact software, power mode, other applications, cooling and sentence lengths affect the results.
+- One warm-up batch per run, then paired schedules with alternating order. Each batch includes CPU preprocessing through the last returned audio buffer. No loading, file writes, playback, MCP transport or user waiting time. First output is the time to the first complete internal waveform. The Swift callback can deliver it immediately. Synchronous CLI and MCP calls return their file lists after the whole batch completes. Recording jobs expose ready clips incrementally.
 - [macmon 0.12.3](https://github.com/vladkens/macmon/releases/tag/v0.12.3) sampled every 100 ms. Energy per audio second integrates estimated chip power by elapsed time and divides by total output duration. No idle baseline was subtracted. Brief operations can be shorter than a sampling window.
 - In the CSVs, `main` is FP16 with the standard codec on six lines. `fast` and `fp32` each change one setting from this workload. `twins` and `sizes` are repeated four-second lines. The `old-` prefix denotes the earlier runtime. The stage means cover the revised sampler only. Empty fields indicate unavailable metrics. Per-pair durations are rounded to the available precision.
 - These small paired samples describe these runs. They do not establish a universal batch threshold or a device-independent performance ranking.
 
-The [source snapshot for the placement experiment](https://github.com/Wybxc/IrodoriKit/tree/adf2cf87779d7033af78a1b5bd9960a47fad4291) retains the device inspection utility and original asset list. See the [current benchmark guide](../Benchmarks/README.md) for paired timing and optional power measurement.
+The [source snapshot for the placement experiment](https://github.com/Wybxc/IrodoriKit/tree/adf2cf87779d7033af78a1b5bd9960a47fad4291) retains the device inspection utility and original asset list. See the [current benchmark guide](../../Benchmarks/README.md) for paired timing and optional power measurement.

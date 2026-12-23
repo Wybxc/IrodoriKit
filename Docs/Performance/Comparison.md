@@ -1,5 +1,7 @@
 # Comparing the v5 implementations
 
+[Performance overview](README.md) · [Current model compatibility](../Models/Compatibility.md)
+
 ## Checkpoint choice matters
 
 | Project | Model and generation | Audio path |
@@ -14,14 +16,16 @@ Porting the original sampler to Core ML looks feasible in principle. It would re
 
 ## M5 Pro comparison on the original model
 
-A separate local harness called the MLX port's `fromModelDirectory` once and then `generateV5` for each of [six lines](../Benchmarks/workloads/lines.json). Both implementations used the same weights for each precision, fixed seeds and lengths, 26 seconds of audio, 40 flow steps, 48 kHz output, MLX Swift 0.33.0, and `MLX_ENABLE_TF32=0`. No LoRA, caption or reference recording was used. All times exclude loading, the warm-up batch and file writes.
+This section compares the historical [MLX port at 696723e](https://github.com/Wybxc/mlx-audio-swift/blob/696723e70cf37f7f18c7cec796c6b05f6ccd03c9/Sources/MLXAudioTTS/Models/IrodoriTTS/README.md) and [IrodoriKit at aaf2da5](https://github.com/Wybxc/IrodoriKit/commit/aaf2da5be13c4240d2b313a4c267178d449b11c8). See the `main` and `fp32` rows in the [paired times](../../Benchmarks/Results/paired-times.csv).
+
+A separate local harness called the MLX port's `fromModelDirectory` once and then `generateV5` for each of [six lines](../../Benchmarks/workloads/lines.json). Both implementations used the same weights for each precision, fixed seeds and lengths, 26 seconds of audio, 40 flow steps, 48 kHz output, MLX Swift 0.33.0, and `MLX_ENABLE_TF32=0`. No LoRA, caption or reference recording was used. All times exclude loading, the warm-up batch and file writes.
 
 | Weight precision | External MLX port, serial s | IrodoriKit serial s | IrodoriKit pipeline s |
 |---|---:|---:|---:|
 | FP16 | 13.380 | 3.141 | 2.722 |
 | FP32 | 13.079 | 8.739 | 7.984 |
 
-The external port's three warm batch times were 12.579, 13.134 and 14.426 seconds with FP16 weights and 12.491, 13.577 and 13.169 seconds with FP32 weights. The IrodoriKit means cover ten paired trials for FP16 and four for FP32. These were separate sessions on a shared Mac with different build instrumentation. Treat this comparison as descriptive. The [paired schedule benchmark](Performance.md) isolates the scheduling change within IrodoriKit much more closely.
+The external port's three warm batch times were 12.579, 13.134 and 14.426 seconds with FP16 weights and 12.491, 13.577 and 13.169 seconds with FP32 weights. The IrodoriKit means cover ten paired trials for FP16 and four for FP32. These were separate sessions on a shared Mac with different build instrumentation. Treat this comparison as descriptive. The [paired schedule benchmark](Pipeline.md) isolates the scheduling change within IrodoriKit much more closely.
 
 Several things changed at once. The MLX branch feeds FP32 state into the DiT, which promotes FP16 projections. IrodoriKit keeps DiT projections in the checkpoint dtype, batches timestep conditioning, reuses masks and rotary tables, and submits one step ahead. It also uses a different decoder implementation. The gap between projects combines these effects and system load.
 

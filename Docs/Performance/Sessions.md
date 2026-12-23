@@ -1,6 +1,8 @@
 # MCP session measurements
 
-For one client that stays connected, reuse its stdio session. For frequent client restarts or work that needs to continue between clients, connect to a shared service. Both arrangements reuse the same engine implementation. See [setup and lifecycle](MCP.md#shared-service).
+[Performance overview](README.md) · [Experiment sources at adf2cf8](https://github.com/Wybxc/IrodoriKit/tree/adf2cf87779d7033af78a1b5bd9960a47fad4291)
+
+For one client that stays connected, reuse its stdio session. For frequent client restarts or work that needs to continue between clients, connect to a shared service. Both arrangements reuse the same engine implementation. See [shared service setup](../MCP/SharedService.md) and [protocol lifecycle](../MCP/Reference.md#lifecycle).
 
 ## Latency to a complete clip
 
@@ -32,4 +34,4 @@ The receipt plus one completed page used 74.8% fewer bytes than the synchronous 
 
 ## Historical measurements
 
-The [raw measurements](../Benchmarks/Results/session-timings.json) include the individual latencies. The [source snapshot for this experiment](https://github.com/Wybxc/IrodoriKit/tree/adf2cf87779d7033af78a1b5bd9960a47fad4291) includes the session benchmark and its client. Use that revision with the FP16 model and standard decoder to reproduce the seven-round experiment. Message sizes describe the protocol at that revision.
+The [raw measurements](../../Benchmarks/Results/session-timings.json) include the individual latencies. The [source snapshot for this experiment](https://github.com/Wybxc/IrodoriKit/tree/adf2cf87779d7033af78a1b5bd9960a47fad4291) includes the session benchmark and its client. Use that revision with the FP16 model and standard decoder to reproduce the seven-round experiment. Message sizes describe the protocol at that revision.
