@@ -50,14 +50,14 @@ Set `CHECKPOINT` to your local directory or safetensors file. The connected CLI 
 
 ```sh
 CHECKPOINT="/absolute/path/to/checkpoint"
-irodori register-model --connect "$SOCKET" --path "$CHECKPOINT" --revision take-12 > model.json
+irodori register-model --connect "$SOCKET" --path "$CHECKPOINT" --revision take-12 --label "Narrator audition" > model.json
 MODEL_ID="$(plutil -extract model_id raw -o - model.json)"
 irodori info --connect "$SOCKET" --model-id "$MODEL_ID"
 printf '%s\n' '{"text":"お待たせしました。"}' |
   irodori submit --connect "$SOCKET" --model-id "$MODEL_ID" --input - --request-id take-12-01
 ```
 
-For an existing name, pass `--model-id studio` directly to `speak`, `batch` or `submit`. The listener loads the model when rendering starts. The configured default stays fixed for every client.
+The optional `--label` helps all clients recognize this ID in `models` until the listener stops. For an existing model ID, pass `--model-id studio` directly to `speak`, `batch` or `submit`. The listener loads the model when rendering starts. The configured default stays fixed for every client.
 
 ## Connect MCP clients
 

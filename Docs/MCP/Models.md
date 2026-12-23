@@ -29,15 +29,21 @@ Call `irodori_info` with `{}`. This example shows part of the response while a r
 
 An operator can [bind names at startup](SharedService.md#register-models). With `--models DIR`, a new `DIR/studio/model.safetensors` can appear during a session. Discovery and registration leave the default unchanged.
 
+It is safe to check the catalog during a training export. A file that is still being written may have an `issue`. Check again once the export finishes. Neither the overview nor `irodori_info` for that folder fixes its file identity. The service pins a discovered name when it accepts a render or job, or recovers a matching pending job. An explicit startup name or a successful path registration already has a binding.
+
 ## Register a path
 
 Call `irodori_register_model` with an **absolute path on the server's Mac** to a trusted [v5 Small RF export](../Models/Compatibility.md#checkpoint-layout). The examples below show tool arguments.
 
 ```json
-{"path":"/Users/me/Voices/experiment/checkpoints/step-12000.safetensors","revision":"step-12000"}
+{
+  "path": "/Users/me/Voices/experiment/checkpoints/step-12000.safetensors",
+  "revision": "step-12000",
+  "label": "Narrator audition"
+}
 ```
 
-A directory containing `model.safetensors` works too. The optional `revision` defaults to `local`.
+A directory containing `model.safetensors` works too. The optional `revision` defaults to `local`. Add `label` to recognize the model later without displaying the path. Labels can repeat. Always pass the returned `model_id` to select the checkpoint.
 
 ```json
 {"path":"/Users/me/Voices/Irodori-TTS-v5-Small"}
@@ -50,6 +56,7 @@ The result has the same shape as `irodori_info` for one ID. A new registration i
 ```json
 {
   "model_id": "path:a820dcfdac92b50364c1d448",
+  "label": "Narrator audition",
   "model_revision": "step-12000",
   "model_version": "5",
   "precision": "fp32",
@@ -70,7 +77,7 @@ If another client is recording with `studio`, submit your new checkpoint to the 
 }
 ```
 
-Save `job_id` and [follow the recording](Workflows.md). The receipt includes the resolved `model_id` and `model_revision` even before the model loads. The current render keeps its engine. Your job loads its checkpoint when it reaches the front of the queue.
+Save `job_id` and [follow the recording](Workflows.md). If you lose the receipt, repeat the original arguments and `request_id`, even if the checkpoint has since gone offline. The receipt includes the resolved `model_id` and `model_revision` even before the model loads. The current render keeps its engine. Your job loads its checkpoint when it reaches the front of the queue.
 
 When the service is free, use `irodori_speak` for an audition or `irodori_batch` for a short sequence. For example, send this to `irodori_batch`.
 
@@ -94,7 +101,8 @@ For neutral speech, start with plain text. Before directing dialogue or a wordle
 |---|---|
 | `model_id` | Opaque selection key to pass back to the service |
 | `model_version` | Recognized architecture and cue syntax, currently `"5"` |
-| `model_revision` | Local label for these weights, such as `step-12000` |
+| `model_revision` | Revision of the weights, such as `step-12000` |
+| `label` | Optional display name. It has no effect on model selection, delivery or replay. |
 
 For `delivery.profile` equal to `irodori-v5`, read [the v5 guide](Delivery.md#irodori-tts-v5) at `delivery.guide_url` once per revision. Offline, use `delivery.guide`. Keep scripts, audio and local paths private when opening public documentation. If the profile is absent, check `assets.issue` before using cues. Only v5 Small RF is supported.
 
@@ -102,7 +110,9 @@ For `delivery.profile` equal to `irodori-v5`, read [the v5 guide](Delivery.md#ir
 
 - **Default and memory.** At most one engine is resident. Omitting `model_id` always selects the configured default. An unknown ID or failed load raises an error. Idle release frees the engine and preserves the registered IDs.
 - **Path IDs.** Repeating the same standardized path and revision returns the same ID. A directory and its `model.safetensors` file count as one path. A repeat can show `loaded: true` if a previous render left that model resident. After a restart, register the path again if the ID is absent.
-- **Changed files.** An ID cannot be rebound during a session. Keep the file in place for its jobs. Use a new revision or path for a replacement. The service checks file identity, size and modification time. This catches common replacements without hashing the weights. A label alone cannot prove content equality.
+- **Display names.** Reconnect to the same listener to see the same labels. Register the same path and revision with a new nonblank `label` to rename it for all clients. Omit `label` to keep the old one. Labels last for the server process. After a restart, supply them again if needed.
+- **Changed files.** Keep the original checkpoint in place for pending jobs. A bound ID cannot be reassigned during a session. Register a replacement with a new path or revision. File identity, size and modification time catch common replacements. Even a byte-identical copy can have a different inode. Matching metadata cannot prove content equality.
+- **Missing dependencies.** Use `irodori_info` with the ID to recheck the tokenizer, decoder and voice files. A cached catalog summary describes the checkpoint header only.
 - **Recordings.** Jobs keep the choice made at submission. Pending path jobs can recover from the original files on restart. Restore the original names for named jobs. A missing or changed checkpoint can block the affected job while other work continues. A technical retry takes only `retry_of` and an optional new `request_id`. To change models, submit a new job.
 
 [Inventory fields](Reference.md#inventory-fields) · [Shared service](SharedService.md) · [Recording identity](../Reference/RecordingJobs.md#versioning-and-recovery)

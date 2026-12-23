@@ -92,7 +92,7 @@ IrodoriKit/
 ## Check the installation
 
 - In Terminal run `irodori doctor` with your model flags. Inspect the displayed paths if a file is missing. Use `irodori info` to list models. For a specific ID, `irodori info --model-id fp16` returns JSON with `assets.missing`, `assets.issue` and the local `paths` map.
-- In MCP call `irodori_info` with `{}` for the catalog or specify `model_id` for details. New checkpoint folders can appear while the server runs. Register changed weights with a new path or revision. To change a named binding, update its revision and restart the service.
+- In MCP call `irodori_info` with `{}` for the catalog or specify `model_id` for details. New checkpoint folders can appear while the server runs. If an export is incomplete, query again once the file is ready. Checking the catalog or a folder’s details leaves its contents free to change until first use. For an already bound ID, register replacement weights with a new path or revision. To change a named binding, update its revision and restart the service.
 - In Swift use `options.inspect()`. It does not instantiate the networks.
 
 A complete setup has no missing files or configuration issue. Inspection reads the header and checks local dependencies. Run a real synthesis to exercise inference. With the standard decoder, test both a short line and a four-second line to check both stage 2 graph widths. [Check format and precision](Compatibility.md) if that fails.

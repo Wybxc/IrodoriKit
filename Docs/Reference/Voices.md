@@ -49,6 +49,8 @@ Use recordings only with permission for the intended voice and use. Paths stay o
 
 Register a directory as `--adapter lead=/path/to/peft` or in `EngineOptions.adapters`. Select a single adapter per line with `--lora lead` or `"adapter":"lead"`. No merged file is required. Each switch starts from the base checkpoint. A line with no effective adapter uses that base.
 
+Adapter aliases are shared by the service. A matching tensor shape only establishes that the adapter can be applied. Check which base checkpoint it was trained against and audition that combination. If two characters need different base checkpoints, [submit separate jobs](../MCP/Models.md#render-or-queue-a-recording).
+
 [PEFT compatibility](../Models/Compatibility.md#adapters) · [Multi-adapter example](../Models/CustomModels.md#load-a-peft-adapter)
 
 ## Reference cache

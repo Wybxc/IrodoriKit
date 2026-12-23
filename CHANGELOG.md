@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- [Register a local checkpoint](Docs/MCP/Models.md) with `irodori_register_model` or `irodori register-model` while another client records. Pass a `path` and optional `revision`. Each request chooses its own model. One shared engine loads weights on demand.
+- [Register a local checkpoint](Docs/MCP/Models.md) with `irodori_register_model` or `irodori register-model` while another client records. Pass a `path` with optional `revision` and `label`. Each request chooses its own model. One shared engine loads weights on demand.
 - **Preview change.** Registration replaces `irodori_load_model`. Use listed IDs directly. `irodori_info({})` returns `default_model_id`, `models` and `service`. Pass `model_id` for assets and delivery guidance. [See the new response shapes](Docs/MCP/Reference.md#inventory-fields).
+- [Recover a lost receipt](Docs/Reference/RecordingJobs.md#submit-once-and-reconnect) using the original input even when inference assets are missing. A changed request still conflicts. A replacement checkpoint detected during engine loading leaves the affected job recoverable.
+- Inspect an in-progress export under `--models` again after writing finishes. Discovery and inspection leave the file free to change until first use. Detailed inspection rechecks external files such as the tokenizer.
+- The commands identify this preview as `0.4.0-dev+3`. Recording jobs keep their `0.4.0-dev` runtime identity.
 - [Direct expressive dialogue and wordless sounds](Docs/MCP/Delivery.md) with version-specific guidance. The tool list stays fixed. Only v5 Small RF is supported.
 - **Breaking CLI change.** Register `--model ID=PATH`, discover child folders with `--models DIR` and select one with `--model-id ID`. `--precision` is removed. `--dtype` still sets runtime precision. See the [migration table](Docs/CLI/Installation.md#multi-model-preview).
 - [Swift services](Docs/Swift/RecordingJobs.md#use-multiple-checkpoints) can register checkpoints and bind requests to a model. Short results and job receipts include the resolved ID and revision. New schema 1 plans record checkpoint metadata to catch file replacements at dispatch and recovery. Finish older runtime-bound jobs with their original commands.

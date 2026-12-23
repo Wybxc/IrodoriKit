@@ -26,11 +26,11 @@ See the [delivery guide](Delivery.md) for expressive dialogue, local pacing and 
 | Tool | Arguments | Returned data |
 |---|---|---|
 | `irodori_info` | `{}` or `{"model_id":"studio"}` | Catalog and service state, or details for just the requested model |
-| `irodori_register_model` | Required `path` and optional `revision` | Details for the registered model, including its reusable `model_id` |
+| `irodori_register_model` | Required `path`, optional `revision` and `label` | Details for the registered model, including its reusable `model_id` |
 | `irodori_speak` | One [line object](../Reference/SpeechRequests.md#field-names-and-limits) with `text` required | One entry in `files` |
 | `irodori_batch` | `items` containing 1–32 lines, optional `mode` | [Short result](../Reference/SpeechRequests.md#batches-and-results) with one file per item in input order |
 
-Only `irodori_register_model` accepts a checkpoint `path`. Supply an absolute local directory or `.safetensors` file on the server's Mac. The `revision` label defaults to `local`. Registration checks the header and required files, leaves the engine alone and works during inference. Repeating a path and revision reuses its ID. [Register replacements under a new revision](Models.md#what-survives-a-switch).
+Only `irodori_register_model` accepts a checkpoint `path`. Supply an absolute local directory or `.safetensors` file on the server's Mac. The `revision` defaults to `local`. A nonblank `label` sets the shared display name. Omit it on repeat registration to preserve the name. Registration checks the header and required files, leaves the engine alone and works during inference. Repeating a path and revision reuses its ID. [Register replacements under a new revision](Models.md#what-survives-a-switch).
 
 `irodori_speak`, `irodori_batch` and a new `irodori_submit` accept an optional top-level `model_id`. Omit it to use the configured default, even when another model is resident. A missing default or an unknown ID produces an error. Never put `model_id` inside `items`. Results and receipts include the resolved `model_id` and `model_revision`.
 
@@ -38,7 +38,7 @@ Pass line fields directly to `irodori_speak`. For example, use `{"text":"また�
 
 ### Inventory fields
 
-**Overview.** `irodori_info({})` always returns three top-level fields. `default_model_id` is a string or `null`. `models` is an array of summaries with `model_id`, `revision`, recognized `version` and runtime `precision`. A missing or incompatible checkpoint can have an `issue` and omit unknown fields. Listing uses cached headers and never reads the weight tensors. Global state is under `service`.
+**Overview.** `irodori_info({})` always returns three top-level fields. `default_model_id` is a string or `null`. `models` is an array of summaries with `model_id`, optional `label`, `revision`, recognized `version` and runtime `precision`. A missing or incompatible checkpoint can have an `issue` and omit unknown fields. Listing uses cached headers and never reads the weight tensors. A newly discovered file can change until first use. Global state is under `service`.
 
 | Within `service` | Fields |
 |---|---|
@@ -53,11 +53,12 @@ Pass line fields directly to `irodori_speak`. For example, use `{"text":"また�
 
 | Field | Meaning |
 |---|---|
-| `model_id`, `model_revision` | Selection key and local revision label |
+| `model_id`, `model_revision` | Selection key and weight revision |
+| `label` | Optional, non-unique display name shared for the lifetime of this server |
 | `model_version` | Recognized checkpoint family, independent of `serverInfo.version` |
 | `loaded` | Whether this specific ID is resident at the time of the call |
 | `precision`, `assets.precision` | Runtime precision and checkpoint storage precision, respectively |
-| `assets.missing`, optional `assets.issue` | Missing local files and any checkpoint inspection error |
+| `assets.missing`, optional `assets.issue` | Current dependency check and any checkpoint inspection error |
 | `delivery` | For recognized models, `profile`, `guide_url` and offline `guide`. See [guide selection](Models.md#choose-the-right-delivery-rules). |
 
 The [local CLI](../CLI/Reference.md#model-selection) can also show a `paths` map. MCP omits it.
@@ -75,6 +76,8 @@ Supply exactly one source. The server checks combinations after decoding the too
 | `retry_of` | Job ID for a [technical retry](../Reference/RecordingJobs.md#retry-or-record-a-pickup) |
 
 Use a stable `request_id` (1–128 UTF-8 bytes) for [idempotent submission](../Reference/RecordingJobs.md#submit-once-and-reconnect). For `items` and `plan` you may also pass `model_id`, `parent_job_id` for a pickup, `mode`, `order` (`input` or `adapter`) and `analyze` (boolean). For `retry_of` the only optional argument is `request_id`.
+
+To recover a lost receipt, repeat the original input and `request_id`. Replays can return an existing job even when its model or voice files are missing. A different input under the same key raises a conflict. Use a fresh key to record with changed assets or defaults.
 
 A plain call returns a compact receipt. Save `job_id`. The receipt contains `model_id`, `model_revision`, `state`, counts, `mode`, `order`, `sample_rate`, `directory` and `results`. Even a replay with ready files can have an empty `events` array.
 

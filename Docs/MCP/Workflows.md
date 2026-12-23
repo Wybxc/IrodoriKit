@@ -55,7 +55,7 @@ Send `irodori_submit` the same [three takes](../../Examples/round.jsonl) as the 
 }
 ```
 
-Save the returned `job_id`. A receipt means the work was accepted. If delivery of the receipt was interrupted, resubmit the **same** arguments and key. If the ID is known, call status directly. Use `order: "adapter"` for offline work when grouping voices would help.
+Save the returned `job_id`. A receipt means the work was accepted. If delivery of the receipt was interrupted, resubmit the **same** arguments and key before trying to register a missing model again. This retrieves the existing job even after a checkpoint has moved. A `blocked` receipt means the original assets must be restored for recording to continue. If the ID is known, call status directly. Use `order: "adapter"` for offline work when grouping voices would help.
 
 ## Watch for finished clips
 

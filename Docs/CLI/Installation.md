@@ -34,7 +34,7 @@ Use the same absolute root in future shells. For an [MCP host](../MCP/GettingSta
 
 ## Multi-model preview
 
-Homebrew and the 0.3.1 archive provide the released commands. To try path registration and per-request model selection, [build both commands from the same checkout](../../CONTRIBUTING.md#build). Verify `irodori --version` and `irodori-mcp --version` print `0.4.0-dev`. Earlier previews use that version string too. Check for `register-model` in `irodori --help` and `irodori_register_model` in the server’s `tools/list`. Set the MCP host's command to the absolute path of that server. Restart any existing shared listener too.
+Homebrew and the 0.3.1 archive provide the released commands. To try path registration and per-request model selection, [build both commands from the same checkout](../../CONTRIBUTING.md#build). Verify `irodori --version` and `irodori-mcp --version` print `0.4.0-dev+3`. The build suffix distinguishes this preview from the earlier `0.4.0-dev` commands. When connecting to an existing listener, check for `label` in the `irodori_register_model` input schema in `tools/list`. Set the MCP host's command to the absolute path of that server. Restart any existing shared listener too.
 
 | On 0.3.1 | On the development branch |
 |---|---|

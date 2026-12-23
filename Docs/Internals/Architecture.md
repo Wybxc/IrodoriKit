@@ -47,7 +47,9 @@ MLX keeps the sampler flexible across durations and adapter changes. Core ML can
 
 The command layer resolves the Mac data directory. Libraries receive explicit URLs so an app can own its assets, use an existing export or run offline. Training, conversion, downloading and model distribution are outside the runtime.
 
-[ServiceModels](../../Sources/IrodoriJobs/ServiceModels.swift) binds local names and explicit checkpoint paths to configurations. The catalog stores per-ID configurations and caches validated headers. A registration checks the checkpoint header and required local assets. It can run while another client renders because it needs no engine slot. A client can then queue a new checkpoint behind the current job.
+[ServiceModels](../../Sources/IrodoriJobs/ServiceModels.swift) binds local names and explicit checkpoint paths to configurations. The catalog caches observations of discovered files separately from accepted bindings. A catalog or detail query can see a training export in progress. A changed file invalidates the observation. A rejected request leaves the folder free to change. An accepted render, a published job or a successfully restored job binds that discovered ID.
+
+A path registration checks the checkpoint header and required local assets before binding the ID. The display label lives in the shared process and stays outside both model identity and job identity. Header caching applies to the checkpoint. Detail queries recheck the separate dependency files. Registration can run while another client renders because it needs no engine slot. A client can then queue a new checkpoint behind the current job.
 
 One service owns one FIFO and at most one resident engine. Only an accepted synchronous render or the active queue worker can load weights. Each request resolves its own model before rendering or queueing. The default stays fixed across registration, an engine change and idle release. The overview reports service state separately from the model summaries. Only a query for one ID or a successful registration includes that model's delivery guide.
 

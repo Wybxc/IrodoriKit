@@ -33,7 +33,7 @@ Connected commands take `--connect SOCKET`. The [listener](../MCP/SharedService.
 - `--models DIR` discovers immediate child directories containing `model.safetensors` and supplies the root for default codec paths. It also works alongside named bindings. An explicit name wins over a discovered folder. With no registration flags, the standard models directory is used. With only `--models DIR`, `fp16` is the default if present.
 - IDs supplied at startup contain letters, numbers, `-`, `_` or `.`, up to 128 UTF-8 bytes, and cannot start with a dot. Treat IDs returned by path registration as opaque strings.
 - Use `--model-id ID` on `info`, `doctor`, `speak`, `batch`, `run` and `submit`. One batch or job uses one target. Omitting the ID on synthesis selects the configured default. An unqualified `info` lists the catalog. A retry always reuses its original target.
-- On a [shared service](../MCP/SharedService.md#register-another-checkpoint-from-terminal), `register-model --path PATH` accepts an optional `--revision LABEL`. The CLI expands a relative path before calling MCP. Registration works while the engine is busy. Use the returned `model_id` on `submit` to join the queue.
+- On a [shared service](../MCP/SharedService.md#register-another-checkpoint-from-terminal), `register-model --path PATH` accepts `--revision REV` and `--label NAME`. The revision identifies the weights. A display name can repeat across models. Supplying a new name updates it for all clients of the running service. Omit the flag to preserve it. The CLI expands a relative path before calling MCP. Registration works while the engine is busy. Use the returned `model_id` on `submit` to join the queue.
 
 ```sh
 irodori info --model studio=./experiment --model preview=./step-12000.safetensors
@@ -105,7 +105,7 @@ Use `--input DIR` with a local graph folder or snapshot. `prepare decoder` accep
 |---|---|
 | `doctor` | Human-readable text with local paths and missing assets |
 | `info` | `default_model_id`, `models` and `service` with aliases, scheduling, queue and loading state |
-| `info --model-id ID`, `register-model` | [Model details](../MCP/Reference.md#inventory-fields) with `model_id`, `model_revision`, `assets` and `loaded`. Local inspection also returns `paths`. |
+| `info --model-id ID`, `register-model` | [Model details](../MCP/Reference.md#inventory-fields) with `model_id`, `model_revision`, optional `label`, `assets` and `loaded`. Local inspection also returns `paths`. |
 | `prepare` | `type` and prepared `path` |
 | `speak`, `batch` | [Short result](../Reference/SpeechRequests.md#batches-and-results) with `model_id`, `model_revision`, `files`, `elapsed`, `rtf` and `mode` |
 | `submit`, `status`, `cancel` | One [job status](../Reference/RecordingJobs.md#read-progress-by-cursor) |

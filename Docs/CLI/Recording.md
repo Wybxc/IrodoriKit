@@ -37,7 +37,7 @@ plutil -p first.json
 
 Expect `state` to be `completed` and `ready` to be 3. Open `"$ROUND/manifest.json"` for the list of takes. Listen to the host's A and B recordings by opening `0000.wav` and `0002.wav` in that directory. The guest's reply is `0001.wav`. Use the paths in the manifest when automating edits.
 
-To see completions live, omit `--format json` and the output redirection. If you lose the first response, the unchanged command with the same request ID retrieves the same job.
+To see completions live, omit `--format json` and the output redirection. If you lose the first response, the unchanged command with the same request ID retrieves the same job. Even with missing weights, `submit` can return the original receipt. A follow command can still report `blocked`. Use a new key for a new recording. See [replay rules](../Reference/RecordingJobs.md#submit-once-and-reconnect).
 
 ## Record a pickup
 

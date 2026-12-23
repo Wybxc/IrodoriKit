@@ -10,10 +10,11 @@ At open, the store reads headers from UUID directories with a `state.json` and r
 
 ## Publish a plan before acknowledging it
 
-1. [Plan resolution](../../Sources/IrodoriJobs/Plan.swift) decodes the lines and applies the configured speakers. [JobPlan](../../Sources/IrodoriJobs/Job.swift) captures the sources, effective requests or item errors, settings, lineage and asset identities. Duplicate line and take pairs are rejected for the whole plan.
-2. For a `request_id` already in the index, compare the digest of the sorted-key plan encoding with the saved key. Return the existing summary on a match. Reject a conflict. This lookup happens before the queue capacity check.
-3. For a new job, create its directory and `metrics/`, atomically write `plan.json` and create an empty `results.jsonl`. Publish the queued header in `state.json` last. A crash before that last step leaves an unpublished directory that the store skips.
-4. Enqueue the ID and its resolved model configuration. The worker sets the state to `running` and renders pending indices. The service can answer queries while waiting for inference or long polls.
+1. Look up `request_id` in the writer’s index. [Submission](../../Sources/IrodoriJobs/Plan.swift) identifies what the caller sent. Named scripts expand into source lines. The stable defaults for `order` and `analyze` are filled in. Omitted `mode` and `model_id` remain omitted.
+2. On replay, compare the digest of that sorted-key input with `submission.input` in the saved header. If a named script is unavailable, `submission.reference` can match the exact original call. Only a missing source takes this path. A changed script, invalid path or unsafe file cannot bypass normal input checks. A match returns the existing summary before looking up the model, resolving speaker defaults, checking queue capacity or rebuilding a retry.
+3. For new work, check capacity and resolve the model. [JobPlan](../../Sources/IrodoriJobs/Job.swift) captures the execution snapshot with original lines, effective requests or item errors, settings, lineage and asset identities. Reject duplicate line and take pairs.
+4. Create the job directory and `metrics/`, atomically write `plan.json` and create an empty `results.jsonl`. Publish the queued header in `state.json` last. A crash before this step leaves an unpublished directory that the store skips.
+5. Bind the accepted model and enqueue the ID with its resolved configuration. The worker sets the state to `running` and renders pending indices. The service can answer queries while waiting for inference or long polls.
 
 ## Restore the recorded model
 
@@ -21,7 +22,7 @@ At open, the store reads headers from UUID directories with a `state.json` and r
 
 Path registration derives a stable ID from the standardized path and a caller-supplied revision label. Only the local plan stores the path. A receipt, status page or final manifest identifies the model and revision. When an older receipt lacks its revision, the reader can recover the label from its plan on demand.
 
-New plans save a `checkpoint_stamp` when the checkpoint is available. It captures device, inode, byte length and modification time including nanoseconds. Dispatch and recovery compare the saved stamp with the current file. A mismatch leaves the job blocked and its journal intact. Retrying or reusing a resident model also checks the binding. This catches ordinary replacements without a full weight digest. Keep files unchanged while in use and give replacements a new path or revision.
+New plans save a `checkpoint_stamp` when the checkpoint is available. It captures device, inode, byte length and modification time including nanoseconds. Dispatch and recovery compare the saved stamp with the current file. The service rechecks the checkpoint after asynchronous engine construction, before installing the engine. A mismatch at either point leaves the job blocked and its journal intact. Other compatible jobs can run. Retrying or reusing a resident model also checks the binding. This catches ordinary replacements without a full weight digest. A new inode can block a byte-identical copy. An in-place edit that preserves the recorded metadata can go undetected. Keep files unchanged while in use and give replacements a new path or revision.
 
 ## Commit one result
 
@@ -58,6 +59,6 @@ A retry creates a new plan under the original settings, excluding previously rea
 
 [JobFormat.swift](../../Sources/IrodoriJobs/JobFormat.swift) checks the schema version and identities of assets used by the plan. Runtime and model component revisions are labels. Recorded voice file digests must still match. A dependency that was missing at submission can be restored without changing a previously recorded digest.
 
-Unversioned headers require the original request-key encoding. Earlier schema 1 plans can lack a checkpoint stamp or a model ID. Replay checks the earlier plan encoding for those requests. A writer must be able to read earlier events in a resumed job. Unknown versions fail decoding. When changing the format, exercise replay, partial writes and cancellation with the [job tests](../../Tests/IrodoriJobsTests).
+Headers predating `submission` can have only an execution digest in `key`. The replay path compares caller input with the original source lines and settings in the saved plan. It cannot infer whether every resolved field was supplied explicitly. An earlier plan may lack a checkpoint stamp, a model ID or the original named file reference. A writer must be able to read earlier events in a resumed job. Unknown versions fail decoding. When changing the format, exercise replay, partial writes and cancellation with the [job tests](../../Tests/IrodoriJobsTests).
 
 [Public recovery rules](../Reference/RecordingJobs.md#versioning-and-recovery) · [Scheduling](Scheduling.md) · [Architecture](Architecture.md)

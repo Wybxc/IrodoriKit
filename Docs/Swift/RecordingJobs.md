@@ -53,7 +53,7 @@ do {
 await service.shutdown()
 ```
 
-The first run writes two WAVs and a manifest. The same submission retrieves the original job. The loop starts at zero even on a replay so it also sees existing takes. For a UI, save the job ID and the cursor after processing each page. The shared [recording contract](../Reference/RecordingJobs.md) defines identity, state and recovery.
+The first run writes two WAVs and a manifest. The same submission retrieves the original job, even if its model has since been moved. Use a new `requestID` to apply changed speaker defaults to a new recording. The loop starts at zero even on a replay so it also sees existing takes. For a UI, save the job ID and the cursor after processing each page. The shared [recording contract](../Reference/RecordingJobs.md) defines identity, state and recovery.
 
 ## Use multiple checkpoints
 
@@ -66,8 +66,9 @@ let models = try ServiceModels(
     defaultID: "studio", revisions: ["studio": "original"])
 let service = InferenceService(models: models)
 do {
-    let preview = try await service.registerModel(at: previewURL, revision: "step-12000")
-    print(preview.modelID, preview.modelVersion ?? "unknown", preview.loaded)
+    let preview = try await service.registerModel(
+        at: previewURL, revision: "step-12000", label: "Narrator audition")
+    print(preview.label ?? preview.modelID, preview.modelVersion ?? "unknown", preview.loaded)
     let catalog = await service.info()
     print(catalog.models.map(\.modelID))
     let audition = try await service.run([Line(text: "また明日。")], modelID: preview.modelID)
@@ -81,7 +82,7 @@ do {
 await service.shutdown()
 ```
 
-`registerModel(at:revision:)` returns a `ModelInfo` without loading weights. It also works while another client renders. For an existing ID use `try await service.info(modelID: id)`. The overview from `await service.info()` separates `models` and `defaultModelID` from `service.loadedModelID` and the queue.
+`registerModel(at:revision:label:)` returns a `ModelInfo` without loading weights. The optional `label` is display text for this service. The checkpoint path and `revision` determine the ID. It also works while another client renders. For an existing ID use `try await service.info(modelID: id)`. The overview from `await service.info()` separates `models` and `defaultModelID` from `service.loadedModelID` and the queue.
 
 Use `run` for an immediate audition or `Submission(items: lines, modelID: id)` for queued work. Both results identify the resolved model and revision. Omitting `modelID` selects `defaultID`, here `studio`. Set `defaultID` to `nil` to require an explicit target. The service shares the codec, cast and output settings and keeps at most one engine resident.
 
