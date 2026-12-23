@@ -1,0 +1,4 @@
+{
+  "host": {"version": "1", "voice": "落ち着いた大人の声。", "style": "自然に", "seed": 7},
+  "guest": {"version": "1", "style": "楽しそうに", "seed": 11}
+}

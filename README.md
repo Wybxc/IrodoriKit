@@ -6,7 +6,8 @@ Local Japanese speech synthesis for Apple Silicon. This standalone Swift project
 
 - Load local 40-step rectified flow checkpoints and reuse the model across requests.
 - Switch between the base and named LoRAs without accumulating deltas.
-- Share one request format across Swift, a batch CLI, and a local stdio MCP server.
+- Record versioned takes with one shared CLI and MCP job service. [Start a round, recover work or select takes](Docs/Jobs.md).
+- Use a dedicated stdio server or share one engine across clients on a same-user Unix socket.
 - Keep weights, reference recordings and generated audio outside version control.
 
 The FP16 checkpoint uses FP16 DiT projections with FP32 normalization statistics, guidance and flow updates. The original FP32 checkpoint keeps its precision. The CLI, benchmark and MCP server default to `MLX_ENABLE_TF32=0` and honor an explicit override. For equivalent behavior when embedding the Swift library, set that environment variable before initializing MLX. The library leaves application-wide settings alone.
@@ -26,7 +27,7 @@ Use the [implementation comparison](Docs/Comparison.md) for checkpoint differenc
 
 To override the rule, pass `--mode serial` or `--mode pipeline` to the CLI or server, or use `mode: .serial` or `mode: .pipeline` in Swift. Explicit modes always take precedence. The result's `mode` is the schedule actually used. A forced single-item pipeline has no adjacent utterance to overlap.
 
-Use one batch for related lines. Separate calls to `irodori_speak` do not automatically form a batch. The Swift callback receives one complete utterance at a time. CLI and MCP clients receive the manifest after the entire batch finishes.
+Use one batch for related lines. Separate calls to `irodori_speak` do not automatically form a batch. The Swift callback receives one complete utterance at a time. Synchronous CLI and MCP batches return after all items finish. Jobs publish each complete WAV as soon as it is ready.
 
 In the [paired M4 and M5 Pro measurements](Docs/Performance.md), two ready four-second lines already reduced total time with the standard decoder. The first waveform could arrive later. If the next line is still being written, start the current line immediately.
 
@@ -42,7 +43,7 @@ python3 Scripts/fetch.py fp32 fast reference
 
 The MLX sampler always feeds a Core ML decoder. The standard path uses the [48 kHz codec graphs](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/v0.1.0/fp16) shared across the v5 family. Only the codec components are downloaded from that package. The optional [24 kHz Fast Decoder](https://huggingface.co/AILogDev/Semantic-DACVAE-Japanese-32dim-Fast-Decoder-CoreML/tree/v0.1.0) trades audio bandwidth for lower decoding cost.
 
-On the tested M4 with macOS 26.7.3, Core ML reported an ANE compilation error for the Fast Decoder and still returned audio. Actual ANE execution of this decoder is unconfirmed. The commands route framework diagnostics to stderr so that JSON on stdout remains readable.
+Core ML reported an ANE compilation error for the Fast Decoder during tests on both M4 and M5 Pro. It still returned complete audio. Actual ANE execution of this decoder is unconfirmed. The commands route framework diagnostics to stderr so that JSON on stdout remains readable.
 
 ## CLI
 
@@ -57,12 +58,21 @@ BIN=.build/xcode/Build/Products/Release
     --adapter role=local/role --lora role --reference speaker=local/speaker.wav --ref speaker
 ```
 
-Keep the adjacent MLX resource bundle with the executables. The CLI prints a JSON manifest containing `files`, elapsed time, and real-time factor (elapsed seconds divided by audio seconds). Each invocation writes 16-bit mono WAV files into a new directory under `--output` (default `artifacts`). File names come from array positions. Use `--input -` to pipe a JSON array through stdin. Use `--model DIR` and `--codec DIR` to open existing local layouts directly.
+Keep the adjacent MLX resource bundle with the executables. `speak` and `batch` print a JSON manifest containing `files`, elapsed time, and real-time factor (elapsed seconds divided by audio seconds). Each invocation writes 16-bit mono WAV files into a new directory under `--output` (default `artifacts`). File names come from array positions. Use `--input -` to pipe a JSON array or JSON Lines through stdin. Use `--model DIR` and `--codec DIR` to open existing local layouts directly.
+
+For a full round use `run`. This example streams the receipt, one event per take and the final summary. Use `--format json` to keep only the summary.
+
+```sh
+"$BIN/irodori" run --speakers Examples/speakers.json --input Examples/round.jsonl --request-id demo-01
+```
 
 | Request field | Meaning |
 |---|---|
 | `text` | Required Japanese text, optional style tags |
 | `id` | Caller label preserved in the response |
+| `line_id`, `take_id` | Script position and candidate, unique as a pair within a job |
+| `speaker` | Profile in `--speakers FILE` with optional defaults for the fields below |
+| `reading` | Optional spoken form in place of `text`, which stays in the job snapshot |
 | `adapter` | Alias registered with `--adapter NAME=DIR`. Omit to restore the base |
 | `reference` | Alias registered with `--reference NAME=FILE`. Requires `models/reference` and a consented 48 kHz mono/stereo recording up to 30 s |
 | `voice` | Voice description, mutually exclusive with `reference` |
@@ -78,13 +88,25 @@ Use [Examples/mcp.json](Examples/mcp.json) with absolute paths. The server uses 
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `irodori_info` | `{}` | Registered aliases and runtime settings |
+| `irodori_info` | `{}` | Registered speakers and aliases, engine state, precision, limits and queue |
 | `irodori_speak` | One request, e.g. `{"text":"こんにちは。","seed":42}` | Manifest with one WAV |
 | `irodori_batch` | `{"items":[{"text":"おはよう。"},{"text":"また明日。"}]}` | Manifest with 1–32 ordered WAVs |
+| `irodori_submit` | `{"request_id":"scene-01","items":[{"line_id":"01","text":"おはよう。"}]}` | Durable receipt for up to 4,096 takes. Also accepts a named `plan` or `retry_of` |
+| `irodori_status` | `{"job_id":"…","after":0,"limit":8,"wait_ms":5000}` | New events, counts and next cursor |
+| `irodori_cancel` | `{"job_id":"…"}` | Stop remaining work and retain committed audio |
 
-The server loads the engine lazily and reuses it across calls. One synthesis call runs at a time. Submit related lines in one batch. File output is local to the server host. The manifest excludes initial model loading and includes waveform encoding and writes.
+The engine loads lazily. The short tools run one synthesis call at a time. Their timings exclude initial model loading and include waveform encoding and writes. Jobs use a bounded FIFO and retain per-item failures, with full timings beside each clip. Direct stdio pauses unfinished jobs at EOF and recovers them on restart.
 
-`irodori_info.mode` reports the server's configured default. The optional top-level `mode` on `irodori_batch` overrides it for one call. Omit the field to inherit the server setting, or send `"auto"` to apply the automatic rule even when the server was started with a forced mode.
+For a shared foreground service, run the following command and use [Examples/mcp-shared.json](Examples/mcp-shared.json) with the same absolute socket path. The CLI can connect directly with `--connect`. Closing a client leaves the queue running. The idle timeout below releases the engine after five idle minutes. It defaults to disabled.
+
+```sh
+"$BIN/irodori-mcp" --listen "$TMPDIR/irodori.sock" --plans Examples \
+    --speakers Examples/speakers.json --idle-seconds 300
+```
+
+See [Recording jobs and local sessions](Docs/Jobs.md) for JSONL plans, incremental consumption, CLI controls, task negotiation, adapter grouping, retries, pickup recordings and `picks.json`.
+
+`irodori_info.mode` reports the server's configured default. The optional top-level `mode` on `irodori_batch` or `irodori_submit` overrides it for one call. Omit the field to inherit the server setting, or send `"auto"` to apply the automatic rule even when the server was started with a forced mode.
 
 ```json
 {"mode":"serial","items":[{"text":"おはよう。"},{"text":"また明日。"}]}
@@ -122,9 +144,10 @@ Scripts/build.sh test
 # Optional local integration tests
 TEST_RUNNER_IRODORI_MODELS="$PWD/models" TEST_RUNNER_IRODORI_LORA="$PWD/local/role" Scripts/build.sh test
 python3 Scripts/mcp_smoke.py .build/xcode/Build/Products/Release/irodori-mcp
+python3 Scripts/jobs_smoke.py .build/xcode/Build/Products/Release
 ```
 
-The tests default to FP16 and standard audio. Override with `TEST_RUNNER_IRODORI_PRECISION=fp32` or `TEST_RUNNER_IRODORI_DECODER=fast`. The MCP smoke test starts a real server, calls all three tools and writes local audio. None of these scripts are invoked by the runtime.
+The tests default to FP16 and standard audio. Override with `TEST_RUNNER_IRODORI_PRECISION=fp32` or `TEST_RUNNER_IRODORI_DECODER=fast`. The first smoke test covers the three synchronous tools. The second covers job recovery, native Tasks, multiple sessions, CLI access, cancellation and idle reload with local assets. It accepts `--decoder fast` and `--count 12` for a shorter run. None of these scripts are invoked by the runtime.
 
 The [benchmark guide](Benchmarks/README.md) covers batch size, stage timings, Core ML placement and power measurements. For the schedule benchmark, build `Scripts/build.sh irodori-bench`. The benchmark alternates serial-first and pipeline-first pairs. It excludes the initial warm-up from the summary. The developer script below uses [macmon](https://github.com/vladkens/macmon) to sample **system-wide** power. Run from the repository root with other compute workloads idle.
 
