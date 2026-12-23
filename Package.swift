@@ -25,7 +25,8 @@ let package = Package(
         .target(name: "IrodoriCommand", dependencies: ["IrodoriKit"]),
         .executableTarget(name: "IrodoriCLI", dependencies: ["IrodoriCommand", "IrodoriKit"]),
         .executableTarget(name: "IrodoriBenchmark", dependencies: ["IrodoriCommand", "IrodoriKit"],
-                          path: "Benchmarks", sources: ["main.swift"]),
+                          path: "Benchmarks", exclude: ["lines.json", "twins.json", "README.md"],
+                          sources: ["main.swift"]),
         .executableTarget(name: "IrodoriMCP", dependencies: [
             "IrodoriCommand", "IrodoriKit", .product(name: "MCP", package: "swift-sdk"),
         ]),

@@ -4,6 +4,7 @@ Use `Scripts/build.sh irodori-bench`, then run from the repository root with the
 
 ```sh
 Scripts/measure.sh artifacts/standard --precision fp16 --decoder standard --pairs 6
+Scripts/measure.sh artifacts/twins --precision fp16 --decoder standard --input Benchmarks/twins.json --pairs 12
 Scripts/measure.sh artifacts/fast --precision fp16 --decoder fast --pairs 4
 Scripts/measure.sh artifacts/original --precision fp32 --decoder standard --pairs 4
 ```
@@ -17,3 +18,18 @@ The pipeline overlaps the CPU frontend for i+1 and the Core ML decoder for i-1 w
 The optional analyzer aligns macmon samples by wall time, weights each reading by its overlap with the trial and integrates chip power to estimate joules per generated audio second. GPU clock averages cover the MLX stage only. The GPU/ANE coactivity column counts 100 ms sampling windows with GPU activity above 25% and ANE power above 0.05 W. This is coarse telemetry, particularly for the fast decoder. Very short bursts can fall in the same window even during serial scheduling. Other apps, charging, cooling and memory traffic can change the result. Do not interpret differences as proof of a specific power cap.
 
 Each prefix produces a timing log (`.jsonl`), a machine-wide telemetry log (`.power`) and a summary (`.csv`). Keep raw logs local. Record hardware, OS, power mode, build settings, model revision and background load when comparing runs.
+
+
+## Where the time went
+
+Use [twins.json](twins.json) to compare two copies of the exact same request, including duration and seed. The first MLX stage always runs before the first decode. Only the second MLX stage can overlap the decoder. Compare the first-to-second change in each schedule to check for order effects. Report the total batch time as well. A fast first stage can hide a slower second one.
+
+The analyzer splits the batch wall time into three non-overlapping components.
+
+- `mlx_total_ms` sums the host intervals from conditioning through the end of sampling.
+- `last_decode_ms` is the final decode. There is no later request to hide it behind.
+- `other_ms` includes uncovered decoding, frontend work, adapter changes and scheduling gaps. On serial runs it includes every prior decode.
+
+When the sampler takes longer than the previous decoder, serial `prior_decode_ms` is the approximate amount of decode time a perfect overlap could remove if stage durations stayed fixed. The observed `overlap_ms` can be larger if work slows down in the pipeline. It is not an elapsed-time saving. Use the measured changes in the three components to explain the actual difference.
+
+Frequency and activity readings are system-wide. `pcpu_mhz` covers the full trial, `gpu_mhz` and `gpu_active_pct` cover MLX intervals. They can reveal drift between trials, but they cannot identify another process or quantify cache evictions. The measurements do not include a DRAM bandwidth counter or per-process power.
