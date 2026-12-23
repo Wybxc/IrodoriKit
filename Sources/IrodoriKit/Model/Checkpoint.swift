@@ -40,7 +40,7 @@ final class IrodoriTTSModel: Module {
     static func moduleKey(_ key: String) -> String {
         var parts = key.split(separator: ".").map(String.init)
         if parts.first == "model" { parts.removeFirst() }
-        if ["cond_module", "delta_cond_module"].contains(parts.first ?? ""),
+        if parts.first == "cond_module",
            parts.count > 1, Int(parts[1]) != nil {
             parts.insert("layers", at: 1)
         }
@@ -70,8 +70,8 @@ final class IrodoriTTSModel: Module {
             ? try JSONDecoder().decode(IrodoriTTSConfig.self, from: Data(contentsOf: configFile))
             : try IrodoriTTSConfig.fromV5Metadata(metadata)
         guard config.modelVersion == 5, config.dit.latentDim == 32,
-              config.audioDownsampleFactor == 1920, config.dit.modelDim == 1280,
-              config.dit.numLayers == 12, !config.dit.useMeanflow, config.sampler.numSteps == 40 else {
+              config.dit.modelDim == 1280,
+              config.dit.numLayers == 12, config.sampler.numSteps == 40 else {
             throw IrodoriTTSError.weights("Expected Irodori v5 Small RF, 40 steps")
         }
         var mapped = [String: MLXArray]()

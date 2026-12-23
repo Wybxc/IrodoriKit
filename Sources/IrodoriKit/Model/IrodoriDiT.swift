@@ -24,8 +24,6 @@ func irodoriBoolToAdditiveMask(_ mask: MLXArray) -> MLXArray {
 
 /// Joint attention over latent self-tokens, text context, and speaker/caption context.
 /// Half-RoPE: RoPE applied to the first half of attention heads.
-/// speakerCtxDim and/or captionCtxDim may be provided independently;
-/// dual mode (v3 VoiceDesign) sets both.
 final class IrodoriJointAttention: Module {
     let numHeads: Int
     let headDim: Int
@@ -134,10 +132,6 @@ final class IrodoriJointAttention: Module {
         textMask: MLXArray,
         freqsCis: EchoTTSRotaryCache,
         kvCacheText: IrodoriKVCache,
-        kvCacheSpeaker: IrodoriKVCache?,
-        speakerMask: MLXArray?,
-        kvCacheCaption: IrodoriKVCache?,
-        captionMask: MLXArray?,
         startPos: Int
     ) -> MLXArray {
         let bsz = x.shape[0]
@@ -159,24 +153,9 @@ final class IrodoriJointAttention: Module {
         kSelf = applyRotaryHalf(kSelf, freqsCis: qFreqs)
 
         let selfMask = MLXArray.ones([bsz, seqLen], dtype: .bool)
-        var kParts = [kSelf, kvCacheText.keys]
-        var vParts = [vSelf, kvCacheText.values]
-        var maskParts = [selfMask, textMask]
-
-        if let kvCacheSpeaker, let speakerMask {
-            kParts.append(kvCacheSpeaker.keys)
-            vParts.append(kvCacheSpeaker.values)
-            maskParts.append(speakerMask)
-        }
-        if let kvCacheCaption, let captionMask {
-            kParts.append(kvCacheCaption.keys)
-            vParts.append(kvCacheCaption.values)
-            maskParts.append(captionMask)
-        }
-
-        let keys = MLX.concatenated(kParts, axis: 1)
-        let values = MLX.concatenated(vParts, axis: 1)
-        let fullMask = MLX.concatenated(maskParts, axis: 1)
+        let keys = MLX.concatenated([kSelf, kvCacheText.keys], axis: 1)
+        let values = MLX.concatenated([vSelf, kvCacheText.values], axis: 1)
+        let fullMask = MLX.concatenated([selfMask, textMask], axis: 1)
         let attentionMask = irodoriBoolToAdditiveMask(
             MLX.broadcast(fullMask.expandedDimensions(axis: 1), to: [bsz, seqLen, fullMask.shape[1]])
         )
@@ -194,19 +173,13 @@ final class IrodoriJointAttention: Module {
 }
 
 // MARK: - Encoders
-/// Thin wrapper around the pretrained encoder shared by the text and caption
-/// projectors (v4: ModernBERT-ja-310m). Keeps the checkpoint's
-/// `pretrained_text_backbone.backbone.*` key layout.
+/// Retain the checkpoint’s backbone key layout for both ModernBERT encoders.
 final class IrodoriPretrainedTextBackbone: Module {
     let hiddenSize: Int
 
     @ModuleInfo(key: "backbone") var backbone: IrodoriModernBertEncoder
 
     init(config: IrodoriModernBertConfig) throws {
-        // v4-Large's T5Gemma2 encoder is not ported.
-        guard config.modelType.trimmingCharacters(in: .whitespaces).lowercased() != "t5gemma2" else {
-            throw IrodoriTTSError.generation("Irodori-TTS v4-Large (T5Gemma2 text encoder) is not supported")
-        }
         self.hiddenSize = config.hiddenSize
         self._backbone = ModuleInfo(wrappedValue: try IrodoriModernBertEncoder(config: config))
     }
@@ -218,36 +191,23 @@ final class IrodoriPretrainedTextBackbone: Module {
     }
 }
 
-/// Projects the shared pretrained backbone output into a condition space (v4).
-/// `linear` is a plain projection; `residual_mlp` adds a SiLU residual branch on top.
+/// V5 projects each condition with a residual MLP.
 final class IrodoriPretrainedConditionProjector: Module {
-    let isResidualMLP: Bool
-
     @ModuleInfo(key: "projector") var projector: Linear
-    @ModuleInfo(key: "residual_norm") var residualNorm: EchoRMSNorm?
-    @ModuleInfo(key: "residual_up") var residualUp: Linear?
-    @ModuleInfo(key: "residual_down") var residualDown: Linear?
+    @ModuleInfo(key: "residual_norm") var residualNorm: EchoRMSNorm
+    @ModuleInfo(key: "residual_up") var residualUp: Linear
+    @ModuleInfo(key: "residual_down") var residualDown: Linear
 
-    init(backboneDim: Int, outputDim: Int, projectorType: String, hiddenRatio: Float, normEps: Float) throws {
-        let type = projectorType.trimmingCharacters(in: .whitespaces).lowercased()
-        guard type == "linear" || type == "residual_mlp" else {
-            throw IrodoriTTSError.generation(
-                "pretrained projector type must be 'linear' or 'residual_mlp', got \(projectorType)")
-        }
-        self.isResidualMLP = type == "residual_mlp"
+    init(backboneDim: Int, outputDim: Int, hiddenRatio: Float, normEps: Float) {
         self._projector = ModuleInfo(wrappedValue: Linear(backboneDim, outputDim, bias: true))
         let hiddenDim = max(1, Int((Float(outputDim) * hiddenRatio).rounded()))
-        self._residualNorm = ModuleInfo(wrappedValue: isResidualMLP ? EchoRMSNorm(dimensions: backboneDim, eps: normEps) : nil)
-        self._residualUp = ModuleInfo(wrappedValue: isResidualMLP ? Linear(backboneDim, hiddenDim, bias: true) : nil)
-        self._residualDown = ModuleInfo(wrappedValue: isResidualMLP ? Linear(hiddenDim, outputDim, bias: true) : nil)
+        self._residualNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: backboneDim, eps: normEps))
+        self._residualUp = ModuleInfo(wrappedValue: Linear(backboneDim, hiddenDim, bias: true))
+        self._residualDown = ModuleInfo(wrappedValue: Linear(hiddenDim, outputDim, bias: true))
     }
 
-    /// `state` is the (masked) backbone output, shared between the text and caption projectors.
     func callAsFunction(_ state: MLXArray, mask: MLXArray?) -> MLXArray {
-        var projected = projector(state)
-        if let residualNorm, let residualUp, let residualDown {
-            projected = projected + residualDown(silu(residualUp(residualNorm(state))))
-        }
+        let projected = projector(state) + residualDown(silu(residualUp(residualNorm(state))))
         guard let mask else { return projected }
         return projected * mask.expandedDimensions(axis: -1).asType(projected.dtype)
     }
@@ -344,10 +304,6 @@ final class IrodoriDiffusionBlock: Module {
         textMask: MLXArray,
         freqsCis: EchoTTSRotaryCache,
         kvCacheText: IrodoriKVCache,
-        kvCacheSpeaker: IrodoriKVCache?,
-        speakerMask: MLXArray?,
-        kvCacheCaption: IrodoriKVCache?,
-        captionMask: MLXArray?,
         startPos: Int
     ) -> MLXArray {
         let (attentionInput, attentionGate) = attentionAdaLN(x, condEmbed: condEmbed)
@@ -356,10 +312,6 @@ final class IrodoriDiffusionBlock: Module {
             textMask: textMask,
             freqsCis: freqsCis,
             kvCacheText: kvCacheText,
-            kvCacheSpeaker: kvCacheSpeaker,
-            speakerMask: speakerMask,
-            kvCacheCaption: kvCacheCaption,
-            captionMask: captionMask,
             startPos: startPos
         )
         let withAttention = x + attentionGate * attended
@@ -380,23 +332,20 @@ final class IrodoriDiT: Module {
     let headDim: Int
 
     /// Separate ModernBERT backbones encode the transcript and captions.
-    @ModuleInfo(key: "pretrained_text_backbone") var pretrainedTextBackbone: IrodoriPretrainedTextBackbone?
-    @ModuleInfo(key: "text_encoder") var textEncoder: Module
+    @ModuleInfo(key: "pretrained_text_backbone") var pretrainedTextBackbone: IrodoriPretrainedTextBackbone
+    @ModuleInfo(key: "text_encoder") var textEncoder: IrodoriPretrainedConditionProjector
     @ModuleInfo(key: "text_norm") var textNorm: EchoRMSNorm
-    @ModuleInfo(key: "speaker_encoder") var speakerEncoder: IrodoriReferenceLatentEncoder?
-    @ModuleInfo(key: "speaker_norm") var speakerNorm: EchoRMSNorm?
-    /// Same split as `textEncoder`.
-    @ModuleInfo(key: "caption_encoder") var captionEncoder: Module?
-    @ModuleInfo(key: "caption_norm") var captionNorm: EchoRMSNorm?
-    @ModuleInfo var pretrainedCaptionBackbone: IrodoriPretrainedTextBackbone?
-    @ModuleInfo var styleEncoder: IrodoriPretrainedConditionProjector?
-    @ModuleInfo var styleNorm: EchoRMSNorm?
+    @ModuleInfo(key: "speaker_encoder") var speakerEncoder: IrodoriReferenceLatentEncoder
+    @ModuleInfo(key: "speaker_norm") var speakerNorm: EchoRMSNorm
+    @ModuleInfo(key: "caption_encoder") var captionEncoder: IrodoriPretrainedConditionProjector
+    @ModuleInfo(key: "caption_norm") var captionNorm: EchoRMSNorm
+    @ModuleInfo var pretrainedCaptionBackbone: IrodoriPretrainedTextBackbone
+    @ModuleInfo var styleEncoder: IrodoriPretrainedConditionProjector
+    @ModuleInfo var styleNorm: EchoRMSNorm
     @ModuleInfo var prefixEncoder: IrodoriReferenceLatentEncoder?
     @ModuleInfo var prefixNorm: EchoRMSNorm?
     @ModuleInfo var v5Duration: IrodoriV5Duration?
     @ModuleInfo(key: "cond_module") var condModule: EchoSequential
-    /// MeanFlow only: interval-length (delta_t = t - r) conditioning, added to cond_module's output.
-    @ModuleInfo(key: "delta_cond_module") var deltaCondModule: EchoSequential?
     @ModuleInfo(key: "in_proj") var inProj: Linear
     @ModuleInfo(key: "blocks") var blocks: [IrodoriDiffusionBlock]
     @ModuleInfo(key: "out_norm") var outNorm: EchoRMSNorm
@@ -406,23 +355,16 @@ final class IrodoriDiT: Module {
         self.cfg = cfg
         self.headDim = cfg.modelDim / cfg.numHeads
 
-        let flow = cfg.flowParameterization.trimmingCharacters(in: .whitespaces).lowercased()
-        guard flow == "rf_velocity" || flow == "meanflow" else {
-            throw IrodoriTTSError.generation(
-                "flow_parameterization must be 'rf_velocity' or 'meanflow', got \(cfg.flowParameterization)")
-        }
-
-
         guard let encoder = cfg.textEncoderConfig, let width = cfg.prefixDim else {
             throw IrodoriTTSError.weights("Expected v5 text and prefix encoders")
         }
-        func projector(_ dim: Int) throws -> IrodoriPretrainedConditionProjector {
-            try IrodoriPretrainedConditionProjector(
-                backboneDim: encoder.hiddenSize, outputDim: dim, projectorType: cfg.pretrainedProjectorType,
+        func projector(_ dim: Int) -> IrodoriPretrainedConditionProjector {
+            IrodoriPretrainedConditionProjector(
+                backboneDim: encoder.hiddenSize, outputDim: dim,
                 hiddenRatio: cfg.pretrainedProjectorHiddenRatio, normEps: cfg.normEps)
         }
         _pretrainedTextBackbone = ModuleInfo(wrappedValue: try IrodoriPretrainedTextBackbone(config: encoder))
-        _textEncoder = ModuleInfo(wrappedValue: try projector(cfg.textDim))
+        _textEncoder = ModuleInfo(wrappedValue: projector(cfg.textDim))
         _textNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: cfg.textDim, eps: cfg.normEps))
         let speakerCtxDim = cfg.speakerDim
         let captionCtxDim = cfg.captionDimResolved
@@ -430,13 +372,10 @@ final class IrodoriDiT: Module {
             inDim: cfg.speakerPatchedLatentDim, dim: cfg.speakerDim, heads: cfg.speakerHeads,
             numLayers: cfg.speakerLayers, mlpRatio: cfg.speakerMlpRatioResolved, normEps: cfg.normEps))
         _speakerNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: cfg.speakerDim, eps: cfg.normEps))
-        _captionEncoder = ModuleInfo(wrappedValue: try projector(cfg.captionDimResolved))
+        _captionEncoder = ModuleInfo(wrappedValue: projector(cfg.captionDimResolved))
         _captionNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: cfg.captionDimResolved, eps: cfg.normEps))
         _pretrainedCaptionBackbone = ModuleInfo(wrappedValue: try IrodoriPretrainedTextBackbone(config: encoder))
-        _styleEncoder = ModuleInfo(wrappedValue: try IrodoriPretrainedConditionProjector(
-            backboneDim: encoder.hiddenSize, outputDim: cfg.captionDimResolved,
-            projectorType: cfg.pretrainedProjectorType, hiddenRatio: cfg.pretrainedProjectorHiddenRatio,
-            normEps: cfg.normEps))
+        _styleEncoder = ModuleInfo(wrappedValue: projector(cfg.captionDimResolved))
         _styleNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: cfg.captionDimResolved, eps: cfg.normEps))
         _prefixEncoder = ModuleInfo(wrappedValue: IrodoriReferenceLatentEncoder(
             inDim: cfg.latentDim * cfg.prefixPatchSize, dim: width, heads: cfg.prefixHeads,
@@ -451,14 +390,6 @@ final class IrodoriDiT: Module {
             SiLU(),
             Linear(cfg.modelDim, cfg.modelDim * 3, bias: false),
         ]))
-        self._deltaCondModule = ModuleInfo(wrappedValue: cfg.useMeanflow ? EchoSequential([
-            Linear(cfg.timestepEmbedDim, cfg.modelDim, bias: false),
-            SiLU(),
-            Linear(cfg.modelDim, cfg.modelDim, bias: false),
-            SiLU(),
-            Linear(cfg.modelDim, cfg.modelDim * 3, bias: false),
-        ]) : nil)
-
         self._inProj = ModuleInfo(wrappedValue: Linear(cfg.patchedLatentDim, cfg.modelDim, bias: true))
         let mlpHidden = Int(Float(cfg.modelDim) * cfg.mlpRatio)
         self._blocks = ModuleInfo(wrappedValue: try (0 ..< cfg.numLayers).map { _ in
@@ -478,34 +409,20 @@ final class IrodoriDiT: Module {
         self._outProj = ModuleInfo(wrappedValue: Linear(cfg.modelDim, cfg.patchedLatentDim, bias: true))
     }
 
-
     /// V5 projects all conditions once, then selects CFG branches via the cached mask.
     func forwardWithConditions(
         xT: MLXArray, t: MLXArray, textMask: MLXArray, kvText: [IrodoriKVCache],
-        startPos: Int, deltaT: MLXArray?
-    ) throws -> MLXArray {
+        startPos: Int
+    ) -> MLXArray {
         let tEmbed = echoTtsTimestepEmbedding(t, embedSize: cfg.timestepEmbedDim).asType(xT.dtype)
-        var condEmbed = condModule(tEmbed)
-        if let deltaCondModule {
-            guard let deltaT else {
-                throw IrodoriTTSError.generation("deltaT is required for a MeanFlow forward pass.")
-            }
-            let deltaEmbed = echoTtsTimestepEmbedding(deltaT, embedSize: cfg.timestepEmbedDim).asType(xT.dtype)
-            condEmbed = condEmbed + deltaCondModule(deltaEmbed)
-        } else if deltaT != nil {
-            throw IrodoriTTSError.generation("deltaT was provided to an RF velocity model.")
-        }
-        condEmbed = condEmbed.expandedDimensions(axis: 1) // (B, 1, 3*modelDim)
+        let condEmbed = condModule(tEmbed).expandedDimensions(axis: 1)
 
         var x = inProj(xT)
         let freqs = echoTtsPrecomputeFreqsCis(dim: headDim, end: startPos + x.shape[1])
 
-
         for (index, block) in blocks.enumerated() {
             x = block(x, condEmbed: condEmbed, textMask: textMask,
-                      freqsCis: freqs, kvCacheText: kvText[index],
-                      kvCacheSpeaker: nil, speakerMask: nil, kvCacheCaption: nil,
-                      captionMask: nil, startPos: startPos)
+                      freqsCis: freqs, kvCacheText: kvText[index], startPos: startPos)
         }
         return outProj(outNorm(x)).asType(.float32)
     }

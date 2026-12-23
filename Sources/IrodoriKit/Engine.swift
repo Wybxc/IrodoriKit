@@ -31,7 +31,7 @@ private actor Sampler {
         let start = ProcessInfo.processInfo.systemUptime
         try network.select(request.adapter.flatMap { options.adapters[$0] })
         let adapter = StageInterval(from: start)
-        let c = try network.v5Conditions(input)
+        let c = network.v5Conditions(input)
         eval([c.text, c.speaker, c.voice, c.style, c.plain].compactMap { $0 })
         let encode = StageInterval(from: adapter.end)
         let length = try network.v5TargetLength(c, seconds: request.seconds, continuing: false)

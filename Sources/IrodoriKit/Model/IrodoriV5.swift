@@ -18,7 +18,6 @@ extension IrodoriTTSConfig {
         root["max_text_length"] = dit["max_text_len"]
         root["max_voice_length"] = dit["max_voice_len"]
         root["max_style_length"] = dit["max_style_len"]
-        root["ref_max_seconds"] = dit["ref_max_seconds"]
         return try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: root))
     }
 }
@@ -195,33 +194,28 @@ actor Frontend {
 }
 
 extension IrodoriTTSModel {
-    func v5Conditions(_ input: Prepared) throws -> IrodoriV5Conditions {
-        guard let backbone = model.pretrainedTextBackbone,
-              let captionBackbone = model.pretrainedCaptionBackbone,
-              let textProj = model.textEncoder as? IrodoriPretrainedConditionProjector,
-              let voiceProj = model.captionEncoder as? IrodoriPretrainedConditionProjector,
-              let styleProj = model.styleEncoder, let voiceNorm = model.captionNorm, let styleNorm = model.styleNorm,
-              let speakerEncoder = model.speakerEncoder, let speakerNorm = model.speakerNorm else {
-            throw IrodoriTTSError.generation("Missing v5 encoders")
-        }
+    func v5Conditions(_ input: Prepared) -> IrodoriV5Conditions {
         let cfg = config.dit
         func caption(_ value: [Int32]?, _ proj: IrodoriPretrainedConditionProjector, _ norm: EchoRMSNorm) -> MLXArray? {
             guard let value else { return nil }
-            return norm(proj(captionBackbone(MLXArray(value).reshaped(1, -1), mask: nil), mask: nil))
+            return norm(proj(model.pretrainedCaptionBackbone(MLXArray(value).reshaped(1, -1), mask: nil), mask: nil))
         }
-        func encode(_ ids: MLXArray) -> MLXArray { model.textNorm(textProj(backbone(ids, mask: nil), mask: nil)) }
+        func encode(_ ids: MLXArray) -> MLXArray {
+            let state = model.pretrainedTextBackbone(ids, mask: nil)
+            return model.textNorm(model.textEncoder(state, mask: nil))
+        }
         let tokens = MLXArray(input.text).reshaped(1, -1)
         let transcript = encode(tokens)
         let plain = input.plain.map { encode(MLXArray($0).reshaped(1, -1)) }
         let ref = input.reference.map { MLXArray($0).reshaped(1, -1, 32) }
         let speaker = ref.map {
-            let x = speakerNorm(speakerEncoder(irodoriV5Patch($0, size: cfg.speakerPatchSize), mask: nil))
+            let x = model.speakerNorm(model.speakerEncoder(irodoriV5Patch($0, size: cfg.speakerPatchSize), mask: nil))
             return concatenated([x.mean(axis: 1, keepDims: true), x], axis: 1)
         }
         return IrodoriV5Conditions(
             durationIDs: tokens, durationText: transcript, text: transcript, speaker: speaker,
-            voice: caption(input.voice, voiceProj, voiceNorm),
-            style: caption(input.style, styleProj, styleNorm),
+            voice: caption(input.voice, model.captionEncoder, model.captionNorm),
+            style: caption(input.style, model.styleEncoder, model.styleNorm),
             plain: plain)
     }
 
@@ -231,25 +225,24 @@ extension IrodoriTTSModel {
     ) throws -> MLXArray {
         typealias Branch = IrodoriV5Conditions.Branch
         let s = sampler ?? config.sampler
-        let meanFlow = config.dit.useMeanflow
         let times = irodoriTSchedule(
-            numSteps: s.numSteps, initScale: meanFlow ? 1 : 0.999,
-            mode: meanFlow ? "linear" : s.tScheduleMode, swayCoeff: s.swayCoeff)
+            numSteps: s.numSteps, initScale: 0.999,
+            mode: s.tScheduleMode, swayCoeff: s.swayCoeff)
         guard zip(times, times.dropFirst()).allSatisfy({ $0 > $1 }) else {
             throw IrodoriTTSError.generation("Expected a strictly decreasing flow schedule")
         }
-        var scale = meanFlow || c.speaker == nil ? nil : s.speakerKvScale
+        var scale = c.speaker == nil ? nil : s.speakerKvScale
         let useCache = s.contextKvCache || scale != nil
         var cache = [IrodoriKVCache]()
         var x = initialNoise ?? MLXRandom.normal(
             [1, frames, config.dit.latentDim], key: MLXRandom.key(UInt64(bitPattern: Int64(seed))))
-        if !meanFlow, let factor = s.truncationFactor { x = x * factor }
+        if let factor = s.truncationFactor { x = x * factor }
         var packs: [[Branch]: (MLXArray, [IrodoriKVCache])] = [:]
         for i in 0..<s.numSteps {
             try Task.checkCancellation()
             let t = times[i], dt = times[i + 1] - t
             var guidance: [(Branch, Float)] = []
-            if !meanFlow && t <= s.cfgMaxT {
+            if t <= s.cfgMaxT {
                 let text: Float = t >= s.cfgMinT ? max(0, s.cfgScaleText) : 0
                 if text > 0 { guidance.append((.text, text)) }
                 if c.speaker != nil && t >= s.cfgMinT { guidance.append((.speaker, s.cfgScaleSpeaker)) }
@@ -296,16 +289,16 @@ extension IrodoriTTSModel {
                 kv = cache.map { (repeatBatch($0.keys), repeatBatch($0.values)) }
                 if useCache { packs[branches] = (mask, kv) }
             }
-            let velocity = try model.forwardWithConditions(
+            let velocity = model.forwardWithConditions(
                 xT: repeatBatch(x), t: MLXArray(Array(repeating: t, count: batch)),
                 textMask: mask,
-                kvText: kv, startPos: c.start, deltaT: meanFlow ? MLXArray([-dt]) : nil)
+                kvText: kv, startPos: c.start)
             let full = velocity[0..<1]
             var guided = full
             for (j, pair) in guidance.enumerated() {
                 guided = guided + pair.1 * (full - velocity[(j + 1)..<(j + 2)])
             }
-            if !meanFlow, let k = s.rescaleK, let sigma = s.rescaleSigma {
+            if let k = s.rescaleK, let sigma = s.rescaleSigma {
                 guided = irodoriTemporalScoreRescale(vPred: guided, xT: x, t: t, rescaleK: k, rescaleSigma: sigma)
             }
             x = x + guided * dt
