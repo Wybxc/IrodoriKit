@@ -61,9 +61,10 @@ func localInference() async throws {
     let serial = Collector()
     let pipeline = Collector()
     try await engine.batch(items, mode: .serial) { i, s in await serial.record(i, s) }
-    try await engine.batch(items, mode: .pipeline) { i, s in await pipeline.record(i, s) }
+    // Reverse the cast so both adapters are heard after a clean base and after each other.
+    try await engine.batch(items.reversed(), mode: .pipeline) { i, s in await pipeline.record(i, s) }
     let a = await serial.clips
-    let b = await pipeline.clips
+    let b = await pipeline.clips.reversed()
     try #require(a.map(\.id) == items.map(\.id) && b.map(\.id) == items.map(\.id))
     #expect(a[0].samples.count == decoder.sampleRate * 21 / 10)
     #expect(a[0].samples.contains { abs($0) > 0.001 })
