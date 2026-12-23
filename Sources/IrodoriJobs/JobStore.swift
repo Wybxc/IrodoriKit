@@ -4,10 +4,18 @@ import IrodoriKit
 
 private let permissions: [FileAttributeKey: Int] = [.posixPermissions: 0o700]
 
+/// The input digest covers the submitted lines or retry, including explicit
+/// choices. A second digest permits an exact replay if a named script is gone.
+struct SubmissionIdentity: Codable, Sendable {
+    let input: String
+    let reference: String?
+}
+
 struct JobHeader: Codable, Sendable {
     var schema_version: JobSchemaVersion? = .v1
     let created: Double
-    let key: String?
+    var key: String? // Preserve the execution digest in older state files.
+    var submission: SubmissionIdentity?
     var status: JobStatus
 }
 
@@ -78,7 +86,7 @@ final class JobStore {
         try? save(header)
     }
 
-    func create(_ plan: JobPlan, requestID: String?, key: String?) throws -> JobHeader {
+    func create(_ plan: JobPlan, requestID: String?, submission: SubmissionIdentity?) throws -> JobHeader {
         let id = UUID().uuidString
         let dir = folder(id)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false, attributes: permissions)
@@ -95,7 +103,7 @@ final class JobStore {
                                total: plan.items.count, sampleRate: decoder.sampleRate,
                                mode: plan.mode.resolved(for: decoder, count: plan.items.count),
                                order: plan.order, state: .queued)
-        let header = JobHeader(created: Date().timeIntervalSince1970, key: key, status: status)
+        let header = JobHeader(created: Date().timeIntervalSince1970, submission: submission, status: status)
         try save(header)
         return header
     }

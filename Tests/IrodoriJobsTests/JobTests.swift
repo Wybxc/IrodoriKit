@@ -145,18 +145,54 @@ func queuedModelsStayBoundAcrossSwitchesAndRetries() async throws {
     let file = try checkpoint(in: dir)
     let service = InferenceService(config) { _ in FakeSpeechEngine() }
     let initial = try await service.registerModel(at: file)
-    let job = try await service.submit(.init(items: [.init(text: "一"), .init(text: "hold")], modelID: initial.modelID))
+    let request = Submission(items: [.init(text: "一"), .init(text: "hold")],
+                             requestID: "interrupted", modelID: initial.modelID)
+    let job = try await service.submit(request)
     #expect(try await service.status(.init(job.jobID, wait: 5000)).ready == 1)
     _ = try checkpoint(in: dir) // Same size and path, replaced atomically.
+    #expect(try await service.submit(request).jobID == job.jobID)
     await #expect(throws: JobIssue.self) { try await service.registerModel(at: file) }
     await #expect(throws: JobIssue.self) { try await service.submit(.init(items: [.init(text: "二")], modelID: initial.modelID)) }
     let replacement = try await service.registerModel(at: file, revision: "r2")
     #expect(replacement.modelID != initial.modelID && !replacement.loaded)
     await service.shutdown()
     let restarted = InferenceService(config) { _ in FakeSpeechEngine() }
-    let blocked = try await restarted.status(.init(job.jobID))
-    #expect(blocked.state == .blocked && blocked.ready == 1)
+    let blocked = try await restarted.submit(request)
+    #expect(blocked.jobID == job.jobID && blocked.state == .blocked && blocked.ready == 1)
+    await #expect(throws: JobIssue.self) {
+        try await restarted.submit(.init(items: [.init(text: "違う")], requestID: "interrupted", modelID: initial.modelID))
+    }
     await restarted.shutdown()
+}
+
+@Test func replayUsesSubmittedScriptEvenWhenTheServiceChanges() async throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let script = dir.appending(path: "scene.jsonl")
+    try Data(#"{"text":"一","speaker":"guest"}"#.utf8).write(to: script)
+    let config = try ServiceConfiguration(engine: .init(model: dir, codec: dir), output: dir,
+                                          speakers: ["guest": .init(seed: 1)], plans: dir)
+    let first = InferenceService(config) { _ in FakeSpeechEngine() }
+    let request = Submission(plan: "scene.jsonl", requestID: "scene")
+    let job = try await first.submit(request)
+    #expect(try await finished(job.jobID, on: first).ready == 1)
+    let inline = Submission(items: [.init(text: "一", speaker: "guest")], requestID: "scene")
+    #expect(try await first.submit(inline).jobID == job.jobID)
+    try Data(#"{"text":"二","speaker":"guest"}"#.utf8).write(to: script)
+    await #expect(throws: JobIssue.self) { try await first.submit(request) }
+    try FileManager.default.removeItem(at: script)
+    #expect(try await first.submit(request).jobID == job.jobID)
+    await first.shutdown()
+
+    let empty = try ServiceModels(base: configuration(dir), named: [:])
+    let next = InferenceService(models: empty)
+    #expect(try await next.submit(inline).jobID == job.jobID)
+    #expect(try await next.submit(request).jobID == job.jobID)
+    await #expect(throws: JobIssue.self) {
+        try await next.submit(.init(plan: "scene.jsonl", requestID: "scene", analyze: true))
+    }
+    #expect(await next.info().service.loadedModelID == nil)
+    await next.shutdown()
 }
 
 @Test func legacyPlansRequireOneMatchingTarget() throws {
@@ -262,7 +298,7 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     let id: String
     do {
         let store = try JobStore(output: dir)
-        id = try store.create(plan, requestID: nil, key: nil).status.jobID
+        id = try store.create(plan, requestID: nil, submission: nil).status.jobID
     }
     let saved = try JobPlan.read(jobID: id, output: dir)
     #expect(saved.schemaVersion == .v1)

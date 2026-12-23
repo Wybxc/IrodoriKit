@@ -271,15 +271,7 @@ public actor InferenceService {
     }
 
     private func makePlan(_ request: Submission, store: JobStore) throws -> (JobPlan, ServiceConfiguration) {
-        let alternatives = [request.items != nil, request.plan != nil, request.retryOf != nil]
-        guard alternatives.filter({ $0 }).count == 1 else {
-            throw JobIssue("Provide exactly one of items, plan or retry_of")
-        }
         if let id = request.retryOf {
-            guard request.modelID == nil, request.parentJobID == nil, request.mode == nil,
-                  request.order == nil, request.analyze == nil else {
-                throw JobIssue("retry_of reuses the original settings. For changed takes use parent_job_id.")
-            }
             let prior = try store.header(id).status
             guard prior.state.finished, prior.failed > 0 else { throw JobIssue("No failed items to retry") }
             let plan = try store.plan(id)
@@ -301,33 +293,47 @@ public actor InferenceService {
             return (try JobPlan(retry, lines: lines, options: target), target)
         }
         if let parent = request.parentJobID { _ = try store.header(parent) }
-        let lines = try request.items ?? Plans.read(request.plan ?? "", in: options.plans)
         let target = try models.target(request.modelID)
-        return (try JobPlan(request, lines: lines, options: target), target)
+        return (try JobPlan(request, lines: request.items ?? [], options: target), target)
     }
 
     public func submit(_ request: Submission) throws -> JobStatus {
         let disk = try storage()
-        let (plan, target) = try makePlan(request, store: disk)
-        var key: String?
-        if let name = request.requestID {
-            guard (1...128).contains(name.utf8.count) else { throw JobIssue("Expected a request_id of 1...128 bytes") }
-            if let id = disk.requests[name] {
-                let header = try disk.header(id)
-                if header.status.modelID == nil, try models.restore(disk.plan(id))?.modelID != target.modelID {
-                    throw JobIssue("request_id conflict. Cannot identify the original model unambiguously.")
-                }
-                guard try plan.matchesRequest(header) else {
-                    throw JobIssue("request_id conflict. Use a new request_id for a different plan or revision.")
-                }
-                return try summary(id, store: disk)
-            }
-            key = try JobJSON.key(plan)
+        if let name = request.requestID, !(1...128).contains(name.utf8.count) {
+            throw JobIssue("Expected a request_id of 1...128 bytes")
         }
+        let existing = try request.requestID.flatMap { disk.requests[$0] }.map(disk.header)
+        let conflict = JobIssue("request_id conflict. Use a new request_id for different input.")
+        let input: Submission
+        do {
+            input = try request.input(in: options.plans)
+        } catch let error as Plans.Unavailable {
+            guard let existing else { throw error }
+            guard let reference = existing.submission?.reference,
+                  try JobJSON.key(request) == reference else { throw conflict }
+            return try summary(existing.status.jobID, store: disk)
+        }
+        if let existing {
+            let id = existing.status.jobID
+            let matches = if let saved = existing.submission {
+                try JobJSON.key(input) == saved.input
+            } else {
+                try disk.plan(id).matchesLegacyInput(input)
+            }
+            guard matches else { throw conflict }
+            return try summary(id, store: disk)
+        }
+
+        // Only a new submission reserves capacity and resolves live assets.
         guard queue.count + (active == nil ? 0 : 1) < options.queueLimit else {
             throw JobIssue("Job queue full. Retry this request later.")
         }
-        let record = try disk.create(plan, requestID: request.requestID, key: key)
+        let (plan, target) = try makePlan(input, store: disk)
+        let identity = try request.requestID.map { _ in
+            SubmissionIdentity(input: try JobJSON.key(input),
+                               reference: request.plan == nil ? nil : try JobJSON.key(request))
+        }
+        let record = try disk.create(plan, requestID: request.requestID, submission: identity)
         queue.append((record.status.jobID, target))
         pump()
         return record.status

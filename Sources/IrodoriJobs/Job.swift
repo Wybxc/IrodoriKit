@@ -267,24 +267,15 @@ public struct JobPlan: Codable, Sendable {
         return try JobJSON.read(Self.self, output.appending(path: "jobs/\(jobID)/plan.json"))
     }
 
-    /// Compare against the exact plan format used at submission. Earlier
-    /// multi-model previews included the ID but no checkpoint stamp.
-    func matchesRequest(_ header: JobHeader) throws -> Bool {
-        guard let key = header.key else { return false }
-        if try JobJSON.key(self) == key { return true }
-        var legacy = self
-        legacy.checkpointStamp = nil
-        if header.status.modelID == nil {
-            legacy.configuration.modelID = nil
-            legacy.configuration.modelVersion = nil
-            legacy.modelPath = nil
-        }
-        if header.schema_version == nil {
-            legacy.schemaVersion = nil
-            legacy.configuration.revisions = nil
-            legacy.configuration.storagePrecision = nil
-        }
-        return try JobJSON.key(legacy) == key
+    /// Older headers only fingerprinted the resolved plan. Compare its saved
+    /// source fields, without reconstructing it from today's installation.
+    func matchesLegacyInput(_ input: Submission) throws -> Bool {
+        guard input.retryOf == retryOf else { return false }
+        if retryOf != nil { return true }
+        guard input.parentJobID == parentJobID, input.order == order, input.analyze == analyze,
+              input.modelID == nil || input.modelID == configuration.modelID,
+              input.mode == nil || input.mode == mode else { return false }
+        return try JobJSON.key(input.items) == JobJSON.key(items.map(\.source))
     }
 
     func pending(excluding completed: Set<Int>) -> [Int] {

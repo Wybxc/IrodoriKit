@@ -127,11 +127,40 @@ public struct Submission: Codable, Sendable {
         case parentJobID = "parent_job_id"
         case retryOf = "retry_of"
     }
+
+    /// Materialize only caller input. Never consult the model catalog, speakers,
+    /// a parent job or service defaults to identify a replay.
+    func input(in directory: URL?) throws -> Self {
+        let sources = [items != nil, plan != nil, retryOf != nil]
+        guard sources.filter({ $0 }).count == 1 else {
+            throw JobIssue("Provide exactly one of items, plan or retry_of")
+        }
+        if retryOf != nil {
+            guard modelID == nil, parentJobID == nil, mode == nil, order == nil, analyze == nil else {
+                throw JobIssue("retry_of reuses the original settings. For changed takes use parent_job_id.")
+            }
+            return self
+        }
+        var input = self
+        if let plan {
+            input.items = try Plans.read(plan, in: directory)
+            input.plan = nil
+        }
+        input.order = order ?? .input
+        input.analyze = analyze ?? false
+        return input
+    }
 }
 
 public enum Plans {
     public static let maxItems = 4096
     public static let maxBytes = 8 * 1024 * 1024
+
+    /// Only a missing source permits replay by the original file reference.
+    /// Malformed, oversized and unsafe inputs still fail their normal checks.
+    struct Unavailable: LocalizedError {
+        var errorDescription: String? { "Named plan unavailable. Check --plans and the relative file name." }
+    }
 
     public static func decode(_ data: Data) throws -> [Line] {
         guard data.count <= maxBytes else { throw JobIssue("Plan exceeds 8 MiB") }
@@ -150,16 +179,18 @@ public enum Plans {
     /// Resolve relative to an already opened directory. Reject symlinks in every
     /// component, including a link swapped in between inspection and open.
     static func read(_ name: String, in root: URL?) throws -> [Line] {
-        guard let root else { throw JobIssue("Named plans require a configured plans directory") }
         guard !name.hasPrefix("/"), !name.utf8.contains(0),
               !name.split(separator: "/").contains(".."),
               name.hasSuffix(".json") || name.hasSuffix(".jsonl") else {
             throw JobIssue("Expected a relative .json or .jsonl plan under the plans directory")
         }
+        guard let root else { throw Unavailable() }
         let dir = open(root.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        if dir < 0 && errno == ENOENT { throw Unavailable() }
         guard dir >= 0 else { throw JobIssue("Cannot open the configured plans directory") }
         defer { close(dir) }
         let fd = openat(dir, name, O_RDONLY | O_NOFOLLOW_ANY | O_NONBLOCK | O_CLOEXEC)
+        if fd < 0 && errno == ENOENT { throw Unavailable() }
         guard fd >= 0 else { throw JobIssue("Cannot open that plan under the plans directory, symlinks are disabled") }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
