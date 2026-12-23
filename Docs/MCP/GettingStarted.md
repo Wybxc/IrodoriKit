@@ -54,6 +54,8 @@ A tool call for that request can use these arguments.
 
 Open the path returned in `files[0].path` on the Mac. Audio stays local. The server returns file information and does not start playback.
 
+For a second take, ask the agent to read the [v5 delivery guide](Delivery.md#irodori-tts-v5), say the same greeting in a whisper, then make a [separate giggle](Delivery.md#generate-non-speech-vocal-sounds). Keep the words in the script unchanged.
+
 ## Use another model directory
 
 GUI clients may have a different environment from Terminal. To use your own files, supply absolute paths in the server's `args`, for example the following entry inside `mcpServers`.

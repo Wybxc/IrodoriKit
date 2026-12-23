@@ -13,7 +13,7 @@ Use these as tool **arguments**. Your client supplies the MCP envelope. For a fi
 | Reconnect or collect more takes | `irodori_status` | Latest processed `next_cursor` per job |
 | Stop outstanding work | `irodori_cancel` | Ready clips and the final state |
 
-If the user wants another performance, ask for a take with a new seed or direction. A job is useful even for one line when a lost response or a later edit matters.
+If the user wants another performance, try a [new direction](Delivery.md#which-controls-can-i-use) or seed. See how to [compare two readings](Delivery.md#compare-two-performances), [slow a rushed ending](Delivery.md#fix-a-rushed-ending) or [make a wordless reaction](Delivery.md#generate-non-speech-vocal-sounds). A job is useful even for one line when a lost response or a later edit matters.
 
 ## Audition before recording
 

@@ -3,7 +3,7 @@
 | What would you like to do? | Start here | Go further |
 |---|---|---|
 | Make a WAV in Terminal | [First utterance](CLI/GettingStarted.md) | [Voices and pronunciation](CLI/Synthesis.md) · [Record a dialogue](CLI/Recording.md) · [Command reference](CLI/Reference.md) |
-| Give an agent a recording session | [Connect an MCP client](MCP/GettingStarted.md) | [Agent workflows](MCP/Workflows.md) · [Share an engine](MCP/SharedService.md) · [Tool reference](MCP/Reference.md) |
+| Give an agent a recording session | [Connect an MCP client](MCP/GettingStarted.md) | [Direct speech and vocal sounds](MCP/Delivery.md) · [Agent workflows](MCP/Workflows.md) · [Share an engine](MCP/SharedService.md) · [Tool reference](MCP/Reference.md) |
 | Add speech to a Mac app | [First Swift integration](Swift/GettingStarted.md) | [Inference](Swift/Inference.md) · [Recording jobs](Swift/RecordingJobs.md) · [Deployment](Swift/Deployment.md) |
 | Use my own files | [Prepare or reuse assets](Models/Setup.md) | [Compatibility matrix](Models/Compatibility.md) · [Custom checkpoints and LoRA](Models/CustomModels.md) |
 | Evaluate the runtime | [Latency and throughput](Performance/README.md) | [Pipeline](Performance/Pipeline.md) · [Other implementations](Performance/Comparison.md) · [Session costs](Performance/Sessions.md) |

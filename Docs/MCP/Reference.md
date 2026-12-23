@@ -17,6 +17,8 @@ Here is a complete request after initialization. Other JSON examples in the guid
 
 ## Synchronous tools
 
+See the [delivery guide](Delivery.md) for expressive dialogue, local pacing and wordless sounds. Its examples are tool arguments.
+
 | Tool | Arguments | Returned data |
 |---|---|---|
 | `irodori_info` | `{}` | Inventory. This query does not load the model. |

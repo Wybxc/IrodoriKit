@@ -33,6 +33,8 @@ Model limits apply **after** normalization and tokenization as well. The recomme
 
 ## Inline tags
 
+For v5, a short English cue in square brackets can describe the next words (`[hesitant]あのね。`) or request a sound at that point (`[sharp inhale]`). For a clip without words, a single event can occupy the entire spoken form. The [MCP delivery guide](../MCP/Delivery.md) shows when to use each kind, including how to keep the original script intact.
+
 Use a matching opening and closing tag around the words to affect. For example, `ここは<soft>静かに</soft>話しましょう。` asks for softer delivery of one phrase. The documented v5 Small vocabulary includes `whisper`, `emphasis`, `soft`, `fast`, `slow`, `stress` and `forceful`. Use the vocabulary shipped with your checkpoint. Tags are model cues, with no guarantee of a specific duration or text alignment.
 
 ## Duration and repeatability

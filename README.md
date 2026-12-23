@@ -61,7 +61,7 @@ Use `irodori doctor` to check local files. For a dialogue, [record the host and 
 
 Ask the agent to audition one line with `irodori_speak`. For a script, `irodori_submit` queues up to 4,096 takes and `irodori_status` delivers ready clips as the job progresses. A [shared service](Docs/MCP/SharedService.md) can keep the engine warm across client restarts.
 
-[Agent workflows](Docs/MCP/Workflows.md) · [Six tools and protocol reference](Docs/MCP/Reference.md)
+[Direct speech and vocal sounds](Docs/MCP/Delivery.md) · [Agent workflows](Docs/MCP/Workflows.md) · [Tools and protocol](Docs/MCP/Reference.md)
 
 ## Swift SDK
 
