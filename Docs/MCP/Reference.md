@@ -74,7 +74,7 @@ For [progress notifications](https://modelcontextprotocol.io/specification/2025-
 
 Only `irodori_submit` supports optional [MCP Tasks](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks), experimental in the tested 2025-11-25 protocol. All six tools work without this extension.
 
-- When negotiated, attach `task` to `params`. Use the returned `taskId` with `tasks/get` and `tasks/result`. The status message starts with `job_id=` once the job has been accepted. The result is a compact final summary. Read events via `irodori_status`.
+- When negotiated, attach `task` to `params`. Use the returned `task.taskId` as `taskId` with `tasks/get` and `tasks/result`. The status message starts with `job_id=` once the job has been accepted. The result is a compact final summary. Read events via `irodori_status`.
 - The protocol task belongs to one session. Closing a shared proxy drops the observer. An explicit `tasks/cancel` asks the service to cancel the corresponding job. A new session can still use `irodori_cancel` with the durable ID.
 
 ## Errors

@@ -1,22 +1,26 @@
 # IrodoriKit
 
-**Native Irodori-TTS inference for Apple Silicon.**
+**Native Japanese speech synthesis for Apple Silicon, from a single line to a complete recording session.**
 
-Run [Irodori-TTS v5 Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) locally on macOS. Use the [CLI](#command-line) to audition a line, embed the [Swift SDK](#swift-sdk) in an app, or give an agent a recording queue through [MCP](#mcp-server). Inference works offline without Python.
+Run [Irodori-TTS v5 Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) locally on macOS 15 or later. MLX samples speech on the GPU and Core ML decodes the audio. Inference works offline without Python.
 
-- **Native execution.** MLX generates speech latents on the GPU. Core ML decodes them to audio. For multi-line recordings, the engine can overlap preparation, sampling and decoding.
-- **Local checkpoints.** Load original exports, MLX FP16 weights and compatible fine-tunes directly. Switch PEFT LoRA adapters between lines without writing a merged checkpoint.
-- **Recording jobs.** Define a cast, produce multiple takes, collect finished clips as they arrive and resume interrupted sessions.
+| Start here | What you can do |
+|---|---|
+| [Command line](Docs/CLI/GettingStarted.md) | Hear a line, direct a voice, save WAVs and select takes for a dialogue. |
+| [MCP server](Docs/MCP/GettingStarted.md) | Give an agent local tools to audition voices, queue a script and collect finished recordings. |
+| [Swift SDK](Docs/Swift/GettingStarted.md) | Embed the engine in your app. Add a persistent recording queue when you need one. |
 
-## Quick start
+**[Documentation](Docs/README.md)** · [Model compatibility](Docs/Models/Compatibility.md) · [Performance](Docs/Performance/README.md) · [Releases](https://github.com/Wybxc/IrodoriKit/releases)
 
-Use an Apple Silicon Mac with macOS 15 or later. [Homebrew](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb) installs both commands with their Metal resources. The prebuilt commands run without Xcode.
+## Command line
+
+Install both commands and their Metal resources with [Homebrew](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb). The prebuilt commands run without Xcode.
 
 ```sh
 brew install wybxc/tap/irodorikit
 ```
 
-For a **first installation**, use the external [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) to fetch the FP16 checkpoint and 48 kHz decoder once. Allow about 3 GB of free space. Already have [local files](Docs/Models.md#use-an-upstream-checkpoint)? Skip the downloads.
+For a first installation, allow about 3 GB and run this block once. The external [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) downloads the FP16 checkpoint and 48 kHz decoder. If you already have [local files](Docs/Models/Setup.md#i-have-local-files), you can reuse them directly.
 
 ```sh
 brew install hf
@@ -31,108 +35,66 @@ CODEC_SOURCE="$(hf download AILogDev/Irodori-TTS-v5-Small-MF-CoreML \
 irodori prepare decoder --input "$CODEC_SOURCE"
 ```
 
-Play the first line from any directory. The WAV is saved locally and the command prints its path and timing as JSON.
+Listen to the greeting. The command saves a WAV and prints its path in `files[0].path`.
 
 ```sh
 irodori speak --text 'こんにちは！' --play
 ```
 
-Use `irodori doctor` to check the installation. [Getting started](Docs/GettingStarted.md) covers the default paths, [upgrading from 0.2](Docs/GettingStarted.md#existing-installations), the [release archive](Docs/GettingStarted.md#release-archive) and [building from source](Docs/GettingStarted.md#build-from-source).
+Use `irodori doctor` to check local files. For a dialogue, [record the host and guest](Docs/CLI/Recording.md), replace one performance and keep the original takes.
 
-## Command line
+[Voice and pronunciation controls](Docs/CLI/Synthesis.md) · [Command reference](Docs/CLI/Reference.md) · [Upgrade from 0.2](Docs/CLI/Installation.md#upgrade-from-02) · [Release archive](Docs/CLI/Installation.md#release-archive)
 
-Choose a voice and delivery, then save a named WAV. Use a new filename for each take.
+## MCP server
 
-```sh
-irodori speak --text '明日、海に行きませんか？' \
-  --voice '柔らかく落ち着いた声。' --style '楽しそうに。' --out invitation.wav
+[Install and connect](Docs/MCP/GettingStarted.md) with a local stdio client. For clients that accept `mcpServers`, the default Apple Silicon Homebrew configuration is below.
+
+```json
+{
+  "mcpServers": {
+    "irodori": {
+      "command": "/opt/homebrew/bin/irodori-mcp"
+    }
+  }
+}
 ```
 
-Provide one JSON object per line for a batch. The result lists WAVs in input order.
+Ask the agent to audition one line with `irodori_speak`. For a script, `irodori_submit` queues up to 4,096 takes and `irodori_status` delivers ready clips as the job progresses. A [shared service](Docs/MCP/SharedService.md) can keep the engine warm across client restarts.
 
-```sh
-printf '%s\n' '{"text":"おはよう。"}' '{"text":"いい天気ですね。"}' |
-  irodori batch --input -
-```
-
-With a compatible PEFT directory, register an alias and select it on the same call.
-
-```sh
-irodori speak --adapter character=./my-lora --lora character --text '行きましょう。'
-```
-
-Use `irodori run` for a recording session. A stable request ID retrieves the same job when you repeat the same submission.
-
-```sh
-printf '%s\n' \
-  '{"line_id":"1","take_id":"A","text":"おかえり。","seed":42}' \
-  '{"line_id":"1","take_id":"B","text":"おかえり。","seed":43}' |
-  irodori run --input - --request-id welcome-01
-```
-
-[CLI reference](Docs/CLI.md) · [Speakers, retries and clip selection](Docs/Jobs.md)
+[Agent workflows](Docs/MCP/Workflows.md) · [Six tools and protocol reference](Docs/MCP/Reference.md)
 
 ## Swift SDK
 
-Use `IrodoriKit` for inference and scheduling. Add `IrodoriJobs` for speakers, a persistent queue and take selection. Declare the dependency in `Package.swift`.
+Add the library with Swift Package Manager. Your app supplies the model and decoder URLs.
 
 ```swift
 .package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.3.0"))
 ```
 
-The application supplies its own URLs. This example reads the default installation.
-
 ```swift
-import Foundation
 import IrodoriKit
 
-let models = URL.applicationSupportDirectory.appending(path: "IrodoriKit/models")
-let engine = try await IrodoriEngine(.init(
-    model: models.appending(path: "fp16"),
-    codec: models.appending(path: "standard")))
-let clip = try await engine.synthesize(.init(text: "おはようございます。"))
-try clip.wav().write(to: URL(fileURLWithPath: "hello.wav"), options: .withoutOverwriting)
+let engine = try await IrodoriEngine(.init(model: modelURL, codec: codecURL))
+let speech = try await engine.synthesize(.init(text: "こんにちは。", seed: 42))
 ```
 
-[Swift integration and Metal build settings](Docs/Swift.md) · [Example package](Examples/SwiftClient)
+Use `speech.samples` in your app or export `speech.wav()`. Add [IrodoriJobs](Docs/Swift/RecordingJobs.md) for cast profiles, recoverable work and selections across rounds.
 
-## MCP server
+[Build a minimal app](Docs/Swift/GettingStarted.md) · [Inference API](Docs/Swift/Inference.md) · [Deployment](Docs/Swift/Deployment.md) · [Example package](Examples/SwiftClient)
 
-Start `irodori-mcp` over stdio for a private session. To keep one engine warm across clients, run a shared local service over a Unix socket.
+## Models and voices
 
-| Tool | Use |
-|---|---|
-| `irodori_info` | Check models, speakers, aliases and queue state |
-| `irodori_speak` | Render one line |
-| `irodori_batch` | Render up to 32 lines |
-| `irodori_submit` | Queue up to 4,096 takes and return a job ID |
-| `irodori_status` | Read progress and new results after a cursor |
-| `irodori_cancel` | Stop outstanding work and keep completed takes |
-
-[MCP setup](Docs/MCP.md) · [Client configuration](Examples/mcp.json) · [Session measurements](Docs/Sessions.md)
-
-## Model compatibility
-
-| Component | Supported inputs |
-|---|---|
-| Generator | Original v5 Small FP32, MLX FP16 and compatible full v5 Small rectified-flow exports with the 40-step sampler |
-| Voices | Descriptions, reference recordings and compatible PEFT LoRA adapters |
-| Line controls | Spoken reading, inline tags, style, duration and seed |
-| Decoder | Standard 48 kHz Core ML or Fast 24 kHz Core ML with inverse FFT |
-
-MF and PDD generators need different sampling algorithms. The standard decoder uses only the codec graphs from the MF distribution. See [models and compatibility](Docs/Models.md) for sources, runtime precision and file layouts.
+Load the original FP32 checkpoint, the MLX FP16 version or a compatible [v5 Small fine-tune](Docs/Models/CustomModels.md) directly. Use a voice description or a reference recording and switch [PEFT LoRA adapters](Docs/Reference/Voices.md) between lines. The 40-step generator works with the standard 48 kHz or fast 24 kHz decoder. The [compatibility matrix](Docs/Models/Compatibility.md) distinguishes codec support from MF and PDD generator support.
 
 ## Performance
 
-A warm M5 Pro rendered [six lines](Benchmarks/workloads/lines.json) totaling **26 seconds of audio in 2.286 seconds** with the 0.2.0 release build, FP16 weights, 40 steps and the standard decoder. That is 11.4× real time (RTF 0.088). The [six-pair benchmark](Docs/Performance.md#release-build-check) excluded model loading and WAV writes. Serial execution averaged 2.839 seconds.
+A warm M5 Pro rendered **26 seconds of audio in 2.286 seconds** with the v0.2.0 Release build, FP16 weights, 40 steps and the standard decoder. That is 11.4× real time. Serial execution averaged 2.839 seconds. The [six paired trials](Docs/Performance/Pipeline.md#release-build-check) exclude model loading and WAV writes.
 
-Automatic scheduling pipelines two or more lines with the standard decoder. A single line and the Fast Decoder run serially. Use `--mode serial` or `--mode pipeline` to override the policy.
-
-[Timing and energy](Docs/Performance.md) · [Implementation comparison](Docs/Comparison.md) · [Run benchmarks](Benchmarks/README.md)
+[Single-clip latency and throughput](Docs/Performance/README.md) · [Implementation comparison](Docs/Performance/Comparison.md) · [Reproduce the measurements](Benchmarks/README.md)
 
 ## Project
 
-[Architecture](Docs/Architecture.md) · [Troubleshooting](Docs/Troubleshooting.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Architecture](Docs/Internals/Architecture.md) · [Build from source](CONTRIBUTING.md#build) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 Built on [Aratako's Irodori](https://github.com/Aratako/Irodori-TTS), [mlx-audio-swift](https://github.com/Wybxc/mlx-audio-swift/tree/696723e70cf37f7f18c7cec796c6b05f6ccd03c9), [Corvelis's Core ML implementation](https://github.com/Corvelis/irodori-tts-coreml/tree/f888fd0afcb7f0d46a9c585a9e35f7c4e0e03475) and AILogDev's codec graphs.
 

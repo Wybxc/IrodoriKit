@@ -55,7 +55,7 @@ For local synthesis, inventory or service startup. `prepare` uses its own option
 
 ## Preparation
 
-Use `--input DIR` with a local graph folder or snapshot. `prepare decoder` accepts `--type standard\|fast`, default `standard`. `prepare encoder` has no type flag. Choose at most one of `--models DIR` (parent root) and `--output DIR` (exact new directory). Existing destinations are preserved. [Source layouts](../Models/Setup.md) · [Graph requirements](../Models/Compatibility.md#decoders-and-reference-encoder).
+Use `--input DIR` with a local graph folder or snapshot. `prepare decoder` accepts `--type standard` (the default) or `--type fast`. `prepare encoder` has no type flag. Choose at most one of `--models DIR` (parent root) and `--output DIR` (exact new directory). Existing destinations are preserved. [Source layouts](../Models/Setup.md) · [Graph requirements](../Models/Compatibility.md#decoders-and-reference-encoder).
 
 ## Synthesis options
 

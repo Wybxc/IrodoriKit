@@ -46,7 +46,7 @@ jobs:
             test "$("$file" --version)" = "$version"
           done
           cp -R LICENSE LICENSES NOTICE Package.resolved "$dir/"
-          printf 'IrodoriKit %s (%s)\nhttps://github.com/Wybxc/IrodoriKit/blob/%s/Docs/GettingStarted.md\n' \
+          printf 'IrodoriKit %s (%s)\nhttps://github.com/Wybxc/IrodoriKit/blob/%s/Docs/README.md\n' \
             "$version" "$GITHUB_SHA" "$GITHUB_SHA" > "$dir/README.txt"
           (
             cd .build/xcode/SourcePackages/checkouts

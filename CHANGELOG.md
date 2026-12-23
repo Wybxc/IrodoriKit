@@ -1,10 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Start with a [Terminal, MCP or Swift guide](Docs/README.md). Shared references describe models, speech, voices and recording jobs. The performance overview distinguishes first-clip latency from batch throughput.
+- The MCP initialization response includes tool selection, cursor and retry guidance for agents. Existing tools and their arguments are unchanged.
+- When assets are missing, `irodori doctor` links directly to [model setup](Docs/Models/Setup.md).
+
 ## 0.3.0
 
 ### Installation and upgrade
 
-- The CLI and MCP server now use `~/Library/Application Support/IrodoriKit` by default. To reuse the previous working-directory layout, set `IRODORI_HOME` to its absolute path. [Upgrade instructions](Docs/GettingStarted.md#existing-installations) cover model files and pending jobs.
+- The CLI and MCP server now use `~/Library/Application Support/IrodoriKit` by default. To reuse the previous working-directory layout, set `IRODORI_HOME` to its absolute path. [Upgrade instructions](Docs/CLI/Installation.md#upgrade-from-02) cover model files and pending jobs.
 - Prepare local decoder and reference graphs with `irodori prepare decoder` and `irodori prepare encoder`. Both also load directly from compatible upstream snapshots. No model files ship with the commands.
 - Use `irodori doctor` to check local setup. `irodori info` adds resolved paths for local clients and separates storage precision from runtime precision.
 - Play a line with `irodori speak --play` or export a named WAV with `--out FILE.wav`, including through a shared session.
@@ -24,7 +30,7 @@ First packaged release for macOS arm64.
 
 - Run the original FP32 or converted FP16 Irodori v5 Small 40-step model with MLX and the standard 48 kHz or fast 24 kHz Core ML decoder.
 - Choose voice and style captions, registered references or plain PEFT LoRA adapters. Optionally reuse encoded reference features across processes.
-- Let the runtime schedule batches automatically or request serial or pipeline execution. Compare [measured latency and energy](Docs/Performance.md).
+- Let the runtime schedule batches automatically or request serial or pipeline execution. Compare [measured latency and energy](Docs/Performance/README.md).
 
 ### Recording and integration
 
@@ -34,6 +40,6 @@ First packaged release for macOS arm64.
 
 ### Moving from development snapshots
 
-- [Job schema 1](Docs/Jobs.md#versioning-and-recovery) includes runtime and asset revisions and the identities of used adapters and recordings. Existing unversioned records remain readable with their original compatibility checks.
-- Use [standard Xcode commands](CONTRIBUTING.md) for building and testing. Follow [local asset setup](Docs/GettingStarted.md) with an external client. Existing prepared model directories can be reused.
+- [Job schema 1](Docs/Reference/RecordingJobs.md#versioning-and-recovery) includes runtime and asset revisions and the identities of used adapters and recordings. Existing unversioned records remain readable with their original compatibility checks.
+- Use [standard Xcode commands](CONTRIBUTING.md) for building and testing. Follow [local asset setup](Docs/Models/Setup.md) with an external client. Existing prepared model directories can be reused.
 - The binary archive includes both commands, Metal resources and third-party notices. It is ad hoc signed without Apple notarization. Core ML placement of the fast decoder remains unconfirmed.

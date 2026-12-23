@@ -8,7 +8,7 @@ Check the **speech generator**, **audio decoder** and any **adapter** separately
 |---|---|---|
 | [Original v5 Small FP32](https://huggingface.co/Aratako/Irodori-TTS-v5-Small/tree/041d283300abd513046421c706165700e0b2c1dd) | Supported | Upstream safetensors export and tokenizer |
 | [MLX FP16](https://huggingface.co/mlx-community/Irodori-TTS-v5-Small-fp16/tree/9979d5f4ee39f402815b32dd55e334a848c206bb) | Supported | `model.safetensors`, adjacent `config.json` and tokenizer |
-| Full RF fine-tune | Conditional | Complete compatible v5 Small inference export with matching settings and vocabulary |
+| Compatible v5 Small RF fine-tune | Supported | Complete inference export with matching settings and vocabulary |
 | BF16 floating-point export | Conditional | Choose FP16 or FP32 at load time. Tested with a locally generated BF16 variant |
 | [MeanFlow](https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF) generator | Unsupported | Requires a different sampler |
 | [PDD](https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-2step) generator | Unsupported | Its multi-head output and sampling algorithm differ from RF |

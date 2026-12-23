@@ -95,7 +95,7 @@ IrodoriKit/
 - In MCP call `irodori_info`. If files changed since launch, restart the service to refresh its inventory.
 - In Swift use `options.inspect()`. It does not instantiate the networks.
 
-A complete setup has no missing files or configuration issue. Inspection reads the header and checks local dependencies. Only a real synthesis exercises all tensors and Core ML graphs. [Check format and precision](Compatibility.md) if that fails.
+A complete setup has no missing files or configuration issue. Inspection reads the header and checks local dependencies. Run a real synthesis to exercise inference. With the standard decoder, test both a short line and a four-second line to check both stage 2 graph widths. [Check format and precision](Compatibility.md) if that fails.
 
 ## Add optional components
 
