@@ -1,5 +1,6 @@
 import Foundation
 import IrodoriKit
+import IrodoriJobs
 
 /// Match the reference FP32 path on GPUs that support TF32. Honor an
 /// explicit environment setting and leave the host process of SDK users alone.
@@ -13,17 +14,11 @@ package struct Usage: Error, LocalizedError {
 }
 
 package struct Options: Sendable {
-    package let engine: EngineOptions
-    package let output: URL
-    package let mode: BatchMode
+    package let configuration: ServiceConfiguration
     package let flags: [String: String]
-    package let speakers: [String: Speaker]
-    let speakerVersions: [String: String]
-    package let plans: URL?
-    package let precision: String
-    package let revision: String
-    package let idleSeconds: Int
-    package let queueLimit: Int
+    package var engine: EngineOptions { configuration.engine }
+    package var mode: BatchMode { configuration.mode }
+    package var output: URL { configuration.output }
     package let hasRegistrations: Bool
 
     package static let help = """
@@ -37,6 +32,8 @@ package struct Options: Sendable {
     --speakers FILE        JSON object mapping speaker names to aliases and defaults
     --plans DIR            Allow relative .json and .jsonl plans under this directory
     --model-revision ID    Label a custom model revision in job snapshots
+    --tokenizer-revision ID  Override the tokenizer revision (defaults to the model revision)
+    --decoder-revision ID  Label a custom decoder revision
     --mode auto|serial|pipeline  Default auto pipelines 2+ standard items, otherwise serial
     --output DIR           Parent of unique output directories (default artifacts)
     """
@@ -48,7 +45,7 @@ package struct Options: Sendable {
 
     package init(_ args: [String], extra: Set<String> = []) throws {
         let common: Set<String> = ["models", "precision", "model", "decoder", "codec", "output", "mode",
-                                   "speakers", "plans", "model-revision"]
+                                   "speakers", "plans", "model-revision", "decoder-revision", "tokenizer-revision"]
         var values = [String: String]()
         var adapters = [String: URL]()
         var references = [String: URL]()
@@ -71,38 +68,39 @@ package struct Options: Sendable {
                 }
             }
         }
-        let root = URL(fileURLWithPath: values["models"] ?? "models")
-        precision = values["precision"] ?? "fp16"
+        let home = ProcessInfo.processInfo.environment["IRODORI_HOME"].map { URL(fileURLWithPath: $0) }
+        let root = values["models"].map { URL(fileURLWithPath: $0) }
+            ?? home?.appending(path: "models") ?? URL(fileURLWithPath: "models")
+        let precision = values["precision"] ?? "fp16"
         guard ["fp16", "fp32"].contains(precision),
               let decoder = AudioDecoder(rawValue: values["decoder"] ?? "standard"),
               let policy = BatchMode(rawValue: values["mode"] ?? "auto") else {
             throw Usage("Invalid precision, decoder or mode")
         }
-        mode = policy
         flags = values
         hasRegistrations = !adapters.isEmpty || !references.isEmpty
-        guard let idle = Int(values["idle-seconds"] ?? "0"), (0...86400).contains(idle),
-              let limit = Int(values["queue-limit"] ?? "8"), (1...128).contains(limit) else {
+        guard let idle = Int(values["idle-seconds"] ?? "0"),
+              let limit = Int(values["queue-limit"] ?? "8") else {
             throw Usage("Expected --idle-seconds 0...86400 and --queue-limit 1...128")
         }
-        idleSeconds = idle
-        queueLimit = limit
         let pinned = precision == "fp16" ? "9979d5f4ee39f402815b32dd55e334a848c206bb"
                                         : "041d283300abd513046421c706165700e0b2c1dd"
-        revision = values["model-revision"] ?? (values["model"] == nil ? pinned : "local")
-        speakers = try values["speakers"].map {
+        let revision = values["model-revision"] ?? (values["model"] == nil ? pinned : "local")
+        let speakers = try values["speakers"].map {
             try JSONDecoder().decode([String: Speaker].self, from: Data(contentsOf: URL(fileURLWithPath: $0)))
         } ?? [:]
-        speakerVersions = try speakers.mapValues { speaker in
-            if let version = speaker.version { return version }
-            return String(try JobJSON.key(speaker).prefix(12))
-        }
-        plans = values["plans"].map { URL(fileURLWithPath: $0, isDirectory: true).resolvingSymlinksInPath() }
-        output = URL(fileURLWithPath: values["output"] ?? "artifacts")
-        engine = EngineOptions(
+        let plans = values["plans"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let output = values["output"].map { URL(fileURLWithPath: $0) }
+            ?? home?.appending(path: "artifacts") ?? URL(fileURLWithPath: "artifacts")
+        let engine = EngineOptions(
             model: values["model"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: precision),
             codec: values["codec"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: decoder.rawValue),
             decoder: decoder, adapters: adapters, references: references,
             referenceEncoder: references.isEmpty ? nil : root.appending(path: "reference"))
+        configuration = try ServiceConfiguration(
+            engine: engine, output: output, mode: policy, speakers: speakers, plans: plans,
+            precision: precision, modelRevision: revision, tokenizerRevision: values["tokenizer-revision"],
+            decoderRevision: values["decoder-revision"] ?? (values["codec"] == nil ? "v0.1.0" : "local"),
+            idleSeconds: idle, queueLimit: limit)
     }
 }

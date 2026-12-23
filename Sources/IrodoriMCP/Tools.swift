@@ -1,5 +1,6 @@
 import Foundation
 import IrodoriCommand
+import IrodoriJobs
 import MCP
 
 private struct Empty: Decodable, Sendable {}
@@ -30,7 +31,7 @@ private enum Schema {
     ]
     static let batch: Value = [
         "type": "object", "properties": [
-            "items": ["type": "array", "items": line, "minItems": 1, "maxItems": .int(InferenceService.shortLimit)],
+            "items": ["type": "array", "items": line, "minItems": 1, "maxItems": .int(Inventory.shortLimit)],
             "mode": mode,
         ],
         "required": ["items"], "additionalProperties": false,
@@ -84,14 +85,14 @@ private func submit(_ request: Submission, service: InferenceService, task: Task
     try Task.checkCancellation()
     var value = try await service.submit(request)
     guard let taskID = task.taskID else { return try receipt(value) }
-    let id = value.job_id
+    let id = value.jobID
     await task.setStatusMessage("job_id=\(id)")
     do {
         var cursor = 0
         while !value.state.finished {
             value = try await service.status(.init(id, after: cursor, limit: 128, wait: 5000))
-            if value.next_cursor > cursor {
-                cursor = value.next_cursor
+            if value.nextCursor > cursor {
+                cursor = value.nextCursor
                 let message = "job_id=\(id) \(cursor)/\(value.total)"
                 await task.setStatusMessage(message)
                 try? await task.reportProgress(Double(cursor), total: Double(value.total), message: message)
@@ -99,8 +100,8 @@ private func submit(_ request: Submission, service: InferenceService, task: Task
             try Task.checkCancellation()
         }
         value.events = []
-        value.next_cursor = 0
-        value.has_more = value.ready + value.failed + value.cancelled > 0
+        value.nextCursor = 0
+        value.hasMore = value.ready + value.failed + value.cancelled > 0
         return try receipt(value, task: true)
     } catch is CancellationError {
         if try await manager.record(id: taskID)?.status == .cancelled {
@@ -110,7 +111,7 @@ private func submit(_ request: Submission, service: InferenceService, task: Task
     }
 }
 
-func makeServer(_ service: InferenceService) async -> Server {
+func makeServer(_ service: InferenceService, connection: String) async -> Server {
     let server = Server(name: "irodori", version: "0.2.0")
     let manager = TaskManager()
     await server.serveTasks(with: manager)
@@ -118,7 +119,7 @@ func makeServer(_ service: InferenceService) async -> Server {
         Tool(name: "irodori_info", description: "List available speakers, aliases, precision, queue and engine state.",
              inputSchema: ["type": "object", "additionalProperties": false], annotations: [.readOnly]),
         arguments: Empty.self, output: Inventory.self
-    ) { _, _ in await service.info() }
+    ) { _, _ in await Inventory(service.info(), connection: connection) }
     await server.addTool(
         Tool(name: "irodori_speak", description: "Synthesize a Japanese audition. Return a local WAV path and timing.",
              inputSchema: Schema.line),
@@ -128,7 +129,12 @@ func makeServer(_ service: InferenceService) async -> Server {
         Tool(name: "irodori_batch", description: "Generate 1–32 WAVs synchronously in input order. For durable work use irodori_submit.",
              inputSchema: Schema.batch),
         arguments: ShortBatch.self, output: BatchResult.self
-    ) { batch, context in try await service.run(batch.items, mode: batch.mode, progress: progress(context)) }
+    ) { batch, context in
+        guard (1...Inventory.shortLimit).contains(batch.items.count) else {
+            throw Usage("Expected 1...32 items. Use irodori_submit for longer plans.")
+        }
+        return try await service.run(batch.items, mode: batch.mode, progress: progress(context))
+    }
     await server.addTool(
         Tool(name: "irodori_submit",
              description: "Queue one round of takes. Provide exactly one of items, plan or retry_of. Save job_id for status or cancellation.",

@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import IrodoriCommand
+import IrodoriJobs
 import IrodoriKit
 import MCP
 
@@ -12,7 +13,7 @@ enum Endpoint: Sendable {
 
     static func open(_ options: Options) async throws -> Endpoint {
         guard let path = options.flags["connect"] else {
-            return .local(InferenceService(options, connection: "cli"))
+            return .local(InferenceService(options.configuration, recovery: .requestedOnly))
         }
         let fd = try LocalSocket.connect(path)
         let client = Client(name: "irodori-cli", version: "0.2.0")
@@ -46,7 +47,7 @@ enum Endpoint: Sendable {
 
     func info() async throws -> Inventory {
         switch self {
-        case .local(let service): return await service.info()
+        case .local(let service): return await Inventory(service.info(), connection: "cli")
         case .shared(let client, _): return try await call(client, "irodori_info", [String: String]())
         }
     }

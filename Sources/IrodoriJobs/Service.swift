@@ -1,27 +1,49 @@
 import Foundation
 import IrodoriKit
 
-package struct Inventory: Codable, Sendable {
-    package let adapters, references, speakers: [String]
-    package let speaker_versions: [String: String]
-    package let decoder, precision, model_revision: String
-    package let sampleRate: Int
-    package let mode: BatchMode
-    package let maxBatch, max_job_items: Int
-    package let jobs, plans, loaded, busy, job_store_busy: Bool
-    package let connection: String
-    package let idle_seconds, queue_limit: Int
-    package let active_job_id: String?
-    package let queued_job_ids, blocked_job_ids: [String]
+public struct ServiceInfo: Codable, Sendable {
+    public let adapters, references, speakers: [String]
+    public let speakerVersions: [String: String]
+    public let decoder, precision, modelRevision: String
+    public let sampleRate: Int
+    public let mode: BatchMode
+    public let maxJobItems: Int
+    public let jobs, plans, loaded, busy, jobStoreBusy: Bool
+    public let idleSeconds, queueLimit: Int
+    public let activeJobID: String?
+    public let queuedJobIDs, blockedJobIDs: [String]
+
+    private enum CodingKeys: String, CodingKey {
+        case adapters, references, speakers, decoder, precision, sampleRate, mode, jobs, plans, loaded, busy
+        case speakerVersions = "speaker_versions"
+        case modelRevision = "model_revision"
+        case maxJobItems = "max_job_items"
+        case jobStoreBusy = "job_store_busy"
+        case idleSeconds = "idle_seconds"
+        case queueLimit = "queue_limit"
+        case activeJobID = "active_job_id"
+        case queuedJobIDs = "queued_job_ids"
+        case blockedJobIDs = "blocked_job_ids"
+    }
 }
+
+/// Narrow internal seam for exercising the journal without loading model weights.
+protocol SpeechEngine: Sendable {
+    var precision: String { get }
+    func renderValidated(_ requests: [SpeechRequest], mode: BatchMode,
+                         emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws
+}
+
+extension IrodoriEngine: SpeechEngine {}
 
 /// One writer, one engine and a bounded FIFO across all connected sessions.
 /// The actor releases isolation while devices work or a client waits for events.
-package actor InferenceService {
-    package static let shortLimit = 32
-    private let options: Options
-    private let connection: String
-    private var engine: IrodoriEngine?
+public actor InferenceService {
+    private let options: ServiceConfiguration
+    public enum Recovery: Sendable { case allPending, requestedOnly }
+    private let recovery: Recovery
+    private let factory: @Sendable (EngineOptions) async throws -> any SpeechEngine
+    private var engine: (any SpeechEngine)?
     private var idle: Task<Void, Never>?
     private var inline = false
     private var closing = false
@@ -34,38 +56,45 @@ package actor InferenceService {
     private var worker: Task<Void, Never>?
     private var waiters = [String: [UUID: CheckedContinuation<Void, Never>]]()
 
-    package init(_ options: Options, connection: String) {
-        self.options = options
-        self.connection = connection
+    public init(_ configuration: ServiceConfiguration, recovery: Recovery = .allPending) {
+        self.init(configuration, recovery: recovery) { try await IrodoriEngine($0) }
     }
 
-    package func info() -> Inventory {
-        Inventory(adapters: options.engine.adapters.keys.sorted(), references: options.engine.references.keys.sorted(),
-                  speakers: options.speakers.keys.sorted(), speaker_versions: options.speakerVersions,
+    init(_ configuration: ServiceConfiguration, recovery: Recovery = .allPending,
+         factory: @escaping @Sendable (EngineOptions) async throws -> any SpeechEngine) {
+        self.options = configuration
+        self.recovery = recovery
+        self.factory = factory
+    }
+
+    public func info() -> ServiceInfo {
+        ServiceInfo(adapters: options.engine.adapters.keys.sorted(), references: options.engine.references.keys.sorted(),
+                  speakers: options.speakers.keys.sorted(), speakerVersions: options.speakerVersions,
                   decoder: options.engine.decoder.rawValue,
-                  precision: engine?.precision ?? options.precision, model_revision: options.revision,
-                  sampleRate: options.engine.decoder.sampleRate, mode: options.mode, maxBatch: Self.shortLimit,
-                  max_job_items: Plans.maxItems, jobs: true, plans: options.plans != nil, loaded: engine != nil,
-                  busy: inline || active != nil, job_store_busy: storeBusy,
-                  connection: connection, idle_seconds: options.idleSeconds,
-                  queue_limit: options.queueLimit, active_job_id: active, queued_job_ids: queue,
-                  blocked_job_ids: blocked.sorted())
+                  precision: engine?.precision ?? options.precision, modelRevision: options.modelRevision,
+                  sampleRate: options.engine.decoder.sampleRate, mode: options.mode,
+                  maxJobItems: Plans.maxItems, jobs: true, plans: options.plans != nil, loaded: engine != nil,
+                  busy: inline || active != nil, jobStoreBusy: storeBusy,
+                  idleSeconds: options.idleSeconds,
+                  queueLimit: options.queueLimit, activeJobID: active, queuedJobIDs: queue,
+                  blockedJobIDs: blocked.sorted())
     }
 
-    private func load() async throws -> IrodoriEngine {
+    private func load() async throws -> any SpeechEngine {
         if let engine { return engine }
-        let loaded = try await IrodoriEngine(options.engine)
+        let loaded = try await factory(options.engine)
         engine = loaded
         return loaded
     }
 
     private func release() {
         guard engine != nil else { return }
+        let clearCache = engine is IrodoriEngine
         engine = nil
-        IrodoriEngine.releaseCachedMemory()
+        if clearCache { IrodoriEngine.releaseCachedMemory() }
     }
 
-    package static func offlineStatus(_ query: StatusQuery, output: URL) throws -> JobStatus {
+    public static func offlineStatus(_ query: StatusQuery, output: URL) throws -> JobStatus {
         try JobStore.read(output: output, query: query)
     }
 
@@ -84,32 +113,35 @@ package actor InferenceService {
         release()
     }
 
-    package func run(_ lines: [Line], mode: BatchMode? = nil,
+    public func run(_ lines: [Line], mode: BatchMode? = nil,
                      progress: ProgressSink? = nil) async throws -> BatchResult {
-        guard !lines.isEmpty, connection == "cli" || lines.count <= Self.shortLimit else {
-            throw Usage("Expected 1...32 items. Use irodori_submit for longer plans.")
-        }
+        guard !lines.isEmpty else { throw JobIssue("Expected at least one line") }
         guard !inline, !closing, active == nil else {
-            throw Usage("The engine is busy. Submit a queued job or retry after it completes.")
+            throw JobIssue("The engine is busy. Submit a queued job or retry after it completes.")
         }
         idle?.cancel()
         inline = true
         defer { inline = false; pump() }
+        let requests = try lines.map { line in
+            let request = try line.resolve(in: options)
+            try request.validate(options.engine)
+            return request
+        }
         let loaded = try await load()
         try Task.checkCancellation()
-        return try await render(lines, options: options, engine: loaded, mode: mode ?? options.mode,
-                                progress: progress)
+        let schedule = (mode ?? options.mode).resolved(for: options.engine.decoder, count: lines.count)
+        return try await render(lines, requests: requests, output: options.output, engine: loaded,
+                                schedule: schedule, progress: progress)
     }
 
-    /// An independent stdio session can always use the short tools. When another
-    /// process owns the store, keep the session alive and retry on submission.
-    package func prepareStdio() throws {
+    /// Recover existing work if possible. A busy store still allows one-off synthesis.
+    public func recoverIfAvailable() throws {
         guard FileManager.default.fileExists(atPath: options.output.appending(path: "jobs").path) else { return }
         do { try startJobs() } catch is JobStore.InUse { storeBusy = true }
     }
 
     private func recover(_ record: JobHeader, from disk: JobStore) throws {
-        let id = record.status.job_id
+        let id = record.status.jobID
         guard !record.status.state.finished else { return }
         if record.status.state == .cancelling {
             try Journal(id, store: disk).finish(.cancelled, store: disk)
@@ -124,15 +156,14 @@ package actor InferenceService {
         }
     }
 
-    /// Resident services resume their queue. A local CLI invocation only
-    /// resumes the requested job. Never start unrelated jobs on local status.
-    package func startJobs() throws {
+    /// Open the writer and resume work according to the recovery policy.
+    public func startJobs() throws {
         guard store == nil, !closing else { return }
         let disk: JobStore
         do { disk = try JobStore(output: options.output) }
         catch let error as JobStore.InUse { storeBusy = true; throw error }
         storeBusy = false
-        if connection != "cli" {
+        if recovery == .allPending {
             queue.removeAll()
             blocked.removeAll()
             for record in disk.headers.values.sorted(by: { $0.created < $1.created }) {
@@ -144,28 +175,28 @@ package actor InferenceService {
     }
 
     private func storage() throws -> JobStore {
-        guard !closing else { throw Usage("The service is shutting down") }
+        guard !closing else { throw JobIssue("The service is shutting down") }
         try startJobs()
-        guard let store else { throw Usage("Job store unavailable") }
+        guard let store else { throw JobIssue("Job store unavailable") }
         return store
     }
 
     private func makePlan(_ request: Submission, store: JobStore) throws -> JobPlan {
-        let alternatives = [request.items != nil, request.plan != nil, request.retry_of != nil]
+        let alternatives = [request.items != nil, request.plan != nil, request.retryOf != nil]
         guard alternatives.filter({ $0 }).count == 1 else {
-            throw Usage("Provide exactly one of items, plan or retry_of")
+            throw JobIssue("Provide exactly one of items, plan or retry_of")
         }
-        if let id = request.retry_of {
-            guard request.parent_job_id == nil, request.mode == nil,
+        if let id = request.retryOf {
+            guard request.parentJobID == nil, request.mode == nil,
                   request.order == nil, request.analyze == nil else {
-                throw Usage("retry_of reuses the original settings. For changed takes use parent_job_id.")
+                throw JobIssue("retry_of reuses the original settings. For changed takes use parent_job_id.")
             }
             let prior = try store.header(id).status
-            guard prior.state.finished, prior.failed > 0 else { throw Usage("No failed items to retry") }
+            guard prior.state.finished, prior.failed > 0 else { throw JobIssue("No failed items to retry") }
             let plan = try store.plan(id)
             let bindings = try Configuration(options: options, lines: plan.items.map(\.source))
             guard bindings == plan.configuration else {
-                throw Usage("Restore the original configuration for retry_of or submit new takes with parent_job_id")
+                throw JobIssue("Restore the original configuration for retry_of or submit new takes with parent_job_id")
             }
             let keep = Set(try JobStore.events(at: store.folder(id)).filter { $0.state != .failed }.map(\.index))
             var retry = request
@@ -175,36 +206,36 @@ package actor InferenceService {
             let lines = plan.items.enumerated().compactMap { index, take -> Line? in
                 guard !keep.contains(index) else { return nil }
                 var line = take.source
-                line.line_id = take.line_id
-                line.take_id = take.take_id
+                line.lineID = take.lineID
+                line.takeID = take.takeID
                 return line
             }
             return try JobPlan(retry, lines: lines, options: options)
         }
-        if let parent = request.parent_job_id { _ = try store.header(parent) }
+        if let parent = request.parentJobID { _ = try store.header(parent) }
         let lines = try request.items ?? Plans.read(request.plan ?? "", in: options.plans)
         return try JobPlan(request, lines: lines, options: options)
     }
 
-    package func submit(_ request: Submission) throws -> JobStatus {
+    public func submit(_ request: Submission) throws -> JobStatus {
         let disk = try storage()
         let plan = try makePlan(request, store: disk)
         var key: String?
-        if let name = request.request_id {
-            guard (1...128).contains(name.utf8.count) else { throw Usage("Expected a request_id of 1...128 bytes") }
+        if let name = request.requestID {
+            guard (1...128).contains(name.utf8.count) else { throw JobIssue("Expected a request_id of 1...128 bytes") }
             key = try JobJSON.key(plan)
             if let id = disk.requests[name] {
                 guard try disk.header(id).key == key else {
-                    throw Usage("request_id conflict. Use a new request_id for a different plan or revision.")
+                    throw JobIssue("request_id conflict. Use a new request_id for a different plan or revision.")
                 }
                 return try summary(id, store: disk)
             }
         }
         guard queue.count + (active == nil ? 0 : 1) < options.queueLimit else {
-            throw Usage("Job queue full. Retry this request later.")
+            throw JobIssue("Job queue full. Retry this request later.")
         }
-        let record = try disk.create(plan, requestID: request.request_id, key: key)
-        queue.append(record.status.job_id)
+        let record = try disk.create(plan, requestID: request.requestID, key: key)
+        queue.append(record.status.jobID)
         pump()
         return record.status
     }
@@ -239,7 +270,7 @@ package actor InferenceService {
             do {
                 try await processItems(work)
                 try Task.checkCancellation()
-                let state: JobState = work.header.status.failed == 0 ? .completed : .completed_with_errors
+                let state: JobState = work.header.status.failed == 0 ? .completed : .completedWithErrors
                 try work.finish(state, store: store)
             } catch is CancellationError {
                 if work.header.status.state == .cancelling {
@@ -275,7 +306,7 @@ package actor InferenceService {
             let index = indices[offset]
             if let problem = work.plan.items[index].error {
                 try work.append(index, state: .failed, error: problem)
-                wake(work.header.status.job_id)
+                wake(work.header.status.jobID)
                 offset += 1
                 continue
             }
@@ -285,8 +316,8 @@ package actor InferenceService {
                 items.append(request)
                 offset += 1
             }
-            guard !items.isEmpty else { throw Usage("Incomplete plan snapshot") }
-            let loaded: IrodoriEngine
+            guard !items.isEmpty else { throw JobIssue("Incomplete plan snapshot") }
+            let loaded: any SpeechEngine
             do { loaded = try await load() }
             catch {
                 try Task.checkCancellation()
@@ -308,7 +339,7 @@ package actor InferenceService {
         case .failure(let error):
             try journal.append(index, state: .failed, error: .inference(error))
         }
-        wake(journal.header.status.job_id)
+        wake(journal.header.status.jobID)
     }
 
     private func summary(_ id: String, store: JobStore) throws -> JobStatus {
@@ -323,7 +354,7 @@ package actor InferenceService {
     }
 
     private func page(_ query: StatusQuery, store: JobStore) throws -> JobStatus {
-        let id = query.job_id
+        let id = query.jobID
         var status = try summary(id, store: store)
         if active == id, let journal { return try status.page(journal.events, query) }
         let events = try JobStore.events(at: store.folder(id))
@@ -331,16 +362,16 @@ package actor InferenceService {
         return try status.page(events, query)
     }
 
-    package func status(_ query: StatusQuery) async throws -> JobStatus {
+    public func status(_ query: StatusQuery) async throws -> JobStatus {
         try query.validate()
         let disk = try storage()
-        if connection == "cli", active == nil, !blocked.contains(query.job_id) {
-            try recover(disk.header(query.job_id), from: disk)
+        if recovery == .requestedOnly, active == nil, !blocked.contains(query.jobID) {
+            try recover(disk.header(query.jobID), from: disk)
             pump()
         }
         let first = try page(query, store: disk)
-        guard let wait = query.wait_ms, wait > 0, first.events.isEmpty, !first.state.finished else { return first }
-        let id = query.job_id
+        guard let wait = query.waitMilliseconds, wait > 0, first.events.isEmpty, !first.state.finished else { return first }
+        let id = query.jobID
         let token = UUID()
         let timer = Task {
             do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
@@ -367,7 +398,7 @@ package actor InferenceService {
         }
     }
 
-    package func cancel(_ id: String) async throws -> JobStatus {
+    public func cancel(_ id: String) async throws -> JobStatus {
         let disk = try storage()
         var header = try disk.header(id)
         if header.status.state.finished { return header.status }
@@ -386,7 +417,7 @@ package actor InferenceService {
         return try disk.header(id).status
     }
 
-    package func shutdown() async {
+    public func shutdown() async {
         closing = true
         idle?.cancel()
         for id in Array(waiters.keys) { wake(id) }

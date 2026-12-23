@@ -1,5 +1,6 @@
 import Foundation
 import IrodoriCommand
+import IrodoriJobs
 
 func start(_ args: [String]) async throws {
     configureCommandPrecision()
@@ -11,8 +12,8 @@ func start(_ args: [String]) async throws {
     }
     let options = try Options(args, extra: ["listen", "idle-seconds", "queue-limit"])
     let listener = try options.flags["listen"].map(LocalSocket.Listener.init)
-    let service = InferenceService(options, connection: listener == nil ? "stdio" : "unix")
-    if listener == nil { try await service.prepareStdio() }
+    let service = InferenceService(options.configuration)
+    if listener == nil { try await service.recoverIfAvailable() }
     else { try await service.startJobs() }
     do {
         if let listener {

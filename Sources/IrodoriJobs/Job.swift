@@ -2,44 +2,45 @@ import CryptoKit
 import Foundation
 import IrodoriKit
 
-package struct StatusQuery: Codable, Sendable {
-    package var job_id: String
-    package var after, limit, wait_ms: Int?
-    package init(_ id: String, after: Int? = nil, limit: Int? = nil, wait: Int? = nil) {
-        job_id = id
+public struct StatusQuery: Codable, Sendable {
+    public var jobID: String
+    public var after, limit, waitMilliseconds: Int?
+    public init(_ id: String, after: Int? = nil, limit: Int? = nil, wait: Int? = nil) {
+        jobID = id
         self.after = after
         self.limit = limit
-        wait_ms = wait
+        waitMilliseconds = wait
     }
 
     func validate() throws {
         guard (0...Plans.maxItems).contains(after ?? 0), (1...128).contains(limit ?? 32),
-              (0...30000).contains(wait_ms ?? 0) else {
-            throw Usage("Expected a nonnegative cursor, limit 1...128 and wait_ms 0...30000")
+              (0...30000).contains(waitMilliseconds ?? 0) else {
+            throw JobIssue("Expected a nonnegative cursor, limit 1...128 and wait_ms 0...30000")
         }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case after, limit
+        case jobID = "job_id"
+        case waitMilliseconds = "wait_ms"
     }
 }
 
-package struct JobID: Codable, Sendable {
-    package let job_id: String
-    package init(_ id: String) { job_id = id }
-}
+public enum JobState: String, Codable, Sendable {
+    case queued, running, cancelling, completed, completedWithErrors = "completed_with_errors", failed, cancelled, blocked
 
-package enum JobState: String, Codable, Sendable {
-    case queued, running, cancelling, completed, completed_with_errors, failed, cancelled, blocked
-
-    package var finished: Bool {
+    public var finished: Bool {
         switch self {
         case .queued, .running, .cancelling: false
-        case .completed, .completed_with_errors, .failed, .cancelled, .blocked: true
+        case .completed, .completedWithErrors, .failed, .cancelled, .blocked: true
         }
     }
 }
 
-package struct JobError: Codable, Sendable {
-    package let code: String
-    package let message: String
-    package let retryable: Bool
+public struct JobError: Codable, Sendable {
+    public let code: String
+    public let message: String
+    public let retryable: Bool
 
     static func inference(_ error: Error) -> Self {
         let message = error.localizedDescription
@@ -57,35 +58,41 @@ package struct JobError: Codable, Sendable {
     }
 }
 
-package struct JobEvent: Codable, Sendable {
-    package enum State: String, Codable, Sendable { case ready, failed, cancelled }
-    package let seq: Int
-    package let index: Int
-    package let line_id, take_id: String
-    package let id: String?
-    package let state: State
-    package let file: String?
-    package let frames: Int?
-    package let error: JobError?
+public struct JobEvent: Codable, Sendable {
+    public enum State: String, Codable, Sendable { case ready, failed, cancelled }
+    public let seq: Int
+    public let index: Int
+    public let lineID, takeID: String
+    public let id: String?
+    public let state: State
+    public let file: String?
+    public let frames: Int?
+    public let error: JobError?
+
+    private enum CodingKeys: String, CodingKey {
+        case seq, index, id, state, file, frames, error
+        case lineID = "line_id"
+        case takeID = "take_id"
+    }
 }
 
-package struct JobStatus: Codable, Sendable {
-    package let job_id: String
-    package let request_id, parent_job_id, retry_of: String?
-    package let directory, results: String
-    package var manifest: String?
-    package let total, sample_rate: Int
-    package let mode: BatchMode
-    package let order: JobOrder
-    package var state: JobState
-    package var ready = 0, failed = 0, cancelled = 0
-    package var error: JobError?
-    package var next_cursor = 0
-    package var has_more = false
-    package var events = [JobEvent]()
+public struct JobStatus: Codable, Sendable {
+    public let jobID: String
+    public let requestID, parentJobID, retryOf: String?
+    public let directory, results: String
+    public var manifest: String?
+    public let total, sampleRate: Int
+    public let mode: BatchMode
+    public let order: JobOrder
+    public var state: JobState
+    public var ready = 0, failed = 0, cancelled = 0
+    public var error: JobError?
+    public var nextCursor = 0
+    public var hasMore = false
+    public var events = [JobEvent]()
 
     mutating func record(_ event: JobEvent) {
-        has_more = true
+        hasMore = true
         switch event.state {
         case .ready: ready += 1
         case .failed: failed += 1
@@ -95,28 +102,39 @@ package struct JobStatus: Codable, Sendable {
 
     func page(_ log: [JobEvent], _ query: StatusQuery) throws -> Self {
         let start = query.after ?? 0
-        guard start <= log.count else { throw Usage("Cursor is beyond the end of this job's event log") }
+        guard start <= log.count else { throw JobIssue("Cursor is beyond the end of this job's event log") }
         let end = min(start + (query.limit ?? 32), log.count)
         var page = self
-        page.next_cursor = end
-        page.has_more = end < log.count
+        page.nextCursor = end
+        page.hasMore = end < log.count
         page.events = Array(log[start..<end])
         return page
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case directory, results, manifest, total, mode, order, state, ready, failed, cancelled, error, events
+        case jobID = "job_id"
+        case requestID = "request_id"
+        case parentJobID = "parent_job_id"
+        case retryOf = "retry_of"
+        case sampleRate = "sample_rate"
+        case nextCursor = "next_cursor"
+        case hasMore = "has_more"
     }
 }
 
 struct Take: Codable, Sendable {
-    let line_id, take_id: String
+    let lineID, takeID: String
     let source: Line
-    let speaker_version: String?
+    let speakerVersion: String?
     let effective: SpeechRequest?
     let error: JobError?
 
-    init(_ line: Line, at index: Int, options: Options) {
+    init(_ line: Line, at index: Int, options: ServiceConfiguration) {
         source = line
-        line_id = line.line_id ?? line.id ?? String(index)
-        take_id = line.take_id ?? "A"
-        speaker_version = line.speaker.flatMap { options.speakerVersions[$0] }
+        lineID = line.lineID ?? line.id ?? String(index)
+        takeID = line.takeID ?? "A"
+        speakerVersion = line.speaker.flatMap { options.speakerVersions[$0] }
         do {
             let request = try line.resolve(in: options)
             try request.validate(options.engine)
@@ -127,15 +145,22 @@ struct Take: Codable, Sendable {
             effective = nil
         }
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case source, effective, error
+        case lineID = "line_id"
+        case takeID = "take_id"
+        case speakerVersion = "speaker_version"
+    }
 }
 
 struct Configuration: Codable, Sendable, Equatable {
-    let model_revision, precision: String
+    let modelRevision, precision: String
     let decoder: AudioDecoder
     let bindings: String
 
-    init(options: Options, lines: [Line]) throws {
-        model_revision = options.revision
+    init(options: ServiceConfiguration, lines: [Line]) throws {
+        modelRevision = options.modelRevision
         precision = options.precision
         decoder = options.engine.decoder
         // Only the aliases in this plan participate. A revision change is
@@ -159,6 +184,11 @@ struct Configuration: Codable, Sendable, Equatable {
         }
         bindings = try JobJSON.key(aliases)
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case precision, decoder, bindings
+        case modelRevision = "model_revision"
+    }
 }
 
 struct JobPlan: Codable, Sendable {
@@ -166,24 +196,24 @@ struct JobPlan: Codable, Sendable {
     let mode: BatchMode
     let order: JobOrder
     let analyze: Bool
-    let parent_job_id, retry_of: String?
+    let parentJobID, retryOf: String?
     let items: [Take]
 
-    init(_ request: Submission, lines: [Line], options: Options) throws {
-        guard (1...Plans.maxItems).contains(lines.count) else { throw Usage("Expected 1...4096 items") }
+    init(_ request: Submission, lines: [Line], options: ServiceConfiguration) throws {
+        guard (1...Plans.maxItems).contains(lines.count) else { throw JobIssue("Expected 1...4096 items") }
         configuration = try Configuration(options: options, lines: lines)
         mode = request.mode ?? options.mode
         order = request.order ?? .input
         analyze = request.analyze ?? false
-        parent_job_id = request.parent_job_id
-        retry_of = request.retry_of
+        parentJobID = request.parentJobID
+        retryOf = request.retryOf
         var identities = Set<[String]>()
         items = try lines.enumerated().map { index, line in
             let item = Take(line, at: index, options: options)
-            let key = [item.line_id, item.take_id]
+            let key = [item.lineID, item.takeID]
             guard key.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 }),
                   identities.insert(key).inserted else {
-                throw Usage("Each (line_id, take_id) pair must be unique and nonempty, up to 128 bytes each")
+                throw JobIssue("Each (line_id, take_id) pair must be unique and nonempty, up to 128 bytes each")
             }
             return item
         }
@@ -205,6 +235,12 @@ struct JobPlan: Codable, Sendable {
             }
         }
         return groups.flatMap { $0 }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case configuration, mode, order, analyze, items
+        case parentJobID = "parent_job_id"
+        case retryOf = "retry_of"
     }
 }
 

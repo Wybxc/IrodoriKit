@@ -2,10 +2,11 @@ import Darwin
 import Dispatch
 import Foundation
 import IrodoriCommand
+import IrodoriJobs
 import MCP
 
 func serveStdio(_ service: InferenceService, output: Int32) async throws {
-    let server = await makeServer(service)
+    let server = await makeServer(service, connection: "stdio")
     let transport = StdioTransport(output: .init(rawValue: output))
     try await server.start(transport: transport)
     try await server.waitUntilFinished()
@@ -74,7 +75,7 @@ func listen(_ listener: LocalSocket.Listener, service: InferenceService) async {
         case .open(let peer):
             guard clients.count < 32 else { close(peer); continue }
             clients[peer] = Task {
-                let server = await makeServer(service)
+                let server = await makeServer(service, connection: "unix")
                 let transport = StdioTransport(input: .init(rawValue: peer), output: .init(rawValue: peer))
                 do {
                     try await server.start(transport: transport)

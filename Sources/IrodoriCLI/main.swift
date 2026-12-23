@@ -1,5 +1,6 @@
 import Foundation
 import IrodoriCommand
+import IrodoriJobs
 import IrodoriKit
 
 let usage = """
@@ -112,8 +113,8 @@ private struct Invocation {
         }
         var line = Line(text: try required("text"))
         line.id = flags["id"]
-        line.line_id = flags["line-id"]
-        line.take_id = flags["take-id"]
+        line.lineID = flags["line-id"]
+        line.takeID = flags["take-id"]
         line.speaker = flags["speaker"]
         line.reading = flags["reading"]
         line.voice = flags["voice"]
@@ -129,9 +130,9 @@ private struct Invocation {
         var request = Submission()
         request.items = try flags["input"].map(read)
         request.plan = flags["plan"]
-        request.request_id = flags["request-id"]
-        request.parent_job_id = flags["parent-job-id"]
-        request.retry_of = flags["retry-of"]
+        request.requestID = flags["request-id"]
+        request.parentJobID = flags["parent-job-id"]
+        request.retryOf = flags["retry-of"]
         request.mode = mode
         request.order = try flags["order"].map {
             guard let value = JobOrder(rawValue: $0) else { throw Usage("Use --order input or adapter") }
@@ -150,8 +151,8 @@ private struct Invocation {
                     try write(Record(type: "event", job_id: id, event: event))
                 }
             }
-            cursor = page.next_cursor
-            if page.state.finished && !page.has_more {
+            cursor = page.nextCursor
+            if page.state.finished && !page.hasMore {
                 page.events = []
                 if stream { try write(Record(type: "summary", job_id: id, job: page)) }
                 else { try write(page) }
@@ -169,8 +170,8 @@ private struct Invocation {
         case .run, .submit:
             let receipt = try await endpoint.submit(submission())
             if command == .submit { try write(receipt); return 0 }
-            if stream { try write(Record(type: "submitted", job_id: receipt.job_id, job: receipt)) }
-            return try await follow(receipt.job_id, on: endpoint)
+            if stream { try write(Record(type: "submitted", job_id: receipt.jobID, job: receipt)) }
+            return try await follow(receipt.jobID, on: endpoint)
         case .wait, .resume:
             return try await follow(required("job-id"), on: endpoint)
         case .cancel:
@@ -182,7 +183,7 @@ private struct Invocation {
             let query = try StatusQuery(required("job-id"), after: number("after"), limit: number("limit"),
                                         wait: number("wait-ms"))
             if flags["connect"] == nil {
-                guard query.wait_ms == nil else { throw Usage("Use --connect for long polling") }
+                guard query.waitMilliseconds == nil else { throw Usage("Use --connect for long polling") }
                 try write(InferenceService.offlineStatus(query, output: options.output))
             } else { try await write(endpoint.status(query)) }
         }

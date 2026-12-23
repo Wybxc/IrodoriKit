@@ -15,7 +15,7 @@ struct JobHeader: Codable, Sendable {
 final class JobStore {
     struct InUse: LocalizedError {
         var errorDescription: String? {
-            "Another process owns this job store. Use --connect to share it or choose a different --output."
+            "Another process owns this job store. Connect to the running service or choose another output directory."
         }
     }
     let root: URL
@@ -30,7 +30,7 @@ final class JobStore {
                       O_CLOEXEC | O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW, 0o600)
         guard fd >= 0 else {
             if errno == EWOULDBLOCK { throw InUse() }
-            throw Usage("Cannot open the job store for writing")
+            throw JobIssue("Cannot open the job store for writing")
         }
         lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         for name in try FileManager.default.contentsOfDirectory(atPath: root.path) where Self.isID(name) {
@@ -39,7 +39,7 @@ final class JobStore {
             guard FileManager.default.fileExists(atPath: file.path) else { continue }
             let header = try JobJSON.read(JobHeader.self, file)
             headers[name] = header
-            if let request = header.status.request_id { requests[request] = name }
+            if let request = header.status.requestID { requests[request] = name }
         }
     }
 
@@ -48,7 +48,7 @@ final class JobStore {
     }
 
     func header(_ id: String) throws -> JobHeader {
-        guard let header = headers[id] else { throw Usage("Unknown job_id") }
+        guard let header = headers[id] else { throw JobIssue("Unknown job_id") }
         return header
     }
 
@@ -60,16 +60,16 @@ final class JobStore {
     }
 
     func save(_ header: JobHeader) throws {
-        let id = header.status.job_id
+        let id = header.status.jobID
         try JobJSON.write(header, to: folder(id).appending(path: "state.json"))
         headers[id] = header
-        if let name = header.status.request_id { requests[name] = id }
+        if let name = header.status.requestID { requests[name] = id }
     }
 
     /// A full disk can prevent even the last state file from being updated.
     /// Live readers must still see the failure and stop waiting.
     func recordStorageFailure(_ header: JobHeader) {
-        headers[header.status.job_id] = header
+        headers[header.status.jobID] = header
         try? save(header)
     }
 
@@ -83,9 +83,9 @@ final class JobStore {
         try JobJSON.write(plan, to: dir.appending(path: "plan.json"))
         try Data().write(to: log, options: .withoutOverwriting)
         let decoder = plan.configuration.decoder
-        let status = JobStatus(job_id: id, request_id: requestID, parent_job_id: plan.parent_job_id,
-                               retry_of: plan.retry_of, directory: dir.path, results: log.path,
-                               total: plan.items.count, sample_rate: decoder.sampleRate,
+        let status = JobStatus(jobID: id, requestID: requestID, parentJobID: plan.parentJobID,
+                               retryOf: plan.retryOf, directory: dir.path, results: log.path,
+                               total: plan.items.count, sampleRate: decoder.sampleRate,
                                mode: plan.mode.resolved(for: decoder, count: plan.items.count),
                                order: plan.order, state: .queued)
         let header = JobHeader(created: Date().timeIntervalSince1970, key: key, status: status)
@@ -108,8 +108,8 @@ final class JobStore {
 
     static func read(output: URL, query: StatusQuery) throws -> JobStatus {
         try query.validate()
-        guard isID(query.job_id) else { throw Usage("Invalid job_id") }
-        let dir = output.appending(path: "jobs").appending(path: query.job_id)
+        guard isID(query.jobID) else { throw JobIssue("Invalid job_id") }
+        let dir = output.appending(path: "jobs").appending(path: query.jobID)
         var status = try JobJSON.read(JobHeader.self, dir.appending(path: "state.json")).status
         let events = try events(at: dir)
         if !status.state.finished { status.recount(events) }
@@ -122,21 +122,28 @@ extension JobStatus {
         ready = 0
         failed = 0
         cancelled = 0
-        has_more = false
+        hasMore = false
         for event in events { record(event) }
     }
 }
 
 private struct ClipDetail: Encodable {
-    let job_id: String
+    let jobID: String
     let index: Int
     let take: Take
     let configuration: Configuration
     let precision: String
-    let normalized_text: String
-    let sample_rate, frames: Int
+    let normalizedText: String
+    let sampleRate, frames: Int
     let metrics: InferenceMetrics
     let analysis: ClipAnalysis?
+
+    private enum CodingKeys: String, CodingKey {
+        case index, take, configuration, precision, frames, metrics, analysis
+        case jobID = "job_id"
+        case normalizedText = "normalized_text"
+        case sampleRate = "sample_rate"
+    }
 }
 
 /// A single writable journal per active job. A record is the commit point:
@@ -164,10 +171,10 @@ final class Journal {
         let stem = String(format: "%04d", index)
         let name = stem + ".wav"
         let take = plan.items[index]
-        let detail = ClipDetail(job_id: header.status.job_id, index: index, take: take,
+        let detail = ClipDetail(jobID: header.status.jobID, index: index, take: take,
                                 configuration: plan.configuration, precision: speech.metrics.precision,
-                                normalized_text: speech.normalizedText,
-                                sample_rate: speech.sampleRate, frames: speech.samples.count,
+                                normalizedText: speech.normalizedText,
+                                sampleRate: speech.sampleRate, frames: speech.samples.count,
                                 metrics: speech.metrics,
                                 analysis: plan.analyze ? ClipAnalysis(speech, text: speech.normalizedText) : nil)
         try speech.wav().write(to: dir.appending(path: name), options: .atomic)
@@ -178,7 +185,7 @@ final class Journal {
     func append(_ index: Int, state: JobEvent.State, name: String? = nil,
                 frames: Int? = nil, error: JobError? = nil) throws {
         let item = plan.items[index]
-        let event = JobEvent(seq: events.count + 1, index: index, line_id: item.line_id, take_id: item.take_id,
+        let event = JobEvent(seq: events.count + 1, index: index, lineID: item.lineID, takeID: item.takeID,
                              id: item.source.id, state: state, file: name, frames: frames, error: error)
         var bytes = try JobJSON.data(event)
         bytes.append(10)
@@ -200,8 +207,8 @@ final class Journal {
         header.status.manifest = url.path
         var manifest = header.status
         manifest.events = events.sorted { $0.index < $1.index }
-        manifest.next_cursor = events.count
-        manifest.has_more = false
+        manifest.nextCursor = events.count
+        manifest.hasMore = false
         try JobJSON.write(manifest, to: url)
         try store.save(header)
     }

@@ -6,14 +6,15 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "IrodoriKit", targets: ["IrodoriKit"]),
+        .library(name: "IrodoriJobs", targets: ["IrodoriJobs"]),
         .executable(name: "irodori", targets: ["IrodoriCLI"]),
         .executable(name: "irodori-bench", targets: ["IrodoriBenchmark"]),
         .executable(name: "irodori-mcp", targets: ["IrodoriMCP"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/ml-explore/mlx-swift.git", exact: "0.33.0"),
-        .package(url: "https://github.com/huggingface/swift-transformers.git", exact: "1.4.0"),
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", exact: "1.0.0"),
+        .package(url: "https://github.com/ml-explore/mlx-swift.git", .upToNextMinor(from: "0.33.0")),
+        .package(url: "https://github.com/huggingface/swift-transformers.git", .upToNextMinor(from: "1.4.0")),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", .upToNextMinor(from: "1.0.0")),
     ],
     targets: [
         .target(name: "IrodoriKit", dependencies: [
@@ -22,19 +23,22 @@ let package = Package(
             .product(name: "Hub", package: "swift-transformers"),
             .product(name: "Tokenizers", package: "swift-transformers"),
         ]),
-        .target(name: "IrodoriCommand", dependencies: ["IrodoriKit"]),
+        .target(name: "IrodoriJobs", dependencies: ["IrodoriKit"]),
+        .target(name: "IrodoriCommand", dependencies: ["IrodoriKit", "IrodoriJobs"],
+                path: "Sources/IrodoriCLI/Command"),
         .executableTarget(name: "IrodoriCLI", dependencies: [
-            "IrodoriCommand", "IrodoriKit", .product(name: "MCP", package: "swift-sdk"),
-        ]),
+            "IrodoriCommand", "IrodoriKit", "IrodoriJobs", .product(name: "MCP", package: "swift-sdk"),
+        ], exclude: ["Command"]),
         .executableTarget(name: "IrodoriBenchmark", dependencies: ["IrodoriCommand", "IrodoriKit"],
                           path: "Benchmarks",
                           exclude: ["lines.json", "twins.json", "short-long.json", "long-short.json", "README.md"],
                           sources: ["main.swift"]),
         .executableTarget(name: "IrodoriMCP", dependencies: [
-            "IrodoriCommand", "IrodoriKit", .product(name: "MCP", package: "swift-sdk"),
+            "IrodoriCommand", "IrodoriKit", "IrodoriJobs", .product(name: "MCP", package: "swift-sdk"),
         ]),
         .testTarget(name: "IrodoriKitTests", dependencies: [
-            "IrodoriKit", "IrodoriCommand", .product(name: "MLX", package: "mlx-swift"),
+            "IrodoriKit", .product(name: "MLX", package: "mlx-swift"),
         ]),
+        .testTarget(name: "IrodoriJobsTests", dependencies: ["IrodoriJobs", "IrodoriKit"]),
     ]
 )
