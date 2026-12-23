@@ -49,7 +49,11 @@ final class JobStore {
     }
 
     func header(_ id: String) throws -> JobHeader {
-        guard let header = headers[id] else { throw JobIssue("Unknown job_id") }
+        guard var header = headers[id] else { throw JobIssue("Unknown job_id") }
+        if header.status.modelRevision == nil {
+            header.status.recoverRevision(in: folder(id))
+            headers[id] = header
+        }
         return header
     }
 
@@ -84,7 +88,8 @@ final class JobStore {
         try JobJSON.write(plan, to: dir.appending(path: "plan.json"))
         try Data().write(to: log, options: .withoutOverwriting)
         let decoder = plan.configuration.decoder
-        let status = JobStatus(modelID: plan.configuration.modelID, jobID: id,
+        let status = JobStatus(modelID: plan.configuration.modelID, modelRevision: plan.configuration.modelRevision,
+                               jobID: id,
                                requestID: requestID, parentJobID: plan.parentJobID,
                                retryOf: plan.retryOf, directory: dir.path, results: log.path,
                                total: plan.items.count, sampleRate: decoder.sampleRate,
@@ -114,6 +119,7 @@ final class JobStore {
         guard isID(query.jobID) else { throw JobIssue("Invalid job_id") }
         let dir = output.appending(path: "jobs").appending(path: query.jobID)
         var status = try JobJSON.read(JobHeader.self, dir.appending(path: "state.json")).status
+        if status.modelRevision == nil { status.recoverRevision(in: dir) }
         let events = try events(at: dir)
         if !status.state.finished { status.recount(events) }
         return try status.page(events, query)
@@ -121,6 +127,13 @@ final class JobStore {
 }
 
 extension JobStatus {
+    /// Older receipts predate model_revision. Consult the saved plan only
+    /// when such a receipt is requested, without changing historical files.
+    fileprivate mutating func recoverRevision(in directory: URL) {
+        modelRevision = try? JobJSON.read(JobPlan.self, directory.appending(path: "plan.json"))
+            .configuration.modelRevision
+    }
+
     mutating func recount(_ events: [JobEvent]) {
         ready = 0
         failed = 0

@@ -4,8 +4,8 @@ import IrodoriJobs
 import IrodoriKit
 
 let usage = """
-irodori info [--model-id ID]
-irodori load-model --connect SOCKET (--model-id ID | --path PATH) [--revision LABEL]
+irodori info [--model-id ID]                List models and service state, or inspect one ID
+irodori register-model --connect SOCKET --path PATH [--revision LABEL]
 irodori doctor                              Check local setup without loading weights
 irodori prepare decoder --input DIR [--type standard|fast] [--output DIR | --models DIR]
 irodori prepare encoder --input DIR [--output DIR | --models DIR]
@@ -34,12 +34,12 @@ irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen
 """
 
 private enum Command: String {
-    case loadModel = "load-model", info, doctor, speak, batch, run, submit, status, wait, resume, cancel, picks
+    case registerModel = "register-model", info, doctor, speak, batch, run, submit, status, wait, resume, cancel, picks
 
     var flags: Set<String> {
         switch self {
         case .info: ["connect", "model-id"]
-        case .loadModel: ["connect", "model-id", "path", "revision"]
+        case .registerModel: ["connect", "path", "revision"]
         case .doctor: ["model-id"]
         case .speak: ["connect", "model-id", "text", "reading", "id", "speaker", "line-id", "take-id",
                       "voice", "ref", "style", "lora", "seed", "seconds", "out", "play"]
@@ -74,14 +74,14 @@ private struct Invocation {
         guard let name = args.first, let action = Command(rawValue: name) else { throw Usage(usage) }
         command = action
         options = try Options(Array(args.dropFirst()), extra: action.flags,
-                              inspectInstallation: action == .info || action == .doctor)
+                              inspectInstallation: action == .doctor)
         output = try reserveJSONOutput()
         if flags["connect"] != nil {
             let local = Set(options.flags.keys).subtracting(action.flags).subtracting(["mode"])
             guard local.isEmpty && !options.hasRegistrations else {
                 throw Usage("Configure models, aliases, plans and output on the server when using --connect")
             }
-        } else if [.loadModel, .submit, .wait, .cancel].contains(action) {
+        } else if [.registerModel, .submit, .wait, .cancel].contains(action) {
             throw Usage("\(action.rawValue) requires --connect SOCKET. Use run or resume for local rendering.")
         }
         guard ["jsonl", "json"].contains(flags["format"] ?? "jsonl") else {
@@ -177,10 +177,10 @@ private struct Invocation {
         switch command {
         case .info:
             try await write(endpoint.info(options))
-        case .loadModel:
-            let path = flags["path"].map { URL(fileURLWithPath: $0).standardizedFileURL.path }
-            let request = LoadModel(modelID: flags["model-id"], path: path, revision: flags["revision"])
-            try await write(endpoint.loadModel(request))
+        case .registerModel:
+            let path = URL(fileURLWithPath: try required("path")).standardizedFileURL.path
+            let request = RegisterModel(path: path, revision: flags["revision"])
+            try await write(endpoint.registerModel(request))
         case .doctor:
             let target = try options.selected
             let report = target.engine.inspect()

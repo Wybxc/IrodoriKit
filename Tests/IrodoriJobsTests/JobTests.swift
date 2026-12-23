@@ -79,21 +79,49 @@ private func finished(_ id: String, on service: InferenceService) async throws -
     }
 }
 
+/// A header and local assets sufficient for inspection, with no tensor data.
+private func checkpoint(in dir: URL) throws -> URL {
+    let folder = dir.appending(path: "preview")
+    let files = ["preview/tokenizer/tokenizer.json", "preview/tokenizer/tokenizer_config.json"] +
+        CodecAssets.standard.graphs.flatMap { graph in
+            ["coremldata.bin", "model.mil", "weights/weight.bin"].map { "\(graph).mlmodelc/\($0)" }
+        }
+    for name in files {
+        let file = dir.appending(path: name)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: file)
+    }
+    let header = Data(#"""
+        {"__metadata__":{"config_json":"{\"prefix_dim\":768}","text_encoder_config_json":"{}"},
+         "in_proj.weight":{"dtype":"F16","shape":[1280,32]},"out_proj.weight":{"shape":[32,1280]}}
+        """#.utf8)
+    var bytes = withUnsafeBytes(of: UInt64(header.count).littleEndian) { Data($0) }
+    bytes.append(header)
+    let file = folder.appending(path: "model.safetensors")
+    try bytes.write(to: file, options: .atomic)
+    return file
+}
+
 @Test(.timeLimit(.minutes(1)))
 func queuedModelsStayBoundAcrossSwitchesAndRetries() async throws {
     let dir = try scratch()
     defer { try? FileManager.default.removeItem(at: dir) }
     let studio = FakeSpeechEngine(), preview = FakeSpeechEngine()
-    let named = ["studio": dir.appending(path: "a"), "preview": dir.appending(path: "b")]
+    let named = ["studio": dir.appending(path: "a")]
     let models = try ServiceModels(base: configuration(dir), named: named, defaultID: "studio")
     let service = InferenceService(models: models) { $0.model == named["studio"] ? studio : preview }
     let first = try await service.submit(.init(items: [.init(text: "一"), .init(text: "hold")]))
     #expect(try await service.status(.init(first.jobID, wait: 5000)).ready == 1)
-    let info = try await service.info(modelID: "preview")
-    #expect(!info.loaded && info.loadedModelID == "studio")
-    await #expect(throws: JobIssue.self) { try await service.loadModel("preview") }
+    let file = try checkpoint(in: dir)
+    let info = try await service.registerModel(at: file, revision: "r1")
+    let duplicate = try await service.registerModel(at: file.deletingLastPathComponent(), revision: "r1")
+    #expect(info.modelID == duplicate.modelID && info.modelVersion == "5")
+    let catalog = await service.info()
+    #expect(!info.loaded && catalog.service.loadedModelID == "studio" && catalog.service.busy)
+    #expect(catalog.models.map(\.modelID) == [info.modelID, "studio"])
     let items = [Line(text: "retry")]
-    let other = try await service.submit(.init(items: items, requestID: "r", modelID: "preview"))
+    let other = try await service.submit(.init(items: items, requestID: "r", modelID: info.modelID))
+    #expect(other.modelRevision == "r1")
     await #expect(throws: JobIssue.self) { try await service.submit(.init(items: items, requestID: "r")) }
     _ = try await service.cancel(first.jobID)
     #expect(try await finished(other.jobID, on: service).failed == 1)
@@ -103,10 +131,32 @@ func queuedModelsStayBoundAcrossSwitchesAndRetries() async throws {
         try await service.submit(.init(retryOf: other.jobID, modelID: "studio"))
     }
     let retry = try await service.submit(.init(retryOf: other.jobID))
-    #expect(try await finished(retry.jobID, on: service).modelID == "preview")
+    let completed = try await finished(retry.jobID, on: service)
+    #expect(completed.modelID == info.modelID && completed.modelRevision == "r1")
     #expect(await preview.rendered == ["retry", "retry"])
     #expect(await studio.rendered.last == "二")
     await service.shutdown()
+}
+
+@Test func checkpointReplacementCannotRebindAnIDOrResumeItsJob() async throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let config = try configuration(dir)
+    let file = try checkpoint(in: dir)
+    let service = InferenceService(config) { _ in FakeSpeechEngine() }
+    let initial = try await service.registerModel(at: file)
+    let job = try await service.submit(.init(items: [.init(text: "一"), .init(text: "hold")], modelID: initial.modelID))
+    #expect(try await service.status(.init(job.jobID, wait: 5000)).ready == 1)
+    _ = try checkpoint(in: dir) // Same size and path, replaced atomically.
+    await #expect(throws: JobIssue.self) { try await service.registerModel(at: file) }
+    await #expect(throws: JobIssue.self) { try await service.submit(.init(items: [.init(text: "二")], modelID: initial.modelID)) }
+    let replacement = try await service.registerModel(at: file, revision: "r2")
+    #expect(replacement.modelID != initial.modelID && !replacement.loaded)
+    await service.shutdown()
+    let restarted = InferenceService(config) { _ in FakeSpeechEngine() }
+    let blocked = try await restarted.status(.init(job.jobID))
+    #expect(blocked.state == .blocked && blocked.ready == 1)
+    await restarted.shutdown()
 }
 
 @Test func legacyPlansRequireOneMatchingTarget() throws {
@@ -173,7 +223,7 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     let engine = FakeSpeechEngine()
     let next = InferenceService(config, recovery: .requestedOnly) { _ in engine }
     try await next.recoverIfAvailable()
-    #expect(await next.info().jobStoreBusy)
+    #expect(await next.info().service.jobStoreBusy)
     await first.shutdown()
 
     let tail = try FileHandle(forWritingTo: URL(fileURLWithPath: job.results))
@@ -227,7 +277,7 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
         try Data("other".utf8).write(to: file, options: .atomic)
         let service = InferenceService(config) { _ in FakeSpeechEngine() }
         #expect(try await service.status(.init(id)).state == .blocked)
-        #expect(await !service.info().loaded)
+        #expect(await service.info().service.loadedModelID == nil)
         await service.shutdown()
         try original.write(to: file, options: .atomic)
     }

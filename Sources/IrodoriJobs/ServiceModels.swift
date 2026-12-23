@@ -72,25 +72,71 @@ public struct ServiceModels: Sendable {
 
     private func selectionIssue(_ message: String) -> JobIssue {
         let names = ids
-        let hint = names.isEmpty ? "No models registered. Load a local checkpoint path first."
+        let hint = names.isEmpty ? "No models registered. Register a local checkpoint path first."
             : "Available models: \(names.joined(separator: ", "))"
         return JobIssue("\(message) \(hint)")
     }
 
     /// Keep the path to the snapshot, even if model.safetensors is a symlink
     /// into a blob store. Sibling tokenizer and configuration files live there.
-    func local(_ url: URL, revision: String) throws -> ServiceConfiguration {
-        guard url.isFileURL, !revision.isEmpty else { throw JobIssue("Expected a local model and revision") }
+    private func local(_ url: URL, revision: String) throws -> ServiceConfiguration {
+        guard url.isFileURL, !revision.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw JobIssue("Expected a local model and nonempty revision")
+        }
         let file = url.standardizedFileURL
         let model = file.lastPathComponent == "model.safetensors" ? file.deletingLastPathComponent() : file
         let path = model.path
         let id = "path:" + (try JobJSON.key([path, revision])).prefix(24)
-        if let bound = bindings[id] { return bound }
+        if let bound = bindings[id] {
+            guard bound.sourcePath == path, bound.modelRevision == revision else {
+                throw JobIssue("A model ID cannot be rebound to a different checkpoint")
+            }
+            return bound
+        }
         return try base.binding(id, model: model, revision: revision, sourcePath: path)
     }
 
-    mutating func remember(_ target: ServiceConfiguration) {
-        bindings[target.modelID] = target
+    /// Keep discovered configurations and their cached headers for this service.
+    mutating func target(_ id: String?) throws -> ServiceConfiguration {
+        let target = try resolve(id)
+        try target.checkCheckpoint()
+        remember(target)
+        return target
+    }
+
+    mutating func summaries() -> [ModelSummary] {
+        ids.map { id in
+            do {
+                let model = try target(id)
+                let header = model.checkpoint
+                let issue = header.issue ?? header.missing.first.map { "Missing " + $0 }
+                return ModelSummary(modelID: id, revision: model.modelRevision, version: header.modelVersion,
+                                    precision: model.precision(for: header), issue: issue)
+            } catch {
+                let revision = bindings[id]?.modelRevision ?? revisions[id] ?? "local"
+                return ModelSummary(modelID: id, revision: revision, version: nil, precision: nil,
+                                    issue: error.localizedDescription)
+            }
+        }
+    }
+
+    /// Register only after the header and required local assets pass inspection.
+    /// This path never touches the engine slot, queue or idle timer.
+    mutating func register(_ url: URL, revision: String) throws -> ServiceConfiguration {
+        let target = try local(url, revision: revision)
+        try target.checkCheckpoint()
+        let report = target.assets
+        if let issue = report.issue { throw JobIssue("Cannot register model: \(issue)") }
+        if let missing = target.missingEngineAsset(in: report) {
+            throw JobIssue("Cannot register model: missing \(missing)")
+        }
+        try target.checkCheckpoint()
+        remember(target)
+        return target
+    }
+
+    private mutating func remember(_ target: ServiceConfiguration) {
+        if bindings[target.modelID] == nil { bindings[target.modelID] = target }
     }
 
     /// Named jobs must keep their original binding. For a legacy plan lacking
@@ -112,7 +158,8 @@ public struct ServiceModels: Sendable {
         var match: ServiceConfiguration?
         let lines = plan.items.map(\.source)
         for target in candidates {
-            if saved.modelVersion != nil, target.missingEngineAsset != nil { continue }
+            guard target.matches(plan.checkpointStamp) else { continue }
+            if saved.modelVersion != nil, target.missingEngineAsset(in: target.assets) != nil { continue }
             let current = try JobConfiguration(options: target, lines: lines)
             guard saved.matches(current) else { continue }
             guard match == nil else { return nil }

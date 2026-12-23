@@ -22,8 +22,8 @@ enum Endpoint: Sendable {
             _ = try await client.connect(transport: transport)
             // Older servers silently ignored unknown fields on synthesis tools.
             if options.flags["model-id"] != nil,
-               try await !client.listTools().tools.contains(where: { $0.name == "irodori_load_model" }) {
-                throw Usage("This server cannot select a model. Upgrade irodori-mcp before using --model-id.")
+               try await !client.listTools().tools.contains(where: { $0.name == "irodori_register_model" }) {
+                throw Usage("This server lacks model registration. Upgrade irodori-mcp before using --model-id.")
             }
             return .shared(client, fd)
         } catch {
@@ -42,30 +42,35 @@ enum Endpoint: Sendable {
         }
     }
 
-    private func call<T: Decodable>(_ client: Client, _ name: String, _ args: some Encodable) async throws -> T {
+    private func invoke(_ client: Client, _ name: String, _ args: some Encodable) async throws -> Value {
         let result = try await client.callTool(name: name, arguments: try Value(encoding: args).objectValue)
         guard !result.isError, let content = result.structuredContent else {
             throw Usage(result.content.compactMap(\.textValue).first ?? "The server returned no structured result")
         }
+        return content
+    }
+
+    private func call<T: Decodable>(_ client: Client, _ name: String, _ args: some Encodable) async throws -> T {
+        let content = try await invoke(client, name, args)
         return try JSONDecoder().decode(T.self, from: JSONEncoder().encode(content))
     }
 
-    func info(_ options: Options) async throws -> Inventory {
+    func info(_ options: Options) async throws -> Value {
         let id = options.flags["model-id"]
         switch self {
         case .local(let service):
-            let info: ServiceInfo
-            if let id { info = try await service.info(modelID: id) }
-            else { info = await service.info() }
-            return Inventory(info, connection: "cli", local: try? options.selected)
+            let inventory: Inventory
+            if let id { inventory = try await .model(service.info(modelID: id), local: options.selected) }
+            else { inventory = await .overview(service.info(), connection: "cli") }
+            return try Value(encoding: inventory)
         case .shared(let client, _):
-            return try await call(client, "irodori_info", id.map { ["model_id": $0] } ?? [:])
+            return try await invoke(client, "irodori_info", id.map { ["model_id": $0] } ?? [:])
         }
     }
 
-    func loadModel(_ request: LoadModel) async throws -> Inventory {
-        guard case .shared(let client, _) = self else { throw Usage("load-model requires --connect SOCKET") }
-        return try await call(client, "irodori_load_model", request)
+    func registerModel(_ request: RegisterModel) async throws -> Value {
+        guard case .shared(let client, _) = self else { throw Usage("register-model requires --connect SOCKET") }
+        return try await invoke(client, "irodori_register_model", request)
     }
 
     func run(_ batch: ShortBatch, single: Bool) async throws -> BatchResult {

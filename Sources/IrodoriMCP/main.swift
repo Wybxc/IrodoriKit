@@ -40,8 +40,9 @@ if args == ["--version"] {
     \(Options.help)
     \(Options.serviceHelp)
 
-    Use irodori_load_model with a local path or model_id, then pass its model_id to synthesis.
-    For expressive speech or a wordless reaction, check the target's delivery in irodori_info.
+    Use irodori_register_model with a local path and optional revision, even during inference.
+    Pass its model_id to synthesis. The service loads weights automatically.
+    For expressive speech or a wordless reaction, pass model_id to irodori_info to read delivery guidance.
     \(DeliveryGuide.documentation)
     """)
 } else {

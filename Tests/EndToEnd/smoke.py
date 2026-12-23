@@ -135,7 +135,8 @@ def installation(cli, root):
     assert not any(path.is_symlink() for path in prepared.rglob("*"))
     wide = Path("decoder_stage_2_2d_fixed_w768.mlmodelc/weights/weight.bin")
     assert (prepared / wide).read_bytes() == blob.read_bytes() and not (snapshot / "fp16" / wide).exists()
-    info = json.loads(subprocess.check_output([cli, "info"], env=env, cwd=root))
+    info = json.loads(subprocess.check_output(
+        [cli, "info", "--model", f"test={root / 'missing'}", "--model-id", "test"], env=env, cwd=root))
     assert Path(info["paths"]["codec"]).samefile(prepared)
     assert all(path.startswith("model/") for path in info["assets"]["missing"])
 
@@ -158,10 +159,10 @@ def main():
             assert "delivery.guide_url" in direct.init["instructions"]
             tools = direct.call("tools/list", {})["tools"]
             assert {t["name"] for t in tools} == {"irodori_" + name for name in
-                                                 ("info", "load_model", "speak", "batch", "submit", "status", "cancel")}
+                                                 ("info", "register_model", "speak", "batch", "submit", "status", "cancel")}
             info = direct.tool("info")
-            assert info["connection"] == "stdio" and not info["loaded"]
-            assert not info["model_ids"] and "default_model_id" not in info and "delivery" not in info
+            assert info["service"]["connection"] == "stdio" and info["service"]["loaded_model_id"] is None
+            assert not info["models"] and info["default_model_id"] is None and "delivery" not in info
         flags += ["--speakers", examples / "speakers.json", "--plans", examples]
         with listening([server, *flags], socket), Session(proxy) as client:
             def command(name, *options, expected=0):
@@ -170,23 +171,26 @@ def main():
                 return json.loads(result.stdout)
 
             info = command("info")
-            assert info["connection"] == "unix" and not info["loaded"]
+            state = info["service"]
+            assert state["connection"] == "unix" and state["loaded_model_id"] is None
             assert "tasks" in client.init["capabilities"]
             if args.models:
-                assert info["model_version"] == "5" and info["delivery"]["profile"] == "irodori-v5"
+                assert any(m["model_id"] == "fp16" and m["version"] == "5" for m in info["models"])
                 checkpoint = args.models.resolve() / "fp16" / "model.safetensors"
-                loaded = client.tool("load_model", path=str(checkpoint))
-                target = loaded["model_id"]
-                assert loaded["loaded"] and target != info["default_model_id"]
-                assert command("info", "--model-id", target)["loaded"]
+                detail = client.tool("register_model", path=str(checkpoint), revision="test")
+                target = detail["model_id"]
+                assert not detail["loaded"] and detail["delivery"]["profile"] == "irodori-v5"
+                assert command("register-model", "--path", checkpoint.parent, "--revision", "test") == detail
+                assert command("info", "--model-id", target) == detail
+                assert client.tool("info")["service"] == state
                 assert client.call("tools/list", {})["tools"] == tools
                 path = Path(tmp) / "test clip.wav"
                 result = command("speak", "--model-id", target, "--text", "こんにちは。", "--seconds", "1.5", "--out", path)
-                assert result["model_id"] == target
+                assert result["model_id"] == target and result["model_revision"] == "test"
                 clip = result["files"][0]
                 assert Path(clip["path"]).samefile(path)
                 with wave.open(clip["path"]) as audio:
-                    assert audio.getnframes() == clip["frames"] == int(info["sampleRate"] * 1.5)
+                    assert audio.getnframes() == clip["frames"] == int(state["sampleRate"] * 1.5)
                 items = json.loads((examples / "batch.json").read_text())
                 reply = client.call("tools/call", {
                     "name": "irodori_batch", "_meta": {"progressToken": "preview"},
@@ -198,10 +202,11 @@ def main():
                            m["params"]["progressToken"] == "preview" for m in client.notifications)
 
                 # Native cancellation stops the durable job. Losing a session only drops its observer.
-                key = task(client, items=[{"text": "また明日。", "seconds": 1.5}] * 16)
+                key = task(client, model_id=target, items=[{"text": "また明日。", "seconds": 1.5}] * 16)
                 job = task_job(client, key)
                 assert client.call("tasks/cancel", key)["status"] == "cancelled"
-                assert command("wait", "--job-id", job, "--format", "json", expected=2)["state"] == "cancelled"
+                stopped = command("wait", "--job-id", job, "--format", "json", expected=2)
+                assert stopped["state"] == "cancelled" and stopped["model_revision"] == "test"
                 with Session(proxy) as viewer:
                     job = task_job(viewer, task(viewer, plan="round.jsonl"))
                 takes = (examples / "round.jsonl").read_text().splitlines()

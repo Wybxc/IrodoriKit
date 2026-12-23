@@ -80,7 +80,7 @@ public struct JobEvent: Codable, Sendable {
 
 public struct JobStatus: Codable, Sendable {
     public internal(set) var schemaVersion: JobSchemaVersion? = .v1
-    public internal(set) var modelID: String?
+    public internal(set) var modelID, modelRevision: String?
     public let jobID: String
     public let requestID, parentJobID, retryOf: String?
     public let directory, results: String
@@ -119,6 +119,7 @@ public struct JobStatus: Codable, Sendable {
         case schemaVersion = "schema_version"
         case directory, results, manifest, total, mode, order, state, ready, failed, cancelled, error, events
         case modelID = "model_id"
+        case modelRevision = "model_revision"
         case jobID = "job_id"
         case requestID = "request_id"
         case parentJobID = "parent_job_id"
@@ -229,8 +230,9 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
 public struct JobPlan: Codable, Sendable {
     public internal(set) var schemaVersion: JobSchemaVersion? = .v1
     public internal(set) var configuration: JobConfiguration
-    // Only explicit path loads need a locator. Keep it out of receipts and clip metadata.
+    // Only path registrations need a locator. Keep it out of receipts and clip metadata.
     var modelPath: String?
+    var checkpointStamp: CheckpointStamp?
     public let mode: BatchMode
     public let order: JobOrder
     public let analyze: Bool
@@ -241,6 +243,7 @@ public struct JobPlan: Codable, Sendable {
         guard (1...Plans.maxItems).contains(lines.count) else { throw JobIssue("Expected 1...4096 items") }
         configuration = try JobConfiguration(options: options, lines: lines)
         modelPath = options.sourcePath
+        checkpointStamp = try options.checkCheckpoint()
         mode = request.mode ?? options.mode
         order = request.order ?? .input
         analyze = request.analyze ?? false
@@ -264,20 +267,24 @@ public struct JobPlan: Codable, Sendable {
         return try JobJSON.read(Self.self, output.appending(path: "jobs/\(jobID)/plan.json"))
     }
 
-    func requestKey(for version: JobSchemaVersion? = .v1, withoutModelID: Bool = false) throws -> String {
-        guard version == nil || withoutModelID else { return try JobJSON.key(self) }
+    /// Compare against the exact plan format used at submission. Earlier
+    /// multi-model previews included the ID but no checkpoint stamp.
+    func matchesRequest(_ header: JobHeader) throws -> Bool {
+        guard let key = header.key else { return false }
+        if try JobJSON.key(self) == key { return true }
         var legacy = self
-        legacy.schemaVersion = nil
-        legacy.configuration.modelID = nil
-        legacy.configuration.modelVersion = nil
-        legacy.modelPath = nil
-        if let version {
-            legacy.schemaVersion = version
-            return try JobJSON.key(legacy)
+        legacy.checkpointStamp = nil
+        if header.status.modelID == nil {
+            legacy.configuration.modelID = nil
+            legacy.configuration.modelVersion = nil
+            legacy.modelPath = nil
         }
-        legacy.configuration.revisions = nil
-        legacy.configuration.storagePrecision = nil
-        return try JobJSON.key(legacy)
+        if header.schema_version == nil {
+            legacy.schemaVersion = nil
+            legacy.configuration.revisions = nil
+            legacy.configuration.storagePrecision = nil
+        }
+        return try JobJSON.key(legacy) == key
     }
 
     func pending(excluding completed: Set<Int>) -> [Int] {
@@ -302,6 +309,7 @@ public struct JobPlan: Codable, Sendable {
         case schemaVersion = "schema_version"
         case configuration, mode, order, analyze, items
         case modelPath = "model_path"
+        case checkpointStamp = "checkpoint_stamp"
         case parentJobID = "parent_job_id"
         case retryOf = "retry_of"
     }

@@ -33,11 +33,14 @@ extension EngineOptions {
     }
 
     public func inspect() -> AssetReport {
-        let weights = checkpointFile
+        inspect(using: inspectCheckpoint())
+    }
+
+    /// The catalog can reuse the checkpoint header without walking the
+    /// service's decoder, tokenizer or voice assets for each listed model.
+    package func inspect(using checkpoint: AssetReport) -> AssetReport {
         let tokens = tokenizerDirectory
-        var missing = [String]()
-        let hasWeights = FileManager.default.isReadableFile(atPath: weights.path)
-        if !hasWeights { missing.append("model/" + weights.lastPathComponent) }
+        var missing = checkpoint.missing
         for file in ["tokenizer.json", "tokenizer_config.json"] {
             if !FileManager.default.isReadableFile(atPath: tokens.appending(path: file).path) {
                 missing.append("model/tokenizer/" + file)
@@ -58,17 +61,24 @@ extension EngineOptions {
                 }
             }
         }
-        guard hasWeights else {
-            return AssetReport(missing: missing, precision: nil, configuration: nil, issue: nil)
+        return AssetReport(missing: missing, precision: checkpoint.precision, configuration: checkpoint.configuration,
+                           issue: checkpoint.issue, modelVersion: checkpoint.modelVersion)
+    }
+
+    package func inspectCheckpoint() -> AssetReport {
+        let weights = checkpointFile
+        guard FileManager.default.isReadableFile(atPath: weights.path) else {
+            return AssetReport(missing: ["model/" + weights.lastPathComponent],
+                               precision: nil, configuration: nil, issue: nil)
         }
         do {
             let (precision, source, version) = try header(of: weights)
             let warning = precision == "bf16" && dtype == nil
                 ? "BF16 storage requires an explicit fp16 or fp32 runtime dtype" : nil
-            return AssetReport(missing: missing, precision: precision, configuration: source,
+            return AssetReport(missing: [], precision: precision, configuration: source,
                                issue: warning, modelVersion: version)
         } catch {
-            return AssetReport(missing: missing, precision: nil, configuration: nil, issue: error.localizedDescription)
+            return AssetReport(missing: [], precision: nil, configuration: nil, issue: error.localizedDescription)
         }
     }
 

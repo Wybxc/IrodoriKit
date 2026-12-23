@@ -28,25 +28,32 @@ package struct ShortBatch: Codable, Sendable {
     private enum CodingKeys: String, CodingKey { case items, mode, modelID = "model_id" }
 }
 
-package struct LoadModel: Codable, Sendable {
-    package let modelID, path, revision: String?
+package struct RegisterModel: Codable, Sendable {
+    package let path: String
+    package let revision: String?
 
-    package init(modelID: String?, path: String?, revision: String? = nil) {
-        self.modelID = modelID
+    package init(path: String, revision: String? = nil) {
         self.path = path
         self.revision = revision
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case modelID = "model_id", path, revision = "model_revision"
+    package init(from decoder: Decoder) throws {
+        // The SDK decodes arguments without enforcing additionalProperties.
+        // Never drop a misspelled revision or accept a caller-assigned ID.
+        enum Keys: String, CodingKey { case path, revision, modelID = "model_id", modelRevision = "model_revision" }
+        let fields = try decoder.container(keyedBy: Keys.self)
+        guard !fields.contains(.modelID), !fields.contains(.modelRevision) else {
+            throw Usage("Register with path and optional revision. The service assigns the model_id.")
+        }
+        path = try fields.decode(String.self, forKey: .path)
+        revision = try fields.decodeIfPresent(String.self, forKey: .revision)
     }
 
-    package func load(on service: InferenceService) async throws -> ServiceInfo {
-        if let modelID, path == nil, revision == nil { return try await service.loadModel(modelID) }
-        guard modelID == nil, let path, path.hasPrefix("/"), !path.utf8.contains(0) else {
-            throw Usage("Supply either model_id or an absolute local path. model_revision applies only to path.")
+    package func register(on service: InferenceService) async throws -> ModelInfo {
+        guard path.hasPrefix("/"), !path.utf8.contains(0) else {
+            throw Usage("Supply an absolute local checkpoint path on the server's Mac.")
         }
-        return try await service.loadModel(at: URL(fileURLWithPath: path), revision: revision ?? "local")
+        return try await service.registerModel(at: URL(fileURLWithPath: path), revision: revision ?? "local")
     }
 }
 
@@ -55,49 +62,46 @@ package struct JobID: Codable, Sendable {
     package init(_ id: String) { job_id = id }
 }
 
-/// Keep the established flat CLI/MCP response while the service has no transport.
-package struct Inventory: Codable, Sendable {
+/// The public protocol has two shapes. An overview carries service state and
+/// compact model entries. Details describe exactly one model, even on registration.
+package enum Inventory: Encodable, Sendable {
     package static let shortLimit = 32
-    let info: ServiceInfo
-    let connection: String
-    let maxBatch: Int
-    let paths: [String: String]?
-    let delivery: DeliveryGuide?
+    case overview(ServiceInfo, connection: String)
+    case model(ModelInfo, local: ServiceConfiguration? = nil)
 
-    package init(_ info: ServiceInfo, connection: String, local: ServiceConfiguration? = nil) {
-        self.info = info
-        self.connection = connection
-        maxBatch = Self.shortLimit
-        delivery = DeliveryGuide.forVersion(info.modelVersion)
-        paths = local.map { config in
-            let engine = config.engine
-            return [
-                "model": engine.checkpointFile.path,
-                "tokenizer": engine.tokenizerDirectory.path,
-                "codec": CodecAssets(engine.decoder).folder(in: engine.codec).path,
-                "encoder": engine.referenceEncoder.map { CodecAssets.reference.folder(in: $0).path },
-                "output": config.output.path,
-            ].compactMapValues { $0 }
-        }
-    }
-
-    private enum CodingKeys: CodingKey { case connection, maxBatch, paths, delivery }
-
-    package init(from decoder: Decoder) throws {
-        info = try ServiceInfo(from: decoder)
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        connection = try values.decode(String.self, forKey: .connection)
-        maxBatch = try values.decode(Int.self, forKey: .maxBatch)
-        paths = try values.decodeIfPresent([String: String].self, forKey: .paths)
-        delivery = try values.decodeIfPresent(DeliveryGuide.self, forKey: .delivery)
+    private enum Key: String, CodingKey {
+        case defaultModelID = "default_model_id", models, service
+        case loadedModelID = "loaded_model_id", loadingModelID = "loading_model_id"
+        case connection, maxBatch, paths, delivery
     }
 
     package func encode(to encoder: Encoder) throws {
-        try info.encode(to: encoder)
-        var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(connection, forKey: .connection)
-        try values.encode(maxBatch, forKey: .maxBatch)
-        try values.encodeIfPresent(paths, forKey: .paths)
-        try values.encodeIfPresent(delivery, forKey: .delivery)
+        var root = encoder.container(keyedBy: Key.self)
+        switch self {
+        case .overview(let info, let connection):
+            try root.encode(info.defaultModelID, forKey: .defaultModelID)
+            try root.encode(info.models, forKey: .models)
+            let nested = root.superEncoder(forKey: .service)
+            try info.service.encode(to: nested)
+            var service = nested.container(keyedBy: Key.self)
+            if info.service.loadedModelID == nil { try service.encodeNil(forKey: .loadedModelID) }
+            if info.service.loadingModelID == nil { try service.encodeNil(forKey: .loadingModelID) }
+            try service.encode(connection, forKey: .connection)
+            try service.encode(Self.shortLimit, forKey: .maxBatch)
+        case .model(let info, let local):
+            try info.encode(to: encoder)
+            try root.encodeIfPresent(DeliveryGuide.forVersion(info.modelVersion), forKey: .delivery)
+            if let local {
+                let engine = local.engine
+                let paths: [String: String?] = [
+                    "model": engine.checkpointFile.path,
+                    "tokenizer": engine.tokenizerDirectory.path,
+                    "codec": CodecAssets(engine.decoder).folder(in: engine.codec).path,
+                    "encoder": engine.referenceEncoder.map { CodecAssets.reference.folder(in: $0).path },
+                    "output": local.output.path,
+                ]
+                try root.encode(paths.compactMapValues { $0 }, forKey: .paths)
+            }
+        }
     }
 }

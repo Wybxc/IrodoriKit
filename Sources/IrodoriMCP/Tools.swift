@@ -15,7 +15,7 @@ private struct ByID<Input: Decodable & Sendable>: Decodable, Sendable {
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
         guard !fields.contains(.path), !fields.contains(.modelPath) else {
-            throw Usage("Pass path to irodori_load_model first, then use the returned model_id here.")
+            throw Usage("Pass path to irodori_register_model first, then use the returned model_id here.")
         }
         value = try Input(from: decoder)
     }
@@ -35,22 +35,19 @@ private struct Audition: Decodable, Sendable {
 private enum Schema {
     static let modelID: Value = [
         "type": "string", "minLength": 1,
-        "description": "Target from irodori_info or irodori_load_model. Synthesis uses the configured default if omitted. Omit on retry_of.",
+        "description": "Target from irodori_info or irodori_register_model. Synthesis uses the configured default if omitted. Omit on retry_of.",
     ]
     static let query: Value = [
         "type": "object", "properties": ["model_id": modelID], "additionalProperties": false,
     ]
-    static let load: Value = [
+    static let register: Value = [
         "type": "object", "properties": [
-            "model_id": modelID,
             "path": ["type": "string", "pattern": "^/",
-                     "description": "Absolute path on the server to a trusted local checkpoint directory or .safetensors file."],
-            "model_revision": ["type": "string", "minLength": 1,
-                               "description": "Optional revision label for a path. Change it when replacing weights in place."],
+                     "description": "Absolute path on the server to a trusted checkpoint directory or .safetensors file."],
+            "revision": ["type": "string", "minLength": 1,
+                         "description": "Local revision label, default local. Use a new label when replacing weights."],
         ],
-        "oneOf": [["required": ["model_id"]], ["required": ["path"]]],
-        "dependentRequired": ["model_revision": ["path"]],
-        "additionalProperties": false,
+        "required": ["path"], "additionalProperties": false,
     ]
     static let mode: Value = [
         "type": "string", "enum": ["auto", "serial", "pipeline"],
@@ -163,12 +160,13 @@ private func submit(_ request: Submission, service: InferenceService, task: Task
 func makeServer(_ service: InferenceService, connection: String) async -> Server {
     let guidance = """
         Use plain text for neutral speech. For expressive delivery or wordless reactions, check the target's \
-        delivery in irodori_info or irodori_load_model. Read delivery.guide_url once per model revision when \
+        delivery in irodori_info with model_id or the irodori_register_model result. Read delivery.guide_url once per model revision when \
         available, or use delivery.guide offline. Guide: \(DeliveryGuide.documentation)
         """
     let server = Server(name: "irodori", version: IrodoriRuntime.version, instructions: """
-        Use irodori_info to discover models and voice aliases. Load a trusted local path with irodori_load_model. \
-        Pass the same model_id to synthesis. Loading never changes the default. \(guidance)
+        Use irodori_info for models and service state. For an unlisted checkpoint use irodori_register_model \
+        with its absolute path, even while busy. Pass the returned model_id to synthesis. Models load \
+        automatically and the default stays fixed. \(guidance)
         For one clip use irodori_speak, \
         for up to 32 synchronous clips use irodori_batch. For a recording round use irodori_submit \
         with stable line_id and take_id values. Save job_id. Replay the same request_id only with \
@@ -180,22 +178,22 @@ func makeServer(_ service: InferenceService, connection: String) async -> Server
     let manager = TaskManager()
     await server.serveTasks(with: manager)
     await server.addTool(
-        Tool(name: "irodori_info", description: "List model IDs, default, resident engine and queue. Inspect a model_id for assets, voices and delivery guidance without loading weights. \(guidance)",
+        Tool(name: "irodori_info", description: "With no arguments list models, default_model_id and service (voices, engine and queue). Pass model_id for its assets and delivery guide. \(guidance)",
              inputSchema: Schema.query, annotations: [.readOnly]),
         arguments: ByID<ModelQuery>.self, output: Inventory.self
     ) { request, _ in
         if let id = request.value.model_id {
-            return try await Inventory(service.info(modelID: id), connection: connection)
+            return try await .model(service.info(modelID: id))
         }
-        return await Inventory(service.info(), connection: connection)
+        return await .overview(service.info(), connection: connection)
     }
     await server.addTool(
-        Tool(name: "irodori_load_model",
-             description: "Load a trusted local path or prewarm a registered model_id. Use the returned model_id for synthesis. The service default stays fixed. \(guidance)",
-             inputSchema: Schema.load),
-        arguments: LoadModel.self, output: Inventory.self
+        Tool(name: "irodori_register_model",
+             description: "Register a trusted local path and optional revision without loading weights, even when busy. Reuse its model_id for synthesis or queue a job with irodori_submit. \(guidance)",
+             inputSchema: Schema.register),
+        arguments: RegisterModel.self, output: Inventory.self
     ) { request, _ in
-        try await Inventory(request.load(on: service), connection: connection)
+        try await .model(request.register(on: service))
     }
     await server.addTool(
         Tool(name: "irodori_speak", description: "Synthesize a Japanese audition. Return a local WAV path and timing. \(guidance)",

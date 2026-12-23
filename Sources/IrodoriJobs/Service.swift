@@ -1,31 +1,58 @@
 import Foundation
 import IrodoriKit
 
+/// A catalog entry has no residency state. The service reports its single
+/// engine slot separately, regardless of whether a default is configured.
+public struct ModelSummary: Codable, Sendable {
+    public let modelID, revision: String
+    public let version, precision, issue: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case modelID = "model_id"
+        case revision, version, precision, issue
+    }
+}
+
+public struct ModelInfo: Codable, Sendable {
+    public let modelID, modelRevision: String
+    public let modelVersion: String?
+    public let precision: String
+    public let assets: AssetReport
+    public let loaded: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case modelID = "model_id", modelRevision = "model_revision", modelVersion = "model_version"
+        case precision, assets, loaded
+    }
+}
+
 public struct ServiceInfo: Codable, Sendable {
-    public let modelIDs: [String]?
-    public let modelID, defaultModelID, loadedModelID, loadingModelID, modelVersion: String?
+    public let defaultModelID: String?
+    public let models: [ModelSummary]
+    public let service: ServiceState
+
+    private enum CodingKeys: String, CodingKey {
+        case defaultModelID = "default_model_id", models, service
+    }
+}
+
+public struct ServiceState: Codable, Sendable {
+    public let loadedModelID, loadingModelID: String?
     public let adapters, references, speakers: [String]
     public let speakerVersions: [String: String]
-    public let decoder, precision, modelRevision: String
-    public let assets: AssetReport?
+    public let decoder: String
     public let sampleRate: Int
     public let mode: BatchMode
     public let maxJobItems: Int
-    public let jobs, plans, loaded, busy, jobStoreBusy: Bool
+    public let jobs, plans, busy, jobStoreBusy: Bool
     public let idleSeconds, queueLimit: Int
     public let activeJobID: String?
     public let queuedJobIDs, blockedJobIDs: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case modelIDs = "model_ids"
-        case modelID = "model_id"
-        case defaultModelID = "default_model_id"
-        case loadedModelID = "loaded_model_id"
-        case loadingModelID = "loading_model_id"
-        case modelVersion = "model_version"
-        case adapters, references, speakers, decoder, precision, assets, sampleRate, mode, jobs, plans, loaded, busy
+        case loadedModelID = "loaded_model_id", loadingModelID = "loading_model_id"
+        case adapters, references, speakers, decoder, sampleRate, mode, jobs, plans, busy
         case speakerVersions = "speaker_versions"
-        case modelRevision = "model_revision"
         case maxJobItems = "max_job_items"
         case jobStoreBusy = "job_store_busy"
         case idleSeconds = "idle_seconds"
@@ -54,7 +81,7 @@ public actor InferenceService {
     private let recovery: Recovery
     private let factory: @Sendable (EngineOptions) async throws -> any SpeechEngine
     private var resident: (id: String, engine: any SpeechEngine)?
-    private var loading: (id: String, task: Task<ServiceInfo, Error>)?
+    private var loadingID: String?
     private var idle: Task<Void, Never>?
     private var inline = false
     private var closing = false
@@ -88,98 +115,62 @@ public actor InferenceService {
     }
 
     public func info() -> ServiceInfo {
-        snapshot(models.defaultID.flatMap { try? resolve($0) })
+        let catalog = models.summaries()
+        let state = ServiceState(
+            loadedModelID: resident?.id, loadingModelID: loadingID,
+            adapters: options.engine.adapters.keys.sorted(), references: options.engine.references.keys.sorted(),
+            speakers: options.speakers.keys.sorted(), speakerVersions: options.speakerVersions,
+            decoder: options.engine.decoder.rawValue, sampleRate: options.engine.decoder.sampleRate,
+            mode: options.mode, maxJobItems: Plans.maxItems, jobs: true, plans: options.plans != nil,
+            busy: inline || active != nil, jobStoreBusy: storeBusy, idleSeconds: options.idleSeconds,
+            queueLimit: options.queueLimit, activeJobID: active, queuedJobIDs: queue.map(\.id),
+            blockedJobIDs: blocked.sorted())
+        return ServiceInfo(defaultModelID: models.defaultID, models: catalog, service: state)
     }
 
-    public func info(modelID: String) throws -> ServiceInfo {
-        snapshot(try resolve(modelID))
+    public func info(modelID: String) throws -> ModelInfo {
+        let target = try models.target(modelID)
+        return details(target)
     }
 
-    private func resolve(_ id: String?) throws -> ServiceConfiguration {
-        let target = try models.resolve(id)
-        models.remember(target)
-        return target
-    }
-
-    private func snapshot(_ target: ServiceConfiguration?) -> ServiceInfo {
-        let loaded = target != nil && resident?.id == target?.modelID
-        let assets = target?.assets
-        let precision: String
-        if loaded, let resident { precision = resident.engine.precision }
-        else if let target, let assets { precision = target.precision(for: assets) }
-        else { precision = "unknown" }
-        return ServiceInfo(modelIDs: models.ids, modelID: target?.modelID, defaultModelID: models.defaultID,
-                  loadedModelID: resident?.id, loadingModelID: loading?.id, modelVersion: assets?.modelVersion,
-                  adapters: options.engine.adapters.keys.sorted(), references: options.engine.references.keys.sorted(),
-                  speakers: options.speakers.keys.sorted(), speakerVersions: options.speakerVersions,
-                  decoder: options.engine.decoder.rawValue,
-                  precision: precision,
-                  modelRevision: target?.modelRevision ?? "unknown", assets: assets,
-                  sampleRate: options.engine.decoder.sampleRate, mode: options.mode,
-                  maxJobItems: Plans.maxItems, jobs: true, plans: options.plans != nil, loaded: loaded,
-                  busy: inline || active != nil || loading != nil, jobStoreBusy: storeBusy,
-                  idleSeconds: options.idleSeconds,
-                  queueLimit: options.queueLimit, activeJobID: active, queuedJobIDs: queue.map(\.id),
-                  blockedJobIDs: blocked.sorted())
-    }
-
-    /// Warming a model never changes the target of another request.
-    public func loadModel(_ modelID: String) async throws -> ServiceInfo {
-        try await warm(resolve(modelID))
-    }
-
-    public func loadModel(at url: URL, revision: String = "local") async throws -> ServiceInfo {
-        try await warm(models.local(url, revision: revision))
-    }
-
-    private func warm(_ target: ServiceConfiguration) async throws -> ServiceInfo {
+    /// Register a trusted checkpoint without reserving or loading an engine.
+    /// This is safe while another client is rendering or waiting in the FIFO.
+    public func registerModel(at url: URL, revision: String = "local") throws -> ModelInfo {
         guard !closing else { throw JobIssue("The service is shutting down") }
-        if resident?.id == target.modelID {
-            if !inline && active == nil { scheduleRelease() }
-            return snapshot(target)
-        }
-        if let loading, loading.id == target.modelID { return try await loading.task.value }
-        guard !inline, active == nil, loading == nil else {
-            throw JobIssue("The engine is busy. Submit a queued job or load this model after it finishes.")
-        }
-        if let missing = target.missingEngineAsset {
-            throw JobIssue("Cannot load model \(target.modelID): missing \(missing)")
-        }
-        return try await startLoad(target)
+        let target = try models.register(url, revision: revision)
+        return details(target)
     }
 
-    /// Reserve the slot before the first suspension. Same-target warmups join
-    /// this task, even if a queued job initiated the load.
-    private func startLoad(_ target: ServiceConfiguration) async throws -> ServiceInfo {
-        idle?.cancel()
-        let task = Task { try await self.install(target) }
-        loading = (target.modelID, task)
-        return try await task.value
+    private func details(_ target: ServiceConfiguration) -> ModelInfo {
+        let loaded = resident?.id == target.modelID
+        let assets = target.assets
+        let precision = (loaded ? resident?.engine.precision : nil) ?? target.precision(for: assets)
+        return ModelInfo(modelID: target.modelID, modelRevision: target.modelRevision,
+                         modelVersion: assets.modelVersion, precision: precision, assets: assets, loaded: loaded)
     }
 
-    private func install(_ target: ServiceConfiguration) async throws -> ServiceInfo {
-        defer { loading = nil; pump() }
+    /// Only the current short call or FIFO worker can enter this method.
+    /// Registration and catalog queries never participate in engine scheduling.
+    private func load(_ target: ServiceConfiguration) async throws -> any SpeechEngine {
+        try Task.checkCancellation()
+        try target.checkCheckpoint()
+        if let resident, resident.id == target.modelID { return resident.engine }
+        loadingID = target.modelID
+        defer { loadingID = nil }
         do {
-            try Task.checkCancellation()
             if let issue = target.assets.issue { throw JobIssue(issue) }
             release()
             let engine = try await factory(target.engine)
             try Task.checkCancellation()
+            guard !closing else { throw CancellationError() }
+            try target.checkCheckpoint()
             resident = (target.modelID, engine)
-            models.remember(target)
-            loading = nil
-            return snapshot(target)
+            return engine
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             throw JobIssue("Cannot load model \(target.modelID): \(error.localizedDescription)")
         }
-    }
-
-    private func load(_ target: ServiceConfiguration) async throws -> any SpeechEngine {
-        if resident?.id != target.modelID { _ = try await startLoad(target) }
-        guard let resident, resident.id == target.modelID else { throw CancellationError() }
-        return resident.engine
     }
 
     private func release() {
@@ -204,20 +195,20 @@ public actor InferenceService {
     }
 
     private func idleElapsed() {
-        guard !Task.isCancelled, !inline, active == nil, loading == nil else { return }
+        guard !Task.isCancelled, !inline, active == nil else { return }
         release()
     }
 
     public func run(_ lines: [Line], mode: BatchMode? = nil, modelID: String? = nil,
                      progress: ProgressSink? = nil) async throws -> BatchResult {
         guard !lines.isEmpty else { throw JobIssue("Expected at least one line") }
-        guard !inline, !closing, active == nil, loading == nil else {
+        guard !inline, !closing, active == nil else {
             throw JobIssue("The engine is busy. Submit a queued job or retry after it completes.")
         }
         idle?.cancel()
         inline = true
         defer { inline = false; pump() }
-        let target = try resolve(modelID)
+        let target = try models.target(modelID)
         let requests = try lines.map { line in
             let request = try line.resolve(in: target)
             try request.validate(target.engine)
@@ -229,6 +220,7 @@ public actor InferenceService {
         var result = try await render(lines, requests: requests, output: options.output, engine: loaded,
                                 schedule: schedule, progress: progress)
         result.modelID = target.modelID
+        result.modelRevision = target.modelRevision
         return result
     }
 
@@ -310,7 +302,7 @@ public actor InferenceService {
         }
         if let parent = request.parentJobID { _ = try store.header(parent) }
         let lines = try request.items ?? Plans.read(request.plan ?? "", in: options.plans)
-        let target = try resolve(request.modelID)
+        let target = try models.target(request.modelID)
         return (try JobPlan(request, lines: lines, options: target), target)
     }
 
@@ -322,16 +314,15 @@ public actor InferenceService {
             guard (1...128).contains(name.utf8.count) else { throw JobIssue("Expected a request_id of 1...128 bytes") }
             if let id = disk.requests[name] {
                 let header = try disk.header(id)
-                let legacy = header.status.modelID == nil
-                if legacy, try models.restore(disk.plan(id))?.modelID != target.modelID {
+                if header.status.modelID == nil, try models.restore(disk.plan(id))?.modelID != target.modelID {
                     throw JobIssue("request_id conflict. Cannot identify the original model unambiguously.")
                 }
-                guard try header.key == plan.requestKey(for: header.schema_version, withoutModelID: legacy) else {
+                guard try plan.matchesRequest(header) else {
                     throw JobIssue("request_id conflict. Use a new request_id for a different plan or revision.")
                 }
                 return try summary(id, store: disk)
             }
-            key = try plan.requestKey()
+            key = try JobJSON.key(plan)
         }
         guard queue.count + (active == nil ? 0 : 1) < options.queueLimit else {
             throw JobIssue("Job queue full. Retry this request later.")
@@ -343,7 +334,7 @@ public actor InferenceService {
     }
 
     private func pump() {
-        guard !closing, !inline, active == nil, loading == nil else { return }
+        guard !closing, !inline, active == nil else { return }
         guard !queue.isEmpty else { scheduleRelease(); return }
         idle?.cancel()
         let (id, target) = queue.removeFirst()
@@ -365,6 +356,12 @@ public actor InferenceService {
             journal = work
             if work.header.status.state == .cancelling {
                 try work.finish(.cancelled, store: store)
+                return
+            }
+            // A file can be replaced between submission and dispatch. Leave
+            // the journal intact for recovery with the original checkpoint.
+            guard target.matches(work.plan.checkpointStamp) else {
+                blocked.insert(id)
                 return
             }
             work.header.status.state = .running
@@ -524,8 +521,6 @@ public actor InferenceService {
         closing = true
         idle?.cancel()
         worker?.cancel()
-        loading?.task.cancel()
-        _ = await loading?.task.result
         for id in Array(waiters.keys) { wake(id) }
         await worker?.value
         store = nil
