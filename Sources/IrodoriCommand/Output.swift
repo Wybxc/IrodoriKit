@@ -54,11 +54,11 @@ package func render(_ requests: [SpeechRequest], engine: IrodoriEngine, output: 
     let writer = try Writer(output)
     let start = ProcessInfo.processInfo.systemUptime
     do {
-        try await engine.batch(requests, mode: mode) { try await writer.write($0, $1) }
+        let schedule = try await engine.batch(requests, mode: mode) { try await writer.write($0, $1) }
         let elapsed = ProcessInfo.processInfo.systemUptime - start
         let files = await writer.files
         let seconds = files.reduce(0) { $0 + $1.seconds }
-        return BatchResult(files: files, elapsed: elapsed, rtf: elapsed / seconds, mode: mode)
+        return BatchResult(files: files, elapsed: elapsed, rtf: elapsed / seconds, mode: schedule)
     } catch {
         // Only remove the fresh per-request folder. Caller-provided paths never enter a filename.
         try? FileManager.default.removeItem(at: writer.folder)

@@ -5,6 +5,7 @@ import MCP
 
 struct Batch: Decodable, Sendable {
     let items: [SpeechRequest]
+    let mode: BatchMode?
 }
 
 struct Empty: Decodable, Sendable {}
@@ -26,7 +27,7 @@ actor Service {
 
     init(options: Options) { self.options = options }
 
-    func run(_ items: [SpeechRequest]) async throws -> BatchResult {
+    func run(_ items: [SpeechRequest], mode: BatchMode? = nil) async throws -> BatchResult {
         guard (1...Self.limit).contains(items.count) else { throw Usage("Expected 1 to 32 items") }
         guard !busy else { throw Usage("A synthesis request is already running. Retry after it completes.") }
         busy = true
@@ -39,7 +40,7 @@ actor Service {
             engine = loaded
         }
         try Task.checkCancellation()
-        return try await render(items, engine: loaded, output: options.output, mode: options.mode)
+        return try await render(items, engine: loaded, output: options.output, mode: mode ?? options.mode)
     }
 }
 
@@ -85,12 +86,14 @@ func start(_ options: Options) async throws {
         Tool(name: "irodori_batch", description: "Generate up to 32 local WAVs. Returns paths in request order.",
              inputSchema: [
                 "type": "object", "properties": [
-                    "items": ["type": "array", "items": line, "minItems": 1, "maxItems": .int(Service.limit)]
+                    "items": ["type": "array", "items": line, "minItems": 1, "maxItems": .int(Service.limit)],
+                    "mode": ["type": "string", "enum": ["auto", "serial", "pipeline"],
+                             "description": "Override the server schedule for this batch only. Auto pipelines two or more standard-decoder items."],
                 ],
                 "required": ["items"], "additionalProperties": false,
              ]),
         arguments: Batch.self, output: BatchResult.self
-    ) { batch, _ in try await service.run(batch.items) }
+    ) { batch, _ in try await service.run(batch.items, mode: batch.mode) }
     let transport = StdioTransport(output: .init(rawValue: output.fileDescriptor))
     try await server.start(transport: transport)
     try await server.waitUntilFinished()

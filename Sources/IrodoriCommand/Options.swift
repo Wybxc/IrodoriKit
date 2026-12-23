@@ -26,7 +26,7 @@ package struct Options: Sendable {
     --codec DIR            Explicit Core ML decoder folder
     --adapter NAME=DIR     Register a PEFT directory (repeatable)
     --reference NAME=FILE  Register a 48 kHz recording (repeatable)
-    --mode serial|pipeline Batch schedule (default serial)
+    --mode auto|serial|pipeline  Default auto pipelines 2+ standard items, otherwise serial
     --output DIR           Parent of unique output directories (default artifacts)
     """
 
@@ -58,7 +58,7 @@ package struct Options: Sendable {
         let precision = values["precision"] ?? "fp16"
         guard ["fp16", "fp32"].contains(precision),
               let decoder = AudioDecoder(rawValue: values["decoder"] ?? "standard"),
-              let policy = BatchMode(rawValue: values["mode"] ?? "serial") else {
+              let policy = BatchMode(rawValue: values["mode"] ?? "auto") else {
             throw Usage("Invalid precision, decoder or mode")
         }
         mode = policy

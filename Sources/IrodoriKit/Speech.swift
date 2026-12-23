@@ -45,8 +45,15 @@ public struct SpeechRequest: Codable, Sendable {
 }
 
 public enum BatchMode: String, Codable, Sendable {
+    /// Overlap adjacent utterances only when the standard decoder has a successor.
+    case auto
     case serial
     case pipeline
+
+    func resolved(for decoder: AudioDecoder, count: Int) -> BatchMode {
+        guard self == .auto else { return self }
+        return decoder == .standard && count >= 2 ? .pipeline : .serial
+    }
 }
 
 public enum AudioDecoder: String, Codable, Sendable {

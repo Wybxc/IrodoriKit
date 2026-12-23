@@ -25,9 +25,9 @@ func trial(_ engine: IrodoriEngine, _ items: [SpeechRequest], _ pair: Int, _ mod
     let metrics = Measurements()
     let epoch = Date().timeIntervalSince1970
     let start = ProcessInfo.processInfo.systemUptime
-    try await engine.batch(items, mode: mode) { _, clip in await metrics.record(clip) }
+    let schedule = try await engine.batch(items, mode: mode) { _, clip in await metrics.record(clip) }
     let elapsed = ProcessInfo.processInfo.systemUptime - start
-    let result = await Trial(pair: pair, mode: mode, decoder: engine.options.decoder,
+    let result = await Trial(pair: pair, mode: schedule, decoder: engine.options.decoder,
                              startEpoch: epoch, uptime: start, elapsed: elapsed,
                              audioSeconds: metrics.seconds, stages: metrics.stages)
     var line = try JSONEncoder().encode(result)

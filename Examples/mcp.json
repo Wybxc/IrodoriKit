@@ -6,7 +6,6 @@
         "--models", "/absolute/path/to/IrodoriKit/models",
         "--precision", "fp16",
         "--decoder", "standard",
-        "--mode", "pipeline",
         "--output", "/absolute/path/to/IrodoriKit/artifacts"
       ]
     }

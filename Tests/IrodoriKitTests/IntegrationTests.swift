@@ -16,6 +16,22 @@ func localInference() async throws {
     #expect(audio.samples.count == audio.sampleRate * 3 / 2)
     #expect(audio.samples.contains { abs($0) > 0.001 })
     #expect(audio.wav().count == 44 + 2 * audio.samples.count)
+
+    let item = SpeechRequest(text: "こんにちは。", seed: 7, seconds: 1.5)
+    let batch = Collector()
+    let mode = try await engine.batch([item, item]) { i, clip in await batch.record(i, clip) }
+    let clips = await batch.clips
+    try #require(clips.count == 2)
+    if decoder == .standard {
+        #expect(mode == .pipeline)
+        #expect(clips[1].metrics.adapter.start < clips[0].metrics.decode.end)
+        #expect(clips[0].metrics.decode.start < clips[1].metrics.sample.end)
+    } else {
+        #expect(mode == .serial)
+        #expect(clips[0].metrics.decode.end <= clips[1].metrics.prepare.start)
+    }
+    let single = try await engine.batch([item]) { _, _ in }
+    #expect(single == .serial)
 }
 
 private actor Collector {

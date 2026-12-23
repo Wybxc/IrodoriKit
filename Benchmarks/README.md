@@ -2,6 +2,8 @@
 
 See [paired M4 and M5 Pro results](../Docs/Performance.md) for end-to-end timings, first waveform latency, energy and decoder placement.
 
+The production default is [automatic scheduling](../README.md#automatic-scheduling). This developer harness explicitly runs both modes for every size and decoder so the measurements stay comparable.
+
 Use `Scripts/build.sh irodori-bench`, then run from the repository root with the models prepared. Install [macmon](https://github.com/vladkens/macmon) separately for power measurements.
 
 ```sh

@@ -118,14 +118,17 @@ public final class IrodoriEngine: Sendable {
 
     /// Ordered, bounded batch. The sink applies backpressure and may throw to stop production.
     /// Completed outputs are retained by the caller. No unbounded queue or implicit tensor padding.
-    public func batch(_ requests: [SpeechRequest], mode: BatchMode = .serial,
-                      emit: @Sendable (Int, Speech) async throws -> Void) async throws {
-        guard let first = requests.first else { return }
-        if mode == .serial {
+    /// Returns the schedule used for this batch. Explicit modes override automatic selection.
+    @discardableResult
+    public func batch(_ requests: [SpeechRequest], mode: BatchMode = .auto,
+                      emit: @Sendable (Int, Speech) async throws -> Void) async throws -> BatchMode {
+        let schedule = mode.resolved(for: options.decoder, count: requests.count)
+        guard let first = requests.first else { return schedule }
+        if schedule == .serial {
             for (i, request) in requests.enumerated() {
                 try await emit(i, synthesize(request))
             }
-            return
+            return schedule
         }
         for request in requests { try request.validate(options) }
         var input = try await frontend.prepare(first)
@@ -142,6 +145,7 @@ public final class IrodoriEngine: Sendable {
             if let next = try await ahead { input = next }
         }
         try await deliver(pending, at: requests.count - 1, emit: emit)
+        return schedule
     }
 
     private func prepareNext(_ requests: [SpeechRequest], at index: Int) async throws -> Prepared? {

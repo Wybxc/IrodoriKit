@@ -15,13 +15,20 @@ The numerical implementation builds on [mlx-audio-swift at 696723e](https://gith
 
 Use the [implementation comparison](Docs/Comparison.md) for checkpoint differences, timings and numerical agreement with the original MLX port.
 
-## Choosing a schedule
+## Automatic scheduling
 
-`serial` is the default. With the 48 kHz standard decoder and several ready lines, try `--mode pipeline`. The CPU prepares the next utterance while MLX samples the current one and Core ML decodes the previous one. A single request has no cross-utterance overlap. The 24 kHz Fast Decoder often finishes too quickly to benefit from this schedule.
+`auto` is the default in Swift, the CLI and the MCP server. Each batch chooses a schedule immediately from its size and decoder. It never waits for another call.
+
+| Decoder | One item | Two or more items |
+|---|---|---|
+| Standard · 48 kHz | Serial | Pipeline |
+| Fast · 24 kHz | Serial | Serial |
+
+To override the rule, pass `--mode serial` or `--mode pipeline` to the CLI or server, or use `mode: .serial` or `mode: .pipeline` in Swift. Explicit modes always take precedence. The result's `mode` is the schedule actually used. A forced single-item pipeline has no adjacent utterance to overlap.
 
 Use one batch for related lines. Separate calls to `irodori_speak` do not automatically form a batch. The Swift callback receives one complete utterance at a time. CLI and MCP clients receive the manifest after the entire batch finishes.
 
-In the [paired M4 and M5 Pro measurements](Docs/Performance.md), two ready four-second lines already reduced total time with the standard decoder. The first waveform could arrive later. If the next line is still being written, start the current line immediately. If several lines are ready, submit them together with `irodori_batch` and start the server with `--mode pipeline`.
+In the [paired M4 and M5 Pro measurements](Docs/Performance.md), two ready four-second lines already reduced total time with the standard decoder. The first waveform could arrive later. If the next line is still being written, start the current line immediately.
 
 ## Local assets
 
@@ -45,7 +52,7 @@ Build on Apple Silicon with macOS 15+, Xcode supporting Swift 6.3+, and its Meta
 Scripts/build.sh
 BIN=.build/xcode/Build/Products/Release
 "$BIN/irodori" speak --text 'おはようございます。' --seed 42
-"$BIN/irodori" batch --input Examples/batch.json --mode pipeline
+"$BIN/irodori" batch --input Examples/batch.json
 "$BIN/irodori" speak --precision fp32 --decoder fast --text 'また明日。' \
     --adapter role=local/role --lora role --reference speaker=local/speaker.wav --ref speaker
 ```
@@ -77,6 +84,12 @@ Use [Examples/mcp.json](Examples/mcp.json) with absolute paths. The server uses 
 
 The server loads the engine lazily and reuses it across calls. One synthesis call runs at a time. Submit related lines in one batch. File output is local to the server host. The manifest excludes initial model loading and includes waveform encoding and writes.
 
+`irodori_info.mode` reports the server's configured default. The optional top-level `mode` on `irodori_batch` overrides it for one call. Omit the field to inherit the server setting, or send `"auto"` to apply the automatic rule even when the server was started with a forced mode.
+
+```json
+{"mode":"serial","items":[{"text":"おはよう。"},{"text":"また明日。"}]}
+```
+
 ## Swift
 
 The package targets macOS 15+ on Apple Silicon. Use Xcode with Swift 6.3+ and the Metal toolchain. Apply `Config/MLX.xcconfig` to builds for precise Metal arithmetic.
@@ -94,9 +107,10 @@ let lines: [SpeechRequest] = [
     .init(text: "おはようございます。", id: "one", voice: "明るい女性の声。", seed: 42),
     .init(text: "また明日。", id: "two", style: "穏やかに", adapter: "role", seed: 43)
 ]
-try await engine.batch(lines, mode: .pipeline) { index, speech in
+let schedule = try await engine.batch(lines) { index, speech in
     try speech.wav().write(to: URL(fileURLWithPath: "line-\(index).wav"), options: .withoutOverwriting)
 }
+print(schedule.rawValue)
 ```
 
 Use `try await engine.synthesize(request)` for one item. A batch emits one complete utterance per callback, in input order. Serial and pipelined modes use the same MLX sampler and Core ML codec. Pipeline mode prepares input i+1 while sampling i and decoding i-1. It bounds lookahead to one and waits for the previous sink before advancing. A thrown error stops the batch. Already delivered items belong to the caller.
@@ -107,7 +121,7 @@ Use `try await engine.synthesize(request)` for one item. A batch emits one compl
 Scripts/build.sh test
 # Optional local integration tests
 TEST_RUNNER_IRODORI_MODELS="$PWD/models" TEST_RUNNER_IRODORI_LORA="$PWD/local/role" Scripts/build.sh test
-python3 Scripts/mcp_smoke.py .build/xcode/Build/Products/Release/irodori-mcp --mode pipeline
+python3 Scripts/mcp_smoke.py .build/xcode/Build/Products/Release/irodori-mcp
 ```
 
 The tests default to FP16 and standard audio. Override with `TEST_RUNNER_IRODORI_PRECISION=fp32` or `TEST_RUNNER_IRODORI_DECODER=fast`. The MCP smoke test starts a real server, calls all three tools and writes local audio. None of these scripts are invoked by the runtime.
