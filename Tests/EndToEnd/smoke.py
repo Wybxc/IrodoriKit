@@ -107,9 +107,8 @@ def task_job(client, key):
     raise AssertionError("Missing durable job ID in native task status")
 
 
-def task(client, count):
-    request = {"name": "irodori_submit", "task": {"ttl": 60000},
-               "arguments": {"items": [{"text": "また明日。", "seconds": 1.5}] * count}}
+def task(client, **arguments):
+    request = {"name": "irodori_submit", "task": {"ttl": 60000}, "arguments": arguments}
     reply = client.call("tools/call", request)
     return {"taskId": reply["task"]["taskId"]}
 
@@ -148,6 +147,7 @@ def main():
     parser.add_argument("--decoder", choices=["standard", "fast"], default="standard")
     args = parser.parse_args()
     cli, server = (args.bin.resolve() / name for name in ("irodori", "irodori-mcp"))
+    examples = Path(__file__).resolve().parents[2] / "Examples"
     # A short, private path fits Darwin's sockaddr_un even for a deep checkout.
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="irodori-") as tmp:
         installation(cli, Path(tmp))
@@ -155,10 +155,12 @@ def main():
         flags = ["--models", (args.models or Path(tmp)).resolve(), "--decoder", args.decoder, "--output", tmp]
         proxy = [server, "--connect", socket]
         with Session([server, *flags]) as direct:
+            assert direct.init.get("instructions")
             tools = direct.call("tools/list", {})["tools"]
             assert {t["name"] for t in tools} == {"irodori_" + name for name in
                                                  ("info", "speak", "batch", "submit", "status", "cancel")}
             assert direct.tool("info")["connection"] == "stdio"
+        flags += ["--speakers", examples / "speakers.json", "--plans", examples]
         with listening([server, *flags], socket), Session(proxy) as client:
             def command(name, *options, expected=0):
                 result = subprocess.run([cli, name, "--connect", socket, *options], stdout=subprocess.PIPE, timeout=120)
@@ -174,22 +176,24 @@ def main():
                 assert Path(clip["path"]).samefile(path)
                 with wave.open(clip["path"]) as audio:
                     assert audio.getnframes() == clip["frames"] == int(info["sampleRate"] * 1.5)
+                items = json.loads((examples / "batch.json").read_text())
                 reply = client.call("tools/call", {
                     "name": "irodori_batch", "_meta": {"progressToken": "preview"},
-                    "arguments": {"items": [{"text": "おはよう。", "seconds": 1.5}]},
+                    "arguments": {"items": items},
                 })
-                assert reply["structuredContent"]["files"][0]["frames"] == clip["frames"]
+                assert [f["id"] for f in reply["structuredContent"]["files"]] == [item["id"] for item in items]
                 assert any(m["method"] == "notifications/progress" and
                            m["params"]["progressToken"] == "preview" for m in client.notifications)
 
                 # Native cancellation stops the durable job. Losing a session only drops its observer.
-                key = task(client, 16)
+                key = task(client, items=[{"text": "また明日。", "seconds": 1.5}] * 16)
                 job = task_job(client, key)
                 assert client.call("tasks/cancel", key)["status"] == "cancelled"
                 assert command("wait", "--job-id", job, "--format", "json", expected=2)["state"] == "cancelled"
                 with Session(proxy) as viewer:
-                    job = task_job(viewer, task(viewer, 2))
-                assert command("wait", "--job-id", job, "--format", "json")["ready"] == 2
+                    job = task_job(viewer, task(viewer, plan="round.jsonl"))
+                takes = (examples / "round.jsonl").read_text().splitlines()
+                assert command("wait", "--job-id", job, "--format", "json")["ready"] == len(takes)
     print("CLI, stdio and shared socket passed" + (", including audio and native tasks" if args.models else ""))
 
 

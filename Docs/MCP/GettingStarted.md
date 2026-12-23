@@ -1,0 +1,72 @@
+# Give an agent a local voice
+
+Connect an MCP client that can launch a local **stdio** process. You need an Apple Silicon Mac running macOS 15 or later. The agent will be able to create audio on that Mac. Use a client you trust with your recordings and job history.
+
+## Install the server
+
+```sh
+brew install wybxc/tap/irodorikit
+command -v irodori-mcp
+irodori-mcp --version
+```
+
+Keep the path printed by `command -v`. The package contains the server and its Metal resources. [Archive installation](../CLI/Installation.md#release-archive) is also available.
+
+## Prepare the model
+
+For a new installation, follow [the default model and decoder setup](../Models/Setup.md#prepare-the-default-assets) once. For existing files, [use their paths](#use-another-model-directory). The server reads local files. You can complete setup without running a CLI synthesis first.
+
+## Configure your client
+
+In your client's MCP configuration, merge the `irodori` entry into the list of servers. Replace the path if your installation differs from this [example](../../Examples/mcp.json).
+
+```json
+{
+  "mcpServers": {
+    "irodori": {
+      "command": "/opt/homebrew/bin/irodori-mcp"
+    }
+  }
+}
+```
+
+Restart or reconnect the client. It starts the server itself. Leave the process's standard input and output to the client.
+
+## Verify the connection
+
+Ask the agent to call `irodori_info` with an empty argument object and report any missing assets. Expect `connection` to be `stdio`. A fresh session can report `loaded: false` until the first synthesis. Check that `assets.missing` is empty and there is no `assets.issue`.
+
+When reconnecting, check `active_job_id` and `queued_job_ids`. A restarted server can be finishing an earlier round. Let it finish before a synchronous audition, or [queue a new round](Workflows.md).
+
+If no tools appear, check the absolute executable path and client logs. If the server reports missing files, check [the model directory](../Models/Setup.md#where-the-commands-look) and restart after changing it.
+
+## Generate a first clip
+
+Try this request in the client.
+
+> Use irodori_speak to say こんにちは！ in Japanese. Tell me the saved WAV path and duration.
+
+A tool call for that request can use these arguments.
+
+```json
+{"text":"こんにちは！"}
+```
+
+Open the path returned in `files[0].path` on the Mac. Audio stays local. The server returns file information and does not start playback.
+
+## Use another model directory
+
+GUI clients may have a different environment from Terminal. To use your own files, supply absolute paths in the server's `args`, for example the following entry inside `mcpServers`.
+
+```json
+{
+  "irodori": {
+    "command": "/opt/homebrew/bin/irodori-mcp",
+    "args": ["--model", "/absolute/path/to/model.safetensors", "--codec", "/absolute/path/to/decoder"]
+  }
+}
+```
+
+For an existing directory containing `fp16/` and `standard/` use `["--models", "/absolute/path/to/models"]`. Add `--output` and the absolute recording root when reusing a previous job directory.
+
+[Plan a recording round](Workflows.md) · [Tool arguments](Reference.md) · [Documentation](../README.md)

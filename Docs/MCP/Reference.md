@@ -1,0 +1,86 @@
+# MCP tool and protocol reference
+
+For connection instructions see [Connect an agent](GettingStarted.md). For example tool arguments see [Agent workflows](Workflows.md). The server uses the [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk). The [tool definitions](../../Sources/IrodoriMCP/Tools.swift) and the running server's `tools/list` provide the input schemas.
+
+## Lifecycle
+
+1. Launch `irodori-mcp` on [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), or launch a [local proxy](SharedService.md) with `--connect SOCKET`.
+2. Follow the [initialization handshake](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle). Read the negotiated capabilities and any `instructions` from `initialize`. Send `notifications/initialized`, then `tools/list`. Initialize each session once.
+3. Use `tools/call` with `name` and `arguments`. Reuse the session across calls. Prefer `structuredContent` on success. A text block provides a fallback. File paths refer to the server's Mac.
+4. Close stdin to end a session. A private server pauses unfinished jobs and releases the engine. A proxy leaves the listener running. Reconnect using the same output root and bindings, then query the saved job ID. Recovery may already be using the engine.
+
+Here is a complete request after initialization. Other JSON examples in the guides show just the `arguments` object.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"irodori_info","arguments":{}}}
+```
+
+## Synchronous tools
+
+| Tool | Arguments | Returned data |
+|---|---|---|
+| `irodori_info` | `{}` | Inventory. This query does not load the model. |
+| `irodori_speak` | One [line object](../Reference/SpeechRequests.md#field-names-and-limits), with `text` required | One entry in `files` |
+| `irodori_batch` | `items` containing 1–32 lines, optional `mode` | [Short result](../Reference/SpeechRequests.md#batches-and-results) with one file per item in input order |
+
+Pass line fields directly to `irodori_speak`. For example, use `{"text":"また明日。","seconds":1.5}`. Use registered names for `speaker`, `adapter` and `reference`. The only `mode` values are `auto`, `serial` and `pipeline`. Playback and export destinations belong to the caller.
+
+### Inventory fields
+
+| Purpose | Fields |
+|---|---|
+| Available voices | `adapters`, `references`, `speakers`, `speaker_versions` |
+| Assets | `model_revision`, `assets.missing`, optional `assets.issue` and `assets.precision` (storage type), `precision` (runtime), `decoder`, `sampleRate` |
+| Scheduling and limits | `mode`, `maxBatch`, `max_job_items`, `queue_limit`, `idle_seconds` |
+| Service | `connection` (`stdio` or `unix`), `loaded`, `busy`, `jobs`, `plans`, `job_store_busy` |
+| Work | Optional `active_job_id`, `queued_job_ids` and `blocked_job_ids` |
+
+`plans` indicates whether the server can accept a named input file. The local CLI's asset `paths` map is omitted on MCP connections.
+
+## Recording tools
+
+### irodori_submit
+
+Supply exactly one source. The server checks combinations after decoding the tool arguments.
+
+| Source | Type and limits |
+|---|---|
+| `items` | An array of 1–4,096 line objects |
+| `plan` | A relative `.json` or `.jsonl` file under the server's `--plans` directory. Regular files up to 8 MiB, with no symlinks or `..` components. |
+| `retry_of` | Job ID for a [technical retry](../Reference/RecordingJobs.md#retry-or-record-a-pickup) |
+
+Use a stable `request_id` (1–128 UTF-8 bytes) for [idempotent submission](../Reference/RecordingJobs.md#submit-once-and-reconnect). For `items` and `plan` you may also pass `parent_job_id` for a pickup, `mode`, `order` (`input` or `adapter`) and `analyze` (boolean). For `retry_of` the only optional argument is `request_id`.
+
+A plain call returns a compact receipt. Save `job_id`. The receipt contains `state`, counts, `mode`, `order`, `sample_rate`, `directory` and `results`. Even a replay with ready files can have an empty `events` array.
+
+### irodori_status
+
+| Argument | Type | Default | Range |
+|---|---|---|---|
+| `job_id` | String | Required | ID from the receipt |
+| `after` | Integer | 0 | Through the latest completion |
+| `limit` | Integer | 32 | 1–128 |
+| `wait_ms` | Integer | 0 | 0–30,000 |
+
+The response adds a page of `events`, `next_cursor` and `has_more` to the job summary. Track `ready`, `failed`, `cancelled` and `total` separately. Start with `after: 0`. Use [cursor rules](../Reference/RecordingJobs.md#read-progress-by-cursor) to drain the job. Consume [files and manifest](../Reference/RecordingJobs.md#files-and-manifest) only when available.
+
+### irodori_cancel
+
+Pass only `job_id`. The response is the latest summary. Follow `irodori_status` if the job is still cancelling. Cancellation preserves earlier completions. Cancelling a finished job leaves it unchanged.
+
+## Progress and MCP Tasks
+
+For [progress notifications](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/progress) on a synchronous synthesis or task-augmented submission, include `_meta.progressToken` in `params` alongside `name` and `arguments`. Plain submissions return immediately. Notifications are transient. Reconnect using the durable job and its cursor.
+
+Only `irodori_submit` supports optional [MCP Tasks](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/tasks), experimental in the tested 2025-11-25 protocol. All six tools work without this extension.
+
+- When negotiated, attach `task` to `params`. Use the returned `taskId` with `tasks/get` and `tasks/result`. The status message starts with `job_id=` once the job has been accepted. The result is a compact final summary. Read events via `irodori_status`.
+- The protocol task belongs to one session. Closing a shared proxy drops the observer. An explicit `tasks/cancel` asks the service to cancel the corresponding job. A new session can still use `irodori_cancel` with the durable ID.
+
+## Errors
+
+Handle both a JSON-RPC `error` and a tool result with `isError: true`. Inspect its text before using any result fields. An unknown speaker on a short call, for example, returns a tool error. A busy engine can accept a queued job if capacity remains. For a full queue, wait before retrying an unchanged submission.
+
+A successful protocol response can report a failed job or individual takes with errors. Inspect `state`, `error` and the events. See [job error codes](../Reference/RecordingJobs.md#errors) and [recovery](../Reference/RecordingJobs.md#versioning-and-recovery).
+
+[Agent workflows](Workflows.md) · [Shared service](SharedService.md) · [Documentation](../README.md)

@@ -113,7 +113,15 @@ private func submit(_ request: Submission, service: InferenceService, task: Task
 }
 
 func makeServer(_ service: InferenceService, connection: String) async -> Server {
-    let server = Server(name: "irodori", version: IrodoriRuntime.version)
+    let server = Server(name: "irodori", version: IrodoriRuntime.version, instructions: """
+        Use irodori_info for available speaker and voice aliases. For one clip use irodori_speak, \
+        for up to 32 synchronous clips use irodori_batch. For a recording round use irodori_submit \
+        with stable line_id and take_id values. Save job_id. Replay the same request_id only with \
+        unchanged input. Poll irodori_status from after=0, then use next_cursor until the job is \
+        finished and has_more is false. Use directory and file from ready events to locate local WAVs. \
+        Use retry_of for failed takes. For a creative change use parent_job_id, a new request_id \
+        and a new take_id.
+        """)
     let manager = TaskManager()
     await server.serveTasks(with: manager)
     await server.addTool(
