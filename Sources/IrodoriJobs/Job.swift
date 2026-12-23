@@ -171,7 +171,7 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
 
     init(options: ServiceConfiguration, lines: [Line]) throws {
         modelID = options.modelID
-        let report = options.assets
+        let report = options.checkpoint
         modelVersion = report.modelVersion
         modelRevision = options.modelRevision
         precision = options.precision(for: report)

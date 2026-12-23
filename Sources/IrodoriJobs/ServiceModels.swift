@@ -9,6 +9,9 @@ public struct ServiceModels: Sendable {
     private let directory: URL?
     private let revisions: [String: String]
     private var bindings: [String: ServiceConfiguration]
+    // Read-only inventory observations are disposable. Only bindings reserve
+    // an ID or keep a missing checkpoint visible in the catalog.
+    private var observations = [String: ServiceConfiguration]()
 
     public init(_ configuration: ServiceConfiguration) {
         base = configuration
@@ -96,18 +99,34 @@ public struct ServiceModels: Sendable {
         return try base.binding(id, model: model, revision: revision, sourcePath: path)
     }
 
-    /// Keep discovered configurations and their cached headers for this service.
-    mutating func target(_ id: String?) throws -> ServiceConfiguration {
+    mutating func inspect(_ id: String?) throws -> ServiceConfiguration {
+        if let name = id ?? defaultID, let cached = observations[name] {
+            if cached.matches(nil) { return cached }
+            observations[name] = nil
+        }
         let target = try resolve(id)
         try target.checkCheckpoint()
-        remember(target)
+        if bindings[target.modelID] == nil { observations[target.modelID] = target }
+        return target
+    }
+
+    /// Inspect a new discovery before accepting work. A half-written file
+    /// or rejected request must leave the name available for the next export.
+    mutating func target(_ id: String?) throws -> ServiceConfiguration {
+        let target = try inspect(id)
+        if bindings[target.modelID] == nil {
+            _ = try target.checkedAssets("Cannot use model \(target.modelID)")
+        }
         return target
     }
 
     mutating func summaries() -> [ModelSummary] {
-        ids.map { id in
+        let names = ids
+        let present = Set(names)
+        observations = observations.filter { present.contains($0.key) }
+        return names.map { id in
             do {
-                let model = try target(id)
+                let model = try inspect(id)
                 let header = model.checkpoint
                 let issue = header.issue ?? header.missing.first.map { "Missing " + $0 }
                 return ModelSummary(modelID: id, revision: model.modelRevision, version: header.modelVersion,
@@ -122,26 +141,22 @@ public struct ServiceModels: Sendable {
 
     /// Register only after the header and required local assets pass inspection.
     /// This path never touches the engine slot, queue or idle timer.
-    mutating func register(_ url: URL, revision: String) throws -> ServiceConfiguration {
+    mutating func register(_ url: URL, revision: String) throws -> (ServiceConfiguration, AssetReport) {
         let target = try local(url, revision: revision)
         try target.checkCheckpoint()
-        let report = target.assets
-        if let issue = report.issue { throw JobIssue("Cannot register model: \(issue)") }
-        if let missing = target.missingEngineAsset(in: report) {
-            throw JobIssue("Cannot register model: missing \(missing)")
-        }
-        try target.checkCheckpoint()
+        let report = try target.checkedAssets("Cannot register model")
         remember(target)
-        return target
+        return (target, report)
     }
 
-    private mutating func remember(_ target: ServiceConfiguration) {
+    mutating func remember(_ target: ServiceConfiguration) {
+        observations[target.modelID] = nil
         if bindings[target.modelID] == nil { bindings[target.modelID] = target }
     }
 
     /// Named jobs must keep their original binding. For a legacy plan lacking
     /// an ID only a unique match is safe, even if a new default was configured.
-    mutating func restore(_ plan: JobPlan) throws -> ServiceConfiguration? {
+    func restore(_ plan: JobPlan) throws -> ServiceConfiguration? {
         let saved = plan.configuration
         let candidates: [ServiceConfiguration]
         if let path = plan.modelPath {
@@ -165,7 +180,6 @@ public struct ServiceModels: Sendable {
             guard match == nil else { return nil }
             match = target
         }
-        if let match { remember(match) }
         return match
     }
 }

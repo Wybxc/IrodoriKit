@@ -129,21 +129,20 @@ public actor InferenceService {
     }
 
     public func info(modelID: String) throws -> ModelInfo {
-        let target = try models.target(modelID)
-        return details(target)
+        let target = try models.inspect(modelID)
+        return details(target, assets: target.assets)
     }
 
     /// Register a trusted checkpoint without reserving or loading an engine.
     /// This is safe while another client is rendering or waiting in the FIFO.
     public func registerModel(at url: URL, revision: String = "local") throws -> ModelInfo {
         guard !closing else { throw JobIssue("The service is shutting down") }
-        let target = try models.register(url, revision: revision)
-        return details(target)
+        let (target, assets) = try models.register(url, revision: revision)
+        return details(target, assets: assets)
     }
 
-    private func details(_ target: ServiceConfiguration) -> ModelInfo {
+    private func details(_ target: ServiceConfiguration, assets: AssetReport) -> ModelInfo {
         let loaded = resident?.id == target.modelID
-        let assets = target.assets
         let precision = (loaded ? resident?.engine.precision : nil) ?? target.precision(for: assets)
         return ModelInfo(modelID: target.modelID, modelRevision: target.modelRevision,
                          modelVersion: assets.modelVersion, precision: precision, assets: assets, loaded: loaded)
@@ -158,7 +157,7 @@ public actor InferenceService {
         loadingID = target.modelID
         defer { loadingID = nil }
         do {
-            if let issue = target.assets.issue { throw JobIssue(issue) }
+            if let issue = target.checkpoint.issue { throw JobIssue(issue) }
             release()
             let engine = try await factory(target.engine)
             try Task.checkCancellation()
@@ -214,6 +213,7 @@ public actor InferenceService {
             try request.validate(target.engine)
             return request
         }
+        models.remember(target)
         let loaded = try await load(target)
         try Task.checkCancellation()
         let schedule = (mode ?? target.mode).resolved(for: target.engine.decoder, count: lines.count)
@@ -239,6 +239,7 @@ public actor InferenceService {
         }
         let plan = try disk.plan(id)
         if let target = try models.restore(plan) {
+            models.remember(target)
             queue.append((id, target))
         } else {
             blocked.insert(id)
@@ -334,6 +335,7 @@ public actor InferenceService {
                                reference: request.plan == nil ? nil : try JobJSON.key(request))
         }
         let record = try disk.create(plan, requestID: request.requestID, submission: identity)
+        models.remember(target)
         queue.append((record.status.jobID, target))
         pump()
         return record.status
@@ -385,7 +387,15 @@ public actor InferenceService {
                     try store.save(work.header)
                 }
             } catch let failure as EngineLoadError {
-                try work.finish(.failed, store: store, error: failure.details)
+                if target.matches(work.plan.checkpointStamp) {
+                    try work.finish(.failed, store: store, error: failure.details)
+                } else {
+                    // A replacement during an asynchronous load is the same
+                    // recoverable mismatch as one detected before dispatch.
+                    work.header.status.state = .queued
+                    try store.save(work.header)
+                    blocked.insert(id)
+                }
             }
         } catch {
             // Never discard an already committed clip on filesystem failure.

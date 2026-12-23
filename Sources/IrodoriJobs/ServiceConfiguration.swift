@@ -38,7 +38,7 @@ public struct ServiceConfiguration: Sendable {
     public let speakers: [String: Speaker]
     public let plans: URL?
     /// Effective weight dtype for this service, including before the first render.
-    public var precision: String { precision(for: assets) }
+    public var precision: String { precision(for: checkpoint) }
     func precision(for report: AssetReport) -> String {
         engine.dtype?.rawValue ?? report.precision ?? precisionHint
     }
@@ -50,7 +50,6 @@ public struct ServiceConfiguration: Sendable {
     private final class Inventory: Sendable {
         let stamp: Mutex<CheckpointStamp?>
         let header = Mutex<AssetReport?>(nil)
-        let report = Mutex<AssetReport?>(nil)
         init(_ file: URL) { stamp = Mutex(CheckpointStamp(file)) }
     }
     private let inventory: Inventory
@@ -84,13 +83,18 @@ public struct ServiceConfiguration: Sendable {
             return result
         }
     }
-    var assets: AssetReport {
-        inventory.report.withLock { cached in
-            if let cached { return cached }
-            let result = engine.inspect(using: checkpoint)
-            if result.issue == nil && result.missing.isEmpty { cached = result }
-            return result
+    // The checkpoint stamp covers only the generator. Tokenizer files,
+    // graphs and voice assets can disappear independently of that stamp.
+    var assets: AssetReport { engine.inspect(using: checkpoint) }
+
+    func checkedAssets(_ operation: String) throws -> AssetReport {
+        let report = assets
+        if let issue = report.issue { throw JobIssue("\(operation): \(issue)") }
+        if let missing = missingEngineAsset(in: report) {
+            throw JobIssue("\(operation): missing \(missing)")
         }
+        try checkCheckpoint()
+        return report
     }
     public let modelRevision: String
     public let tokenizerRevision: String

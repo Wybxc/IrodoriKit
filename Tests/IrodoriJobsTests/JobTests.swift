@@ -102,6 +102,60 @@ private func checkpoint(in dir: URL) throws -> URL {
     return file
 }
 
+@Test func discoveryFollowsAnExportUntilWorkIsAccepted() async throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = try checkpoint(in: dir)
+    let models = try ServiceModels(base: configuration(dir), named: [:], directory: dir)
+    let service = InferenceService(models: models) { _ in FakeSpeechEngine() }
+    let request = Submission(items: [.init(text: "一")], requestID: "first", modelID: "preview")
+    try Data("partial".utf8).write(to: file)
+    #expect(await service.info().models.first?.issue != nil)
+    await #expect(throws: JobIssue.self) { try await service.submit(request) }
+    _ = try checkpoint(in: dir)
+    #expect(try await service.info(modelID: "preview").modelVersion == "5")
+    try FileManager.default.removeItem(at: file)
+    #expect(await service.info().models.isEmpty)
+    _ = try checkpoint(in: dir)
+    #expect(await service.info().models.first?.version == "5")
+    _ = try checkpoint(in: dir)
+    let job = try await service.submit(request)
+    #expect(try await finished(job.jobID, on: service).ready == 1)
+    _ = try checkpoint(in: dir)
+    await #expect(throws: JobIssue.self) { try await service.info(modelID: "preview") }
+    await service.shutdown()
+}
+
+@Test(.timeLimit(.minutes(1)))
+func replacementBeforeDispatchOrDuringLoadBlocksOnlyAffectedJobs() async throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = try checkpoint(in: dir)
+    let valid = FakeSpeechEngine(), replaced = FakeSpeechEngine()
+    let service = InferenceService(try configuration(dir)) { options in
+        if options.model == dir { return valid }
+        _ = try checkpoint(in: dir) // Change the file between the two load checks.
+        return replaced
+    }
+    let active = try await service.submit(.init(items: [.init(text: "一"), .init(text: "hold")]))
+    #expect(try await service.status(.init(active.jobID, wait: 5000)).ready == 1)
+    let first = try await service.registerModel(at: file)
+    let queued = try await service.submit(.init(items: [.init(text: "二")], modelID: first.modelID))
+    _ = try checkpoint(in: dir)
+    let second = try await service.registerModel(at: file, revision: "next")
+    let loading = try await service.submit(.init(items: [.init(text: "三")], modelID: second.modelID))
+    let last = try await service.submit(.init(items: [.init(text: "四")]))
+    _ = try await service.cancel(active.jobID)
+    #expect(try await finished(last.jobID, on: service).ready == 1)
+    for job in [queued, loading] {
+        let result = try await service.status(.init(job.jobID))
+        #expect(result.state == .blocked && result.events.isEmpty)
+    }
+    #expect(await replaced.rendered.isEmpty)
+    #expect(await valid.rendered.last == "四")
+    await service.shutdown()
+}
+
 @Test(.timeLimit(.minutes(1)))
 func queuedModelsStayBoundAcrossSwitchesAndRetries() async throws {
     let dir = try scratch()
@@ -145,6 +199,13 @@ func queuedModelsStayBoundAcrossSwitchesAndRetries() async throws {
     let file = try checkpoint(in: dir)
     let service = InferenceService(config) { _ in FakeSpeechEngine() }
     let initial = try await service.registerModel(at: file)
+    let tokenizer = dir.appending(path: "preview/tokenizer/tokenizer.json")
+    try FileManager.default.removeItem(at: tokenizer)
+    let report = try await service.info(modelID: initial.modelID)
+    #expect(report.assets.missing == ["model/tokenizer/tokenizer.json"])
+    await #expect(throws: JobIssue.self) { try await service.registerModel(at: file) }
+    try Data("{}".utf8).write(to: tokenizer)
+    #expect(try await service.info(modelID: initial.modelID).assets.missing.isEmpty)
     let request = Submission(items: [.init(text: "一"), .init(text: "hold")],
                              requestID: "interrupted", modelID: initial.modelID)
     let job = try await service.submit(request)
@@ -201,9 +262,9 @@ func queuedModelsStayBoundAcrossSwitchesAndRetries() async throws {
     let config = try configuration(dir)
     var plan = try JobPlan(Submission(), lines: [.init(text: "一")], options: config)
     plan.configuration.modelID = nil
-    var one = ServiceModels(config)
+    let one = ServiceModels(config)
     #expect(try one.restore(plan)?.modelID == config.modelID)
-    var two = try ServiceModels(base: config, named: ["a": dir, "b": dir], defaultID: "a")
+    let two = try ServiceModels(base: config, named: ["a": dir, "b": dir], defaultID: "a")
     plan.configuration = try JobConfiguration(options: two.resolve("a"), lines: [.init(text: "一")])
     plan.configuration.modelID = nil
     #expect(try two.restore(plan) == nil)
