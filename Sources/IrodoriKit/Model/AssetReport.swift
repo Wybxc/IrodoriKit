@@ -7,6 +7,13 @@ public struct AssetReport: Codable, Sendable {
     public let precision: String?
     public let configuration: String?
     public let issue: String?
+    /// The generator family validated by the checkpoint loader, independent of revision labels.
+    public internal(set) var modelVersion: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case missing, precision, configuration, issue
+        case modelVersion = "model_version"
+    }
 }
 
 extension EngineOptions {
@@ -55,16 +62,20 @@ extension EngineOptions {
             return AssetReport(missing: missing, precision: nil, configuration: nil, issue: nil)
         }
         do {
-            let (precision, source) = try header(of: weights)
+            let (precision, source, version) = try header(of: weights)
             let warning = precision == "bf16" && dtype == nil
                 ? "BF16 storage requires an explicit fp16 or fp32 runtime dtype" : nil
-            return AssetReport(missing: missing, precision: precision, configuration: source, issue: warning)
+            return AssetReport(missing: missing, precision: precision, configuration: source,
+                               issue: warning, modelVersion: version)
         } catch {
             return AssetReport(missing: missing, precision: nil, configuration: nil, issue: error.localizedDescription)
         }
     }
 
-    private func header(of url: URL) throws -> (String, String) {
+    private func header(of url: URL) throws -> (String, String, String?) {
+        guard try url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw IrodoriTTSError.weights("Expected a regular safetensors file")
+        }
         let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         guard let prefix = try file.read(upToCount: 8), prefix.count == 8 else {
@@ -77,7 +88,7 @@ extension EngineOptions {
             throw IrodoriTTSError.weights("Invalid safetensors header")
         }
         let metadata = header["__metadata__"] as? [String: String] ?? [:]
-        _ = try IrodoriTTSModel.configuration(for: url, metadata: metadata)
+        let config = try IrodoriTTSModel.configuration(for: url, metadata: metadata)
         var input, output: [String: Any]?
         for (key, value) in header where key.hasSuffix("_proj.weight") {
             switch IrodoriTTSModel.unwrapped(key) {
@@ -91,6 +102,7 @@ extension EngineOptions {
               let precision = ["F16": "fp16", "F32": "fp32", "BF16": "bf16"][dtype] else {
             throw IrodoriTTSError.weights("Expected a floating-point v5 Small input projection")
         }
-        return (precision, metadata["config_json"] == nil ? "config.json" : "safetensors")
+        return (precision, metadata["config_json"] == nil ? "config.json" : "safetensors",
+                config.modelVersion.map(String.init))
     }
 }

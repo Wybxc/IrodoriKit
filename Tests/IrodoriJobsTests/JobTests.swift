@@ -72,10 +72,57 @@ private func finished(_ id: String, on service: InferenceService) async throws -
     #expect(plan.items[2].effective?.reference == nil)
     #expect(plan.pending(excluding: []) == [0, 2, 1])
     #expect(throws: JobIssue.self) { try JobPlan(Submission(), lines: [items[0], items[0]], options: config) }
+    #expect(throws: JobIssue.self) { try Plans.decode(Data(#"[{"text":"一","model_id":"other"}]"#.utf8)) }
     try FileManager.default.createSymbolicLink(at: dir.appending(path: "link.jsonl"), withDestinationURL: file)
     for name in ["link.jsonl", "../a.jsonl", file.path, "a.jsonl\0.json"] {
         #expect(throws: JobIssue.self) { try Plans.read(name, in: dir) }
     }
+}
+
+@Test(.timeLimit(.minutes(1)))
+func queuedModelsStayBoundAcrossSwitchesAndRetries() async throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let studio = FakeSpeechEngine(), preview = FakeSpeechEngine()
+    let named = ["studio": dir.appending(path: "a"), "preview": dir.appending(path: "b")]
+    let models = try ServiceModels(base: configuration(dir), named: named, defaultID: "studio")
+    let service = InferenceService(models: models) { $0.model == named["studio"] ? studio : preview }
+    let first = try await service.submit(.init(items: [.init(text: "一"), .init(text: "hold")]))
+    #expect(try await service.status(.init(first.jobID, wait: 5000)).ready == 1)
+    let info = try await service.info(modelID: "preview")
+    #expect(!info.loaded && info.loadedModelID == "studio")
+    await #expect(throws: JobIssue.self) { try await service.loadModel("preview") }
+    let items = [Line(text: "retry")]
+    let other = try await service.submit(.init(items: items, requestID: "r", modelID: "preview"))
+    await #expect(throws: JobIssue.self) { try await service.submit(.init(items: items, requestID: "r")) }
+    _ = try await service.cancel(first.jobID)
+    #expect(try await finished(other.jobID, on: service).failed == 1)
+    let next = try await service.submit(.init(items: [.init(text: "二")]))
+    #expect(try await finished(next.jobID, on: service).modelID == "studio")
+    await #expect(throws: JobIssue.self) {
+        try await service.submit(.init(retryOf: other.jobID, modelID: "studio"))
+    }
+    let retry = try await service.submit(.init(retryOf: other.jobID))
+    #expect(try await finished(retry.jobID, on: service).modelID == "preview")
+    #expect(await preview.rendered == ["retry", "retry"])
+    #expect(await studio.rendered.last == "二")
+    await service.shutdown()
+}
+
+@Test func legacyPlansRequireOneMatchingTarget() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let config = try configuration(dir)
+    var plan = try JobPlan(Submission(), lines: [.init(text: "一")], options: config)
+    plan.configuration.modelID = nil
+    var one = ServiceModels(config)
+    #expect(try one.restore(plan)?.modelID == config.modelID)
+    var two = try ServiceModels(base: config, named: ["a": dir, "b": dir], defaultID: "a")
+    plan.configuration = try JobConfiguration(options: two.resolve("a"), lines: [.init(text: "一")])
+    plan.configuration.modelID = nil
+    #expect(try two.restore(plan) == nil)
+    plan.configuration.modelID = "b"
+    #expect(try two.restore(plan)?.modelID == "b")
 }
 
 @Test func replayFailureIsolationRetryAndSelection() async throws {

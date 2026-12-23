@@ -80,6 +80,7 @@ public struct JobEvent: Codable, Sendable {
 
 public struct JobStatus: Codable, Sendable {
     public internal(set) var schemaVersion: JobSchemaVersion? = .v1
+    public internal(set) var modelID: String?
     public let jobID: String
     public let requestID, parentJobID, retryOf: String?
     public let directory, results: String
@@ -117,6 +118,7 @@ public struct JobStatus: Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case directory, results, manifest, total, mode, order, state, ready, failed, cancelled, error, events
+        case modelID = "model_id"
         case jobID = "job_id"
         case requestID = "request_id"
         case parentJobID = "parent_job_id"
@@ -159,6 +161,7 @@ public struct Take: Codable, Sendable {
 }
 
 public struct JobConfiguration: Codable, Sendable, Equatable {
+    public internal(set) var modelID, modelVersion: String?
     public let modelRevision, precision: String
     public internal(set) var storagePrecision: String?
     public let decoder: AudioDecoder
@@ -166,9 +169,12 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
     public internal(set) var revisions: AssetRevisions?
 
     init(options: ServiceConfiguration, lines: [Line]) throws {
+        modelID = options.modelID
+        let report = options.assets
+        modelVersion = report.modelVersion
         modelRevision = options.modelRevision
-        precision = options.precision
-        storagePrecision = options.assets.precision
+        precision = options.precision(for: report)
+        storagePrecision = report.precision
         decoder = options.engine.decoder
         // Retain the original path binding for unversioned jobs.
         var files = [String: URL]()
@@ -202,7 +208,9 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
     }
 
     func matches(_ current: Self) -> Bool {
-        guard modelRevision == current.modelRevision, precision == current.precision,
+        guard modelID == nil || modelID == current.modelID,
+              modelVersion == nil || modelVersion == current.modelVersion,
+              modelRevision == current.modelRevision, precision == current.precision,
               storagePrecision == nil || storagePrecision == current.storagePrecision,
               decoder == current.decoder, bindings == current.bindings else { return false }
         guard let revisions else { return true }
@@ -211,6 +219,8 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case precision, decoder, bindings, revisions
+        case modelID = "model_id"
+        case modelVersion = "model_version"
         case storagePrecision = "storage_precision"
         case modelRevision = "model_revision"
     }
@@ -219,6 +229,8 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
 public struct JobPlan: Codable, Sendable {
     public internal(set) var schemaVersion: JobSchemaVersion? = .v1
     public internal(set) var configuration: JobConfiguration
+    // Only explicit path loads need a locator. Keep it out of receipts and clip metadata.
+    var modelPath: String?
     public let mode: BatchMode
     public let order: JobOrder
     public let analyze: Bool
@@ -228,6 +240,7 @@ public struct JobPlan: Codable, Sendable {
     init(_ request: Submission, lines: [Line], options: ServiceConfiguration) throws {
         guard (1...Plans.maxItems).contains(lines.count) else { throw JobIssue("Expected 1...4096 items") }
         configuration = try JobConfiguration(options: options, lines: lines)
+        modelPath = options.sourcePath
         mode = request.mode ?? options.mode
         order = request.order ?? .input
         analyze = request.analyze ?? false
@@ -251,10 +264,17 @@ public struct JobPlan: Codable, Sendable {
         return try JobJSON.read(Self.self, output.appending(path: "jobs/\(jobID)/plan.json"))
     }
 
-    func requestKey(for version: JobSchemaVersion? = .v1) throws -> String {
-        guard version == nil else { return try JobJSON.key(self) }
+    func requestKey(for version: JobSchemaVersion? = .v1, withoutModelID: Bool = false) throws -> String {
+        guard version == nil || withoutModelID else { return try JobJSON.key(self) }
         var legacy = self
         legacy.schemaVersion = nil
+        legacy.configuration.modelID = nil
+        legacy.configuration.modelVersion = nil
+        legacy.modelPath = nil
+        if let version {
+            legacy.schemaVersion = version
+            return try JobJSON.key(legacy)
+        }
         legacy.configuration.revisions = nil
         legacy.configuration.storagePrecision = nil
         return try JobJSON.key(legacy)
@@ -281,6 +301,7 @@ public struct JobPlan: Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
         case configuration, mode, order, analyze, items
+        case modelPath = "model_path"
         case parentJobID = "parent_job_id"
         case retryOf = "retry_of"
     }

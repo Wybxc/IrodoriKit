@@ -7,15 +7,25 @@ public struct JobIssue: Error, LocalizedError, Sendable {
     init(_ message: String) { errorDescription = message }
 }
 
-/// Immutable bindings for one service and its output directory.
+/// Resolved options for one target. A service can share its output, cast and
+/// scheduling policy across several independently inspected targets.
 public struct ServiceConfiguration: Sendable {
+    public internal(set) var modelID = "default"
+    var sourcePath: String?
     public let engine: EngineOptions
     public let output: URL
     public let mode: BatchMode
     public let speakers: [String: Speaker]
     public let plans: URL?
     /// Effective weight dtype for this service, including before the first render.
-    public var precision: String { engine.dtype?.rawValue ?? assets.precision ?? precisionHint }
+    public var precision: String { precision(for: assets) }
+    func precision(for report: AssetReport) -> String {
+        engine.dtype?.rawValue ?? report.precision ?? precisionHint
+    }
+    // A missing optional voice must not prevent other voices from loading.
+    var missingEngineAsset: String? {
+        assets.missing.first { $0.hasPrefix("model/") || $0.hasPrefix(engine.decoder.rawValue + "/") }
+    }
     private let precisionHint: String
     private final class Inventory: Sendable {
         let cached = Mutex<AssetReport?>(nil)
@@ -25,7 +35,7 @@ public struct ServiceConfiguration: Sendable {
         inventory.cached.withLock { cached in
             if let cached { return cached }
             let result = engine.inspect()
-            cached = result
+            if result.issue == nil && result.missing.isEmpty { cached = result }
             return result
         }
     }
@@ -35,6 +45,7 @@ public struct ServiceConfiguration: Sendable {
     public let idleSeconds: Int
     public let queueLimit: Int
     let speakerVersions: [String: String]
+    private let tokenizerOverride: String?
 
     public init(engine: EngineOptions, output: URL, mode: BatchMode = .auto,
                 speakers: [String: Speaker] = [:], plans: URL? = nil,
@@ -51,6 +62,7 @@ public struct ServiceConfiguration: Sendable {
         self.plans = plans?.resolvingSymlinksInPath()
         self.precisionHint = precision
         self.modelRevision = modelRevision
+        tokenizerOverride = tokenizerRevision
         self.tokenizerRevision = tokenizerRevision ?? modelRevision
         self.decoderRevision = decoderRevision
         self.idleSeconds = idleSeconds
@@ -59,5 +71,16 @@ public struct ServiceConfiguration: Sendable {
             if let version = speaker.version { return version }
             return String(try JobJSON.key(speaker).prefix(12))
         }
+    }
+
+    func binding(_ id: String, model: URL, revision: String, sourcePath: String? = nil) throws -> Self {
+        var options = engine
+        options.model = model
+        var bound = try Self(engine: options, output: output, mode: mode, speakers: speakers, plans: plans,
+                             precision: "unknown", modelRevision: revision, tokenizerRevision: tokenizerOverride,
+                             decoderRevision: decoderRevision, idleSeconds: idleSeconds, queueLimit: queueLimit)
+        bound.modelID = id
+        bound.sourcePath = sourcePath
+        return bound
     }
 }

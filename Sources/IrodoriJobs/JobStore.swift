@@ -84,7 +84,8 @@ final class JobStore {
         try JobJSON.write(plan, to: dir.appending(path: "plan.json"))
         try Data().write(to: log, options: .withoutOverwriting)
         let decoder = plan.configuration.decoder
-        let status = JobStatus(jobID: id, requestID: requestID, parentJobID: plan.parentJobID,
+        let status = JobStatus(modelID: plan.configuration.modelID, jobID: id,
+                               requestID: requestID, parentJobID: plan.parentJobID,
                                retryOf: plan.retryOf, directory: dir.path, results: log.path,
                                total: plan.items.count, sampleRate: decoder.sampleRate,
                                mode: plan.mode.resolved(for: decoder, count: plan.items.count),

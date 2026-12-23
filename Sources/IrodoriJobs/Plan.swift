@@ -46,6 +46,32 @@ public struct Line: Codable, Sendable {
         self.seconds = seconds
     }
 
+    public init(from decoder: Decoder) throws {
+        enum Scope: String, CodingKey { case modelID = "model_id" }
+        let scope = try decoder.container(keyedBy: Scope.self)
+        guard !scope.contains(.modelID) else {
+            throw JobIssue("Set model_id once on the request, outside items. Submit different models separately.")
+        }
+        try self.init(fieldsFrom: decoder)
+    }
+
+    // The single-clip tool flattens a line and its request options into one object.
+    package init(fieldsFrom decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        text = try fields.decodeIfPresent(String.self, forKey: .text)
+        id = try fields.decodeIfPresent(String.self, forKey: .id)
+        lineID = try fields.decodeIfPresent(String.self, forKey: .lineID)
+        takeID = try fields.decodeIfPresent(String.self, forKey: .takeID)
+        speaker = try fields.decodeIfPresent(String.self, forKey: .speaker)
+        reading = try fields.decodeIfPresent(String.self, forKey: .reading)
+        voice = try fields.decodeIfPresent(String.self, forKey: .voice)
+        style = try fields.decodeIfPresent(String.self, forKey: .style)
+        adapter = try fields.decodeIfPresent(String.self, forKey: .adapter)
+        reference = try fields.decodeIfPresent(String.self, forKey: .reference)
+        seed = try fields.decodeIfPresent(Int.self, forKey: .seed)
+        seconds = try fields.decodeIfPresent(Float.self, forKey: .seconds)
+    }
+
     public func resolve(in options: ServiceConfiguration) throws -> SpeechRequest {
         let defaults = try speaker.map { key in
             guard let value = options.speakers[key] else { throw JobIssue("Unknown speaker alias") }
@@ -74,6 +100,7 @@ public enum JobOrder: String, Codable, Sendable {
 
 public struct Submission: Codable, Sendable {
     public var items: [Line]?
+    public var modelID: String?
     public var plan, requestID, parentJobID, retryOf: String?
     public var mode: BatchMode?
     public var order: JobOrder?
@@ -81,8 +108,9 @@ public struct Submission: Codable, Sendable {
 
     public init(items: [Line]? = nil, plan: String? = nil, requestID: String? = nil,
                 parentJobID: String? = nil, retryOf: String? = nil, mode: BatchMode? = nil,
-                order: JobOrder? = nil, analyze: Bool? = nil) {
+                order: JobOrder? = nil, analyze: Bool? = nil, modelID: String? = nil) {
         self.items = items
+        self.modelID = modelID
         self.plan = plan
         self.requestID = requestID
         self.parentJobID = parentJobID
@@ -94,6 +122,7 @@ public struct Submission: Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case items, plan, mode, order, analyze
+        case modelID = "model_id"
         case requestID = "request_id"
         case parentJobID = "parent_job_id"
         case retryOf = "retry_of"
@@ -113,6 +142,7 @@ public enum Plans {
         return try data.split(separator: 10, omittingEmptySubsequences: false).enumerated().compactMap { index, row in
             if row.allSatisfy({ [9, 13, 32].contains($0) }) { return nil }
             do { return try decoder.decode(Line.self, from: row) }
+            catch let issue as JobIssue { throw issue }
             catch { throw JobIssue("Invalid JSONL item at line \(index + 1)") }
         }
     }

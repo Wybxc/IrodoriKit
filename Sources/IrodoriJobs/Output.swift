@@ -21,10 +21,16 @@ public struct AudioFile: Codable, Sendable {
 }
 
 public struct BatchResult: Codable, Sendable {
+    public internal(set) var modelID: String?
     public package(set) var files: [AudioFile]
     public let elapsed: Double
     public let rtf: Double
     public let mode: BatchMode
+
+    private enum CodingKeys: String, CodingKey {
+        case modelID = "model_id"
+        case files, elapsed, rtf, mode
+    }
 }
 
 private actor Writer {

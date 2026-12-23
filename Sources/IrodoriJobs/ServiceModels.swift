@@ -1,0 +1,117 @@
+import Foundation
+import IrodoriKit
+
+/// Server-owned names and an optional directory of local checkpoints.
+/// Directory discovery reads names, never the bodies of the weight files.
+public struct ServiceModels: Sendable {
+    let base: ServiceConfiguration
+    public let defaultID: String?
+    private let directory: URL?
+    private let revisions: [String: String]
+    private var bindings: [String: ServiceConfiguration]
+
+    public init(_ configuration: ServiceConfiguration) {
+        base = configuration
+        defaultID = configuration.modelID
+        bindings = [configuration.modelID: configuration]
+        directory = nil
+        revisions = [:]
+    }
+
+    /// All targets inherit the base codec, optional tokenizer override, voice
+    /// registrations and service policy. A nil default requires explicit selection.
+    public init(base: ServiceConfiguration, named: [String: URL], directory: URL? = nil,
+                defaultID: String? = nil, revisions: [String: String] = [:]) throws {
+        self.base = base
+        self.defaultID = defaultID
+        self.directory = directory?.standardizedFileURL
+        self.revisions = revisions
+        bindings = [:]
+        for id in Array(named.keys) + [defaultID].compactMap({ $0 }) + Array(revisions.keys) {
+            guard Self.validName(id) else { throw JobIssue("Invalid model ID: \(id)") }
+        }
+        for (id, url) in named {
+            bindings[id] = try base.binding(id, model: url, revision: revisions[id] ?? "local")
+        }
+        if let defaultID, bindings[defaultID] == nil, discovered(defaultID) == nil {
+            throw JobIssue("Unknown default model: \(defaultID)")
+        }
+    }
+
+    private static func validName(_ name: String) -> Bool {
+        (1...128).contains(name.utf8.count) && !name.hasPrefix(".") &&
+            name.allSatisfy { $0.isLetter || $0.isNumber || "-_.".contains($0) }
+    }
+
+    private func discovered(_ name: String) -> URL? {
+        guard let directory, Self.validName(name) else { return nil }
+        let folder = directory.appending(path: name, directoryHint: .isDirectory)
+        let file = folder.appending(path: "model.safetensors")
+        guard FileManager.default.isReadableFile(atPath: file.path) else { return nil }
+        return folder
+    }
+
+    public var ids: [String] {
+        var names = Set(bindings.keys)
+        if let directory, let children = try? FileManager.default.contentsOfDirectory(atPath: directory.path) {
+            for name in children where discovered(name) != nil { names.insert(name) }
+        }
+        return names.sorted()
+    }
+
+    public func resolve(_ requested: String? = nil) throws -> ServiceConfiguration {
+        guard let id = requested ?? defaultID else {
+            throw JobIssue("Specify model_id. Available models: \(ids.joined(separator: ", "))")
+        }
+        if let bound = bindings[id] { return bound }
+        if let folder = discovered(id) {
+            return try base.binding(id, model: folder, revision: revisions[id] ?? "local")
+        }
+        throw JobIssue("Unknown model_id: \(id). Available models: \(ids.joined(separator: ", "))")
+    }
+
+    /// Keep the path to the snapshot, even if model.safetensors is a symlink
+    /// into a blob store. Sibling tokenizer and configuration files live there.
+    func local(_ url: URL, revision: String) throws -> ServiceConfiguration {
+        guard url.isFileURL, !revision.isEmpty else { throw JobIssue("Expected a local model and revision") }
+        let file = url.standardizedFileURL
+        let model = file.lastPathComponent == "model.safetensors" ? file.deletingLastPathComponent() : file
+        let path = model.path
+        let id = "path:" + (try JobJSON.key([path, revision])).prefix(24)
+        if let bound = bindings[id] { return bound }
+        return try base.binding(id, model: model, revision: revision, sourcePath: path)
+    }
+
+    mutating func remember(_ target: ServiceConfiguration) {
+        bindings[target.modelID] = target
+    }
+
+    /// Named jobs must keep their original binding. For a legacy plan lacking
+    /// an ID only a unique match is safe, even if a new default was configured.
+    mutating func restore(_ plan: JobPlan) throws -> ServiceConfiguration? {
+        let saved = plan.configuration
+        let candidates: [ServiceConfiguration]
+        if let path = plan.modelPath {
+            guard path.hasPrefix("/"), saved.modelID != nil else { return nil }
+            guard let target = try? local(URL(fileURLWithPath: path), revision: saved.modelRevision),
+                  target.modelID == saved.modelID else { return nil }
+            candidates = [target]
+        } else if let id = saved.modelID {
+            guard let target = try? resolve(id) else { return nil }
+            candidates = [target]
+        } else {
+            candidates = ids.compactMap { try? resolve($0) }
+        }
+        var match: ServiceConfiguration?
+        let lines = plan.items.map(\.source)
+        for target in candidates {
+            if saved.modelVersion != nil, target.missingEngineAsset != nil { continue }
+            let current = try JobConfiguration(options: target, lines: lines)
+            guard saved.matches(current) else { continue }
+            guard match == nil else { return nil }
+            match = target
+        }
+        if let match { remember(match) }
+        return match
+    }
+}

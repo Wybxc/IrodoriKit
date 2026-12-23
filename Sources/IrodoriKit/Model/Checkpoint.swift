@@ -10,6 +10,9 @@ extension IrodoriTTSConfig {
               dit["prefix_dim"] != nil else {
             throw IrodoriTTSError.generation("Expected config.json or Irodori v5 safetensors metadata")
         }
+        if let declared = dit["model_version"], String(describing: declared) != "5" {
+            throw IrodoriTTSError.weights("Unsupported model_version. Expected Irodori v5 Small RF.")
+        }
         if let encoder = metadata["text_encoder_config_json"] {
             dit["text_encoder_config"] = try JSONSerialization.jsonObject(with: Data(encoder.utf8))
         } else if dit["text_encoder_config"] == nil, let sidecar,
@@ -98,6 +101,9 @@ final class IrodoriTTSModel: Module {
     }
 
     static func configuration(for file: URL, metadata: [String: String]) throws -> IrodoriTTSConfig {
+        if let version = metadata["model_version"], version != "5" {
+            throw IrodoriTTSError.weights("Unsupported model_version. Expected Irodori v5 Small RF.")
+        }
         guard metadata["irodori_quantization_json"] == nil else {
             throw IrodoriTTSError.weights("Quantized checkpoints are unsupported. Use a floating-point v5 Small RF export.")
         }
