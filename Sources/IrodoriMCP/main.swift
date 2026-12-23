@@ -45,6 +45,8 @@ actor Service {
 
 func start(_ options: Options) async throws {
     configureCommandPrecision()
+    let output = try reserveJSONOutput()
+    defer { try? output.close() }
     let service = Service(options: options)
     let server = Server(name: "irodori", version: "0.1.0")
     let inventory = Inventory(adapters: options.engine.adapters.keys.sorted(),
@@ -89,7 +91,8 @@ func start(_ options: Options) async throws {
              ]),
         arguments: Batch.self, output: BatchResult.self
     ) { batch, _ in try await service.run(batch.items) }
-    try await server.start(transport: StdioTransport())
+    let transport = StdioTransport(output: .init(rawValue: output.fileDescriptor))
+    try await server.start(transport: transport)
     try await server.waitUntilFinished()
 }
 

@@ -32,11 +32,14 @@ func run(_ args: [String]) async throws {
         let data = file == "-" ? FileHandle.standardInput.readDataToEndOfFile() : try Data(contentsOf: URL(fileURLWithPath: file))
         requests = try JSONDecoder().decode([SpeechRequest].self, from: data)
     }
+    let output = try reserveJSONOutput()
     let engine = try await IrodoriEngine(options.engine)
     let result = try await render(requests, engine: engine, output: options.output, mode: options.mode)
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-    print(String(decoding: try encoder.encode(result), as: UTF8.self))
+    var data = try encoder.encode(result)
+    data.append(10)
+    try output.write(contentsOf: data)
 }
 
 if CommandLine.arguments.count == 1 || CommandLine.arguments.contains("--help") {

@@ -20,7 +20,8 @@ actor Measurements {
     }
 }
 
-func trial(_ engine: IrodoriEngine, _ items: [SpeechRequest], _ pair: Int, _ mode: BatchMode) async throws {
+func trial(_ engine: IrodoriEngine, _ items: [SpeechRequest], _ pair: Int, _ mode: BatchMode,
+           to output: FileHandle) async throws {
     let metrics = Measurements()
     let epoch = Date().timeIntervalSince1970
     let start = ProcessInfo.processInfo.systemUptime
@@ -31,7 +32,7 @@ func trial(_ engine: IrodoriEngine, _ items: [SpeechRequest], _ pair: Int, _ mod
                              audioSeconds: metrics.seconds, stages: metrics.stages)
     var line = try JSONEncoder().encode(result)
     line.append(10)
-    try FileHandle.standardOutput.write(contentsOf: line)
+    try output.write(contentsOf: line)
 }
 
 do {
@@ -55,15 +56,16 @@ do {
         batches = [requests]
         warmup = requests
     }
+    let output = try reserveJSONOutput()
     let engine = try await IrodoriEngine(options.engine)
     // Warm all sentence shapes and graphs. Pair -1 is excluded from analysis.
-    try await trial(engine, warmup, -1, .pipeline)
+    try await trial(engine, warmup, -1, .pipeline, to: output)
     for pair in 0..<pairs {
         // Rotate size order each round. For each size, alternate which mode runs first.
         for offset in batches.indices {
             let index = (pair + offset) % batches.count
             let order: [BatchMode] = (pair + index).isMultiple(of: 2) ? [.serial, .pipeline] : [.pipeline, .serial]
-            for mode in order { try await trial(engine, batches[index], pair, mode) }
+            for mode in order { try await trial(engine, batches[index], pair, mode, to: output) }
         }
     }
 } catch {

@@ -1,5 +1,19 @@
+import Darwin
 import Foundation
 import IrodoriKit
+
+/// Some Core ML diagnostics go straight to stdout, even after the last
+/// prediction. Reserve the original stream for protocol data before loading
+/// models and send incidental framework output to stderr for this command.
+package func reserveJSONOutput() throws -> FileHandle {
+    let fd = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3)
+    guard fd >= 0 else { throw Usage("Cannot reserve stdout for JSON") }
+    guard dup2(STDERR_FILENO, STDOUT_FILENO) >= 0 else {
+        close(fd)
+        throw Usage("Cannot route diagnostics to stderr")
+    }
+    return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+}
 
 package struct AudioFile: Codable, Sendable {
     package let id: String?

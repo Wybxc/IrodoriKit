@@ -45,3 +45,6 @@ with subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIP
     proc.stdin.close()
     proc.wait(timeout=15)
     assert proc.returncode == 0
+    # Frameworks may flush buffered diagnostics only when the process exits.
+    for line in proc.stdout:
+        assert json.loads(line).get("jsonrpc") == "2.0"
