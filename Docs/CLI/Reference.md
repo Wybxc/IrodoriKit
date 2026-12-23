@@ -1,0 +1,106 @@
+# Command-line reference
+
+`irodori COMMAND [OPTIONS]`. Use `irodori --help` for local help. Both commands accept `--version`. Options take one value except `--play` and the help and version switches. Quote paths and arguments that contain spaces.
+
+[First WAV](GettingStarted.md) · [Synthesis guide](Synthesis.md) · [Dialogue walkthrough](Recording.md) · [Install or upgrade](Installation.md)
+
+## Commands
+
+| Command and required arguments | Result | Where it runs |
+|---|---|---|
+| `doctor` | Readable diagnostics and resolved paths | Local |
+| `info` | JSON inventory, aliases and runtime state | Local or connected |
+| `prepare decoder --input DIR` | Prepared graph folder | Local |
+| `prepare encoder --input DIR` | Prepared reference encoder | Local |
+| `speak --text TEXT` | One clip | Local or connected |
+| `batch --input FILE` | Ordered group of clips | Local or connected |
+| `run SOURCE` | Submit a job and follow it | Local or connected |
+| `submit SOURCE` | Print the job receipt and disconnect | Connected |
+| `status --job-id ID` | One page of status and events | Local snapshot or connected |
+| `wait --job-id ID` | Follow an existing job through completion | Connected |
+| `resume --job-id ID` | Resume just this job with the original configuration | Local |
+| `cancel --job-id ID` | Request a stop and return status | Connected |
+| `picks --input FILE` | Resolve selected clips in edit order | Local |
+
+Connected commands take `--connect SOCKET`. The [listener](../MCP/SharedService.md) owns the model paths, output, voice aliases and plans. Supply those settings at server startup. The connecting CLI reads `--input` and handles `--out` and `--play` on the client. A per-call `--mode` can override scheduling.
+
+## Global options
+
+For local synthesis, inventory or service startup. `prepare` uses its own options below.
+
+| Option | Meaning and default |
+|---|---|
+| `--models DIR` | Root of the [model layout](../Models/Setup.md#where-the-commands-look) |
+| `--precision fp16\|fp32` | Select the model subfolder. Default `fp16` |
+| `--model PATH` | Select a directory or `.safetensors` file directly |
+| `--tokenizer DIR` | Override [tokenizer lookup](../Models/CustomModels.md#choose-a-tokenizer) |
+| `--dtype fp16\|fp32` | Cast [runtime weights](../Models/Compatibility.md#precision) |
+| `--decoder standard\|fast` | Default `standard` (48 kHz). `fast` returns 24 kHz |
+| `--codec DIR` | Decoder directory or upstream snapshot |
+| `--encoder DIR` | Reference encoder directory or snapshot |
+| `--reference-cache DIR` | Opt into a private [feature cache](../Reference/Voices.md#reference-cache) |
+| `--adapter NAME=DIR`, `--reference NAME=FILE` | Register aliases. Repeat with distinct names |
+| `--speakers FILE` | JSON [speaker presets](../Reference/Voices.md#speaker-defaults) |
+| `--plans DIR` | Root for server-side or local named plans |
+| `--model-revision ID`, `--tokenizer-revision ID`, `--decoder-revision ID`, `--encoder-revision ID` | [Asset labels](../Models/CustomModels.md#label-custom-assets-for-jobs) for recovery and cache identity |
+| `--output DIR` | Artifact root for synthesis, jobs, status and selection |
+| `--mode auto\|serial\|pipeline` | Default `auto`. Pipeline for two or more standard items, serial otherwise |
+
+### Environment
+
+| Variable | Effect |
+|---|---|
+| `IRODORI_HOME` | Replaces `~/Library/Application Support/IrodoriKit` for both commands. Defaults below it are `models/` and `artifacts/`. Explicit paths win. |
+| `MLX_ENABLE_TF32` | Both executables set it to `0` if unset. An explicit value takes priority. |
+
+## Preparation
+
+Use `--input DIR` with a local graph folder or snapshot. `prepare decoder` accepts `--type standard\|fast`, default `standard`. `prepare encoder` has no type flag. Choose at most one of `--models DIR` (parent root) and `--output DIR` (exact new directory). Existing destinations are preserved. [Source layouts](../Models/Setup.md) · [Graph requirements](../Models/Compatibility.md#decoders-and-reference-encoder).
+
+## Synthesis options
+
+`speak` uses `--text`, `--reading`, `--voice`, `--style`, `--ref`, `--lora`, `--speaker`, `--seconds`, `--seed`, `--line-id`, `--take-id` and `--id`. See the [complete flag and JSON field table](../Reference/SpeechRequests.md#field-names-and-limits). `batch` takes the same controls inside each input line.
+
+| `speak` option | Behavior |
+|---|---|
+| `--out FILE.wav` | Export an additional copy. Creates parents and refuses to overwrite. The reported path points to this copy. |
+| `--play` | Play the reported WAV locally with `afplay` after writing JSON. Wait for playback. The saved file survives playback failure. |
+
+## Job options
+
+| Command | Options |
+|---|---|
+| `run`, `submit` | For `SOURCE` choose exactly one of `--input FILE`, `--plan NAME` and `--retry-of ID` |
+| `run`, `submit` | `--request-id KEY`, `--parent-job-id ID`, `--order input\|adapter`, `--analyze true\|false`. Default input order, no analysis. With `--retry-of` omit parent, order, mode and analysis. |
+| `status`, `wait`, `resume` | `--after N`, default 0. Resume event delivery at a [saved cursor](../Reference/RecordingJobs.md#read-progress-by-cursor). |
+| `status` | `--limit N`, default 32, range 1–128. Connected only for `--wait-ms N`, default 0, range 0–30,000. |
+| `run`, `wait`, `resume` | `--format jsonl\|json`. Default JSON Lines. |
+
+## Input formats
+
+- `--input FILE` on `batch`, `run` and `submit` reads a JSON array of [lines](../../Examples/batch.json) or one object per line in [JSON Lines](../../Examples/round.jsonl). Blank lines are skipped. `-` reads stdin. The decoded source data limit is 8 MiB.
+- `--plan NAME` accepts a relative `.json` or `.jsonl` regular file under `--plans`. No absolute paths, parent traversal or symlinks. The file limit is 8 MiB.
+- `picks --input FILE` accepts an ordered JSON array with `job_id`, `line_id` and `take_id` per element. Use `-` for stdin. Choose one ready take per line under the same output root.
+- A local short batch is nonempty and has no MCP item cap. A connected batch accepts 1–32. A recording job accepts 1–4,096 takes. See [identifiers and retry rules](../Reference/RecordingJobs.md).
+
+## JSON output
+
+| Command | Standard output |
+|---|---|
+| `doctor` | Human-readable text. `info` returns JSON even for missing assets. |
+| `info` | `assets`, `precision`, aliases, scheduling, queue and loading state. Local calls include `paths`. |
+| `prepare` | `type` and prepared `path` |
+| `speak`, `batch` | [Short result](../Reference/SpeechRequests.md#batches-and-results) with `files`, `elapsed`, `rtf` and `mode` |
+| `submit`, `status`, `cancel` | One [job status](../Reference/RecordingJobs.md#read-progress-by-cursor) |
+| `run`, `wait`, `resume` | Default records have `type` and `job_id`. `run` begins with `submitted` and `job`. Each `event` record carries `event`. A final `summary` carries `job`. `--format json` prints only the final status object, with no event list contents. |
+| `picks` | Selected clip array with identifiers, input `index`, WAV `path`, `metrics` path, `frames`, `sample_rate` and `seconds` |
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Command succeeded. A status lookup can report a failed job. Inspect its state. |
+| 1 | Command error, including an incomplete `doctor` check or playback failure. Diagnostics go to stderr or the doctor report. |
+| 2 | A followed job finished with errors, failed, was cancelled or is blocked. |
+
+[Server options](../MCP/SharedService.md#server-options) · [Documentation](../README.md)

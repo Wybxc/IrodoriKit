@@ -1,0 +1,81 @@
+# Record and select takes in a Swift app
+
+| Your app needs | Use |
+|---|---|
+| Samples, a single WAV or an ordered callback per clip | [IrodoriKit](Inference.md) and `IrodoriEngine` |
+| Named speakers, persistent work, progress after reconnecting or selections across sessions | `IrodoriJobs` and `InferenceService` |
+
+Add `.product(name: "IrodoriJobs", package: "IrodoriKit")` alongside `IrodoriKit` in the [executable target](GettingStarted.md#create-the-package). No subprocess is required.
+
+## Record a line twice
+
+Keep the imports and the `model` and `codec` URLs from the [starter](GettingStarted.md#create-the-engine). Replace everything from `let options` onward with this recording session. The service owns its engine. For an audition in the same app, call `service.run([line])` while the service is idle.
+
+```swift
+import IrodoriJobs
+
+let options = EngineOptions(model: model, codec: codec)
+let output = URL(fileURLWithPath: "recordings", isDirectory: true)
+let config = try ServiceConfiguration(
+    engine: options, output: output,
+    speakers: ["host": Speaker(voice: "明るい女性の声。")],
+    idleSeconds: 300)
+let service = InferenceService(config)
+do {
+    let submission = Submission(items: [
+        Line(text: "おはようございます。", lineID: "1", takeID: "A", speaker: "host", seed: 1),
+        Line(text: "おはようございます。", lineID: "1", takeID: "B", speaker: "host", seed: 2),
+    ], requestID: "opening-01")
+    let receipt = try await service.submit(submission)
+    print("Job", receipt.jobID)
+    var cursor = 0
+    while true {
+        let page = try await service.status(StatusQuery(
+            receipt.jobID, after: cursor, limit: 16, wait: 5000))
+        for event in page.events {
+            if let file = event.file, event.state == .ready {
+                let url = URL(fileURLWithPath: page.directory).appending(path: file)
+                print(event.lineID, event.takeID, url.path)
+            }
+            if let error = event.error { print(error.code, error.message) }
+        }
+        cursor = page.nextCursor
+        if page.state.finished && !page.hasMore {
+            print(page.state.rawValue, page.ready, page.failed, page.cancelled)
+            if let error = page.error { print(error.code, error.message) }
+            break
+        }
+    }
+} catch {
+    await service.shutdown()
+    throw error
+}
+await service.shutdown()
+```
+
+The first run writes two WAVs and a manifest. The same submission retrieves the original job. The loop starts at zero even on a replay so it also sees existing takes. For a UI, save the job ID and the cursor after processing each page. The shared [recording contract](../Reference/RecordingJobs.md) defines identity, state and recovery.
+
+## Decide who owns the queue
+
+- Keep one service per writable output root. `ServiceConfiguration` binds the model, output, speakers and optional named plans. Supply `modelRevision`, `tokenizerRevision` and `decoderRevision` for your assets. Use `referenceEncoderRevision` on `EngineOptions` when applicable.
+- For a persistent app, call `try await service.startJobs()` at startup to open the queue. Otherwise the first job operation opens it. Default recovery is `.allPending`. For an editor that resumes only requested work, initialize with `recovery: .requestedOnly`. Asking for a pending job's status can resume it when the worker is idle.
+- For a read-only view, use `try InferenceService.offlineStatus(StatusQuery(jobID), output: output)`. The result is a disk snapshot.
+- Cancelling your task while waiting stops that wait. To stop the recording itself, call `try await service.cancel(jobID)`. To pause work and release the writer when the app closes, await `service.shutdown()`. Create a new service next time.
+
+## Resolve a selection without rendering
+
+Use an existing job ID as `jobID` and the same output root. One selection can reference several jobs. Keep one ready take per script position.
+
+```swift
+let plan = try JobPlan.read(jobID: jobID, output: output)
+let selected = try resolvePicks([
+    Pick(jobID: jobID, lineID: "1", takeID: "B")
+], output: output)
+for clip in selected {
+    print(clip.path, clip.metrics, clip.frames, clip.sampleRate)
+}
+```
+
+`plan.items` includes the source lines and effective requests. Use the selected file's PCM frame count and sample rate to place it on a timeline.
+
+[Example app source](../../Examples/SwiftClient/Sources/IrodoriExample/main.swift) · [Retry or change a take](../Reference/RecordingJobs.md#retry-or-record-a-pickup) · [Deployment](Deployment.md)

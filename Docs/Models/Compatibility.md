@@ -1,0 +1,65 @@
+# Compatibility matrix
+
+Check the **speech generator**, **audio decoder** and any **adapter** separately. IrodoriKit targets Apple Silicon on macOS 15 or later. The supported generator is Irodori-TTS v5 Small with the 40-step rectified-flow (RF) sampler.
+
+## Generators
+
+| Input | Support | What to supply |
+|---|---|---|
+| [Original v5 Small FP32](https://huggingface.co/Aratako/Irodori-TTS-v5-Small/tree/041d283300abd513046421c706165700e0b2c1dd) | Supported | Upstream safetensors export and tokenizer |
+| [MLX FP16](https://huggingface.co/mlx-community/Irodori-TTS-v5-Small-fp16/tree/9979d5f4ee39f402815b32dd55e334a848c206bb) | Supported | `model.safetensors`, adjacent `config.json` and tokenizer |
+| Full RF fine-tune | Conditional | Complete compatible v5 Small inference export with matching settings and vocabulary |
+| BF16 floating-point export | Conditional | Choose FP16 or FP32 at load time. Tested with a locally generated BF16 variant |
+| [MeanFlow](https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF) generator | Unsupported | Requires a different sampler |
+| [PDD](https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-2step) generator | Unsupported | Its multi-head output and sampling algorithm differ from RF |
+| Quantized checkpoint | Unsupported | Requires a quantization-aware runtime |
+| Training state, optimizer, PyTorch pickle or adapter alone | Unsupported as a generator | Supply a complete floating-point inference checkpoint |
+
+**The MF distribution also contains reusable audio codecs.** Selecting its decoder leaves the RF speech generator and sampler unchanged.
+
+### Checkpoint layout
+
+- A directory selects `model.safetensors`. A file path selects that exact `.safetensors` export. Supply the full state in one file.
+- Upstream metadata includes `config_json`. The encoder configuration comes from `text_encoder_config_json`, a nested `text_encoder_config` or a matching `text_encoder_config.json` alongside the file. A neighboring MLX `config.json` is used only for a checkpoint without `config_json`.
+- The tokenizer needs `tokenizer.json` and `tokenizer_config.json`. Lookup tries an explicit directory first, otherwise `tokenizer/` beside the checkpoint and then one directory up. The vocabulary must match the checkpoint, including control tokens.
+- Repository names and revision strings do not determine compatibility. The loader checks the config and weights. The [custom model guide](CustomModels.md) covers individual files, model revisions and diagnostics.
+
+### Precision
+
+| On disk | Default | Explicit runtime choice |
+|---|---|---|
+| FP16 | FP16 | FP16 or FP32 |
+| FP32 | FP32 | FP16 or FP32 |
+| BF16 | Requires an explicit choice | FP16 or FP32 |
+
+The command option `--precision` selects a folder. `--dtype` and Swift `EngineOptions.dtype` select the floating-point weight type in memory. The integer duration table stays integer. Sensitive operations such as normalization and LoRA accumulation can still use FP32. Widening FP16 cannot restore lost precision. See [how to check both types](CustomModels.md#choose-runtime-precision).
+
+## Decoders and reference encoder
+
+| Component | Audio | Accepted local source |
+|---|---|---|
+| [Standard DACVAE](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/v0.1.0/fp16) | 48 kHz mono output | Snapshot root, `fp16/` or prepared graph directory |
+| [Fast Decoder](https://huggingface.co/AILogDev/Semantic-DACVAE-Japanese-32dim-Fast-Decoder-CoreML/tree/v0.1.0/ane) | 24 kHz mono output | Snapshot root, `ane/` or a directory containing `ANE64.mlmodelc` and `ANE128.mlmodelc` |
+| [Reference encoder](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/v0.1.0/fp16/dacvae_encode_stats.mlmodelc) | 48 kHz mono or stereo input | Snapshot root, `fp16/`, prepared directory or `dacvae_encode_stats.mlmodelc` |
+
+The standard decoder uses the compiled graphs `decoder_stage_0`, `decoder-stage1`, `decoder_stage_2_2d_fixed_w128`, `decoder_stage_2_2d_fixed_w768` and `decoder_stage_3_2d_fixed_w1536`. The upstream 768-wide graph can share weights with the 128-wide graph. Both direct loading and local preparation handle this layout. Keep the entire selected graph folders, including their weights.
+
+Fast decoding includes an inverse FFT. On tested M4 and M5 Pro systems Core ML returned complete audio while reporting an ANE compilation error. [Actual placement remains unconfirmed](../Performance/Pipeline.md). Check output frames and the process exit status.
+
+## Adapters
+
+| [PEFT](https://huggingface.co/docs/peft/developer_guides/checkpoint) format | Support |
+|---|---|
+| Linear LoRA A/B pairs with one rank and `alpha/r` scaling | Supported for FP16, FP32 or BF16 adapter tensors |
+| One named adapter slot, such as `lora_A.default.weight` | Supported |
+| Full saved `duration_predictor` through `modules_to_save` | Supported with all matching tensors, including wrapped exports |
+| Multiple named slots in one export, missing partners, duplicate targets or shape mismatches | Unsupported |
+| DoRA, rsLoRA, layer-specific rank or alpha, trained biases or fan-in/fan-out layout | Unsupported |
+
+A registered adapter directory must contain `adapter_config.json` and `adapter_model.safetensors`. [Try an adapter](CustomModels.md#load-a-peft-adapter) or see [how voices combine](../Reference/Voices.md).
+
+## Model terms
+
+The code license does not grant rights to redistribute weights or recordings. Review the linked model cards and the [upstream usage restrictions](https://huggingface.co/Aratako/Irodori-TTS-v5-Small#-license--ethical-restrictions). This port does not apply SilentCipher watermarking. Identify shared output as synthetic speech.
+
+[Get the files](Setup.md) · [Compare implementations](../Performance/Comparison.md) · [Documentation](../README.md)

@@ -1,0 +1,111 @@
+# Recording job contract
+
+A job is one saved round of 1–4,096 takes. Use it when you need incremental files, alternative performances or recovery. For step-by-step examples see [the CLI dialogue](../CLI/Recording.md), [an agent round](../MCP/Workflows.md) or [the Swift service](../Swift/RecordingJobs.md).
+
+## Identify a take
+
+| Identifier | Scope and meaning |
+|---|---|
+| `job_id` | Service-assigned UUID of a round in one output root |
+| `line_id` | Script position. Defaults to `id`, then the zero-based input index as a string |
+| `take_id` | Candidate for that position. Defaults to `"A"` |
+| `request_id` | Optional caller key used to recognize a repeated submission |
+| `parent_job_id` | Existing round associated with a new creative submission |
+| `retry_of` | Prior round whose failed work should be retried |
+
+Use **(job_id, line_id, take_id)** to identify a recorded clip. Within one job each line and take pair must be unique. Use explicit, stable line IDs across rounds. `line_id`, `take_id` and a supplied `request_id` must each contain 1–128 UTF-8 bytes. Caller IDs do not determine filenames.
+
+A `Line` holds the [script and reading](SpeechRequests.md), optional speaker and controls. A `Take` pairs the source with its identity, [speaker version](Voices.md#speaker-defaults) and resolved request or per-item error.
+
+## Submit once and reconnect
+
+Provide exactly one input source. Use `items` for lines, `plan` for a named file on the service or `retry_of` for failed work. The service snapshots the source lines and their resolved settings. Editing a plan file cannot change an accepted job.
+
+- Without `request_id` every submission creates another job.
+- Repeating the same key and plan under the same output root returns the original job, including when the first response was lost. An equivalent named plan and inline array can resolve to the same snapshot.
+- A changed line, source field, speaker binding, mode, order, analysis option or revision can produce a conflict. Use a new key when intent or inputs change.
+- Save the returned `job_id`. For known jobs, query their status. A replay receipt can summarize existing results without embedding the events.
+
+The service renders one job at a time in acceptance order. `order: "input"` is the default. `order: "adapter"` groups by adapter in first-seen order while retaining order within each group. The input indices and final manifest keep script order.
+
+## Lifecycle
+
+| State | What the caller can do |
+|---|---|
+| `queued` | Wait or cancel. A graceful shutdown can return unfinished work here. |
+| `running` | Consume completed takes while the rest render. |
+| `cancelling` | Keep reading events. Cancellation takes effect at a cooperative boundary. |
+| `completed` | All takes are ready. |
+| `completed_with_errors` | Keep successful files and inspect individual failures. |
+| `failed` | Inspect the job-level error. Some takes can still be ready. |
+| `cancelled` | Keep earlier results. Outstanding takes are marked cancelled. |
+| `blocked` | Stop polling. The current service cannot resume with these settings. Restore the original bindings and reopen. |
+
+The last five states end a live polling loop once all results have been read. `blocked` describes the current service's view of a preserved job. An offline snapshot can still say `running` after process loss.
+
+## Read progress by cursor
+
+1. Ask for `after: 0` on a new job or restart from your last saved cursor. The page size defaults to 32 (range 1–128). A live query can wait 0–30,000 ms.
+2. Process the returned `events` in order. Each `seq` starts at 1 and marks a completion. `index` is the zero-based position in the input, which can differ from completion order.
+3. After handling a page, save its `next_cursor`. Use that value for the next `after`. A cursor excludes all previously consumed events. Requesting a position beyond the current log is an error.
+4. Continue while `has_more` is true **or** the state is queued, running or cancelling. An empty page can simply be a timeout. Check the job state even if fewer events arrived than expected.
+
+For example, if the second completion is the third input, a page can contain this event.
+
+```json
+{"schema_version":1,"seq":2,"index":2,"line_id":"001","take_id":"B","state":"ready","file":"0002.wav","frames":100800}
+```
+
+For `ready` join the job's `directory` and the relative `file`. At `sample_rate` 48,000 these 100,800 PCM frames last 2.1 seconds. `failed` events contain an error. `cancelled` events have no new audio. An entire job can fail before every input receives an event.
+
+## Retry or record a pickup
+
+| Situation | Action |
+|---|---|
+| Lost a receipt | Replay the unchanged submission with the same `request_id`. |
+| Process stopped during the round | Resume the same job with its original runtime and assets. |
+| A dependency failed and has been restored | Use `retry_of` with the old job ID and a fresh request key. |
+| Change the reading, delivery, seed, voice or script | Make a pickup with `parent_job_id`, a new request key and a new take ID at the same line. |
+
+A retry needs a finished job with failures. It creates a new job containing the failed entries with their original identifiers, settings and seeds. Previously ready and cancelled entries stay out. A job-level failure can make undelivered entries eligible. Omit new items, plan, parent, mode, order and analysis on retries. A pickup supplies its own lines and speaker choices. The parent ID records lineage and does not copy a cast or edit previous files.
+
+### Errors
+
+Malformed input, incompatible field types, duplicate take identities and submission conflicts can prevent scheduling. A per-take error allows other valid takes to continue. Inspect `error.code`, `message` and the `retryable` hint.
+
+| Code | Response |
+|---|---|
+| `invalid_item`, `invalid_text` | Check reading, alias, length and duration. Submit changed input as a pickup. |
+| `invalid_weights` | Check [adapter and weight compatibility](../Models/Compatibility.md). Version any replacement assets. |
+| `missing_asset`, `inference` | Restore the missing file or address the runtime problem. Retry failed takes when compatible. |
+| `model_load`, `storage` | Inspect the base model or available output storage. Check the latest ready events before retrying. |
+| `configuration` | Restore the original settings before resuming a blocked job. |
+
+## Files and manifest
+
+Each job uses `<output>/jobs/<job_id>/`. Consumers can read these files without owning a writer.
+
+| File | Use |
+|---|---|
+| `results.jsonl` | Incremental events in completion order. Consume only complete newline-terminated records. |
+| `manifest.json` | Final status with `events` sorted by input index. Use the supplied `manifest` path when available. |
+| `0000.wav`, `metrics/0000.json` | Mono PCM16 and the corresponding source, resolved take, configuration, `normalized_text`, PCM frames, rate and timings. |
+| `plan.json` | Read-only input and configuration snapshot for provenance. |
+
+The manifest includes `job_id`, optional request and lineage IDs, `state`, `total`, `ready`, `failed`, `cancelled`, `mode`, `order`, `sample_rate`, paths and any job-level error. Its event entries have the same fields as status events. The `seq` values keep their completion numbers even when the array is sorted. A storage error may prevent finalization.
+
+Use only a ready event to identify a usable file. Keep the full job directory and its output root in place because paths can be absolute. Treat `state.json`, locks, temporary files and key digests as private writer state. Use the status API for live counts. Old jobs are retained until you manage the files yourself.
+
+With `analyze: true`, the metrics file adds `analysis.quiet_ranges` and `analysis.characters_per_second`. Quiet ranges use 10 ms windows below −40 dBFS for at least 150 ms. `start_frame` is inclusive and `end_frame` exclusive. The rate counts normalized characters excluding tags, punctuation and whitespace over the complete clip. These are editing hints without speech recognition or word alignment.
+
+## Select clips across rounds
+
+Pick one ready take per `line_id` in the desired output order. `irodori picks` and Swift `resolvePicks` return paths and timing without copying audio. Use each file's frame count and sample rate, especially when mixing decoders. [Example selection](../CLI/Recording.md#choose-the-final-clips).
+
+## Versioning and recovery
+
+Current records use `schema_version: 1`. Allow additional fields within a supported schema. Readers accept the original unversioned format and its request keys. A resumed legacy job can have both unversioned and versioned events. An unknown version produces an error.
+
+The plan records runtime precision in `precision` and storage type in `storage_precision` when known. It also records model, tokenizer, decoder, applicable encoder and runtime revision labels, relevant bindings and available voice file digests. [Label custom assets](../Models/CustomModels.md#label-custom-assets-for-jobs) and keep them unchanged while the service runs. A changed binding, recorded digest or runtime can prevent resumption. Legacy jobs have fewer identity checks.
+
+Finish pending jobs with the original runtime before an upgrade. Restore the original settings to resume missing work. Keep a backup of the full output root before moving between versions. Completed clips remain readable. [Storage implementation](../Internals/JobPersistence.md) · [Documentation](../README.md)

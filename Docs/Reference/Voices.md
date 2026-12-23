@@ -1,0 +1,60 @@
+# Voice conditioning and speaker presets
+
+Choose the voice identity first, then the delivery for this line. A description, a recording or neither can be used for identity. Style and a compatible adapter can accompany any of those choices.
+
+| Control | Example | Provided by |
+|---|---|---|
+| Voice description | `"voice":"柔らかい低めの声。"` | v5 Small voice conditioning |
+| Reference audio | `"reference":"studio"` | v5 Small speaker conditioning from encoded audio |
+| Delivery | `"style":"少し急いで。"` or [scoped tags](SpeechRequests.md#inline-tags) | Model style and text controls |
+| PEFT weights | `"adapter":"lead"` | IrodoriKit registration and switching of compatible external weights |
+| Speaker preset | `"speaker":"host"` | IrodoriJobs defaults shared by CLI and MCP |
+| Encoded features | `--reference-cache DIR` | Optional IrodoriKit reuse across launches |
+
+## Speaker defaults
+
+A speaker profile is a JSON object keyed by role name. Here `lead` and `studio` are previously registered aliases.
+
+```json
+{
+  "host": {"version":"2","adapter":"lead","reference":"studio","style":"自然に","seed":7},
+  "guest": {"voice":"明るい声。","style":"楽しそうに"}
+}
+```
+
+Pass the profile file with `--speakers FILE` or supply `ServiceConfiguration.speakers`. An MCP client chooses from the names in `irodori_info`. [The example cast](../../Examples/speakers.json) needs no private recordings or adapters.
+
+1. Look up the named speaker, if present. An unknown name is an error.
+2. Resolve `voice` and `reference` as a pair. An explicit description replaces an inherited recording. An explicit recording replaces an inherited description. Supplying both on the line is invalid. Without either, use the preset's identity.
+3. Resolve `adapter`, `style`, `seconds` and `seed` independently. A supplied value takes priority over the speaker value. An omitted or null field inherits. After inheritance, the seed defaults to zero and an absent duration enables prediction.
+4. Resolve any aliases against the engine's registered files. The adapter is independent of the description or recording.
+
+For example, `{"text":"おはよう。","speaker":"host","voice":"静かな声。","seed":0}` uses `lead`, the new description, `自然に` and seed 0. The recording is no longer selected. To omit the inherited adapter, use a speaker without one or supply the needed fields without a preset.
+
+A speaker's `version` is a string. Omit it to derive a short identifier from the profile. Use a new version when changing a profile or asset in place. Previously submitted jobs retain their [recorded configuration](RecordingJobs.md#versioning-and-recovery).
+
+## Use a recording
+
+Register a local, authorized, non-silent 48 kHz mono or stereo recording between 40 ms and 30 seconds. Supply the [reference encoder](../Models/Setup.md#reference-encoder) even when using the Fast Decoder. The encoder is unnecessary for text descriptions alone.
+
+| Interface | Register | Select |
+|---|---|---|
+| CLI | `--reference studio=./studio.wav` | `--ref studio` |
+| MCP | Register on `irodori-mcp` at startup | `"reference":"studio"` |
+| Swift | `EngineOptions.references` and `referenceEncoder` | `SpeechRequest(text: "おはよう。", reference: "studio")` |
+
+Use recordings only with permission for the intended voice and use. Paths stay on the server Mac. Tool arguments use aliases.
+
+## Switch adapters
+
+Register a directory as `--adapter lead=/path/to/peft` or in `EngineOptions.adapters`. Select a single adapter per line with `--lora lead` or `"adapter":"lead"`. No merged file is required. Each switch starts from the base checkpoint. A line with no effective adapter uses that base.
+
+[PEFT compatibility](../Models/Compatibility.md#adapters) · [Multi-adapter example](../Models/CustomModels.md#load-a-peft-adapter)
+
+## Reference cache
+
+The engine can reuse encoded audio in memory. For reuse across launches, set `--reference-cache DIR` or `EngineOptions.referenceCache` to a private directory. Keep the encoder revision accurate. The reusable features depend on the recording, encoder revision and normalization. Switching adapters still applies the selected model's speaker conditioning.
+
+Treat cached features as private voice data. Remove relevant cached data and restart any live engines when revoking a voice. The cache never replaces the need for authorized source material.
+
+[Try a voice](../CLI/Synthesis.md) · [Register aliases on a shared service](../MCP/SharedService.md) · [Swift voices](../Swift/Inference.md#register-voices-once)
