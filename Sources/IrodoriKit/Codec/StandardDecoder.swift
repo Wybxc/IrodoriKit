@@ -63,6 +63,7 @@ final class StandardDecoder {
     private let folder: URL
     private let inputModel: MLModel
     private var models: [String: MLModel] = [:]
+    private var temporaryGraph: URL?
 
     init(folder: URL) throws {
         self.folder = folder
@@ -71,13 +72,36 @@ final class StandardDecoder {
         inputModel = try MLModel(contentsOf: folder.appending(path: "decoder_stage_0.mlmodelc"), configuration: config)
     }
 
+    deinit {
+        if let temporaryGraph { try? FileManager.default.removeItem(at: temporaryGraph) }
+    }
+
+    private func graphURL(_ name: String) throws -> URL {
+        let graph = folder.appending(path: name + ".mlmodelc")
+        let fm = FileManager.default
+        guard name == CodecAssets.wide, !fm.fileExists(atPath: graph.appending(path: "weights/weight.bin").path)
+        else { return graph }
+        // An unprepared snapshot omits the wide graph's shared weights. Keep
+        // a private, complete copy only while this decoder is in use.
+        if let temporaryGraph { return temporaryGraph }
+        let copy = fm.temporaryDirectory.appending(path: UUID().uuidString + ".mlmodelc")
+        do {
+            try CodecAssets.standard.copyGraph(name, from: folder, to: copy)
+            temporaryGraph = copy
+            return copy
+        } catch {
+            try? fm.removeItem(at: copy)
+            throw error
+        }
+    }
+
     private func load(_ name: String, function: String? = nil) throws -> MLModel {
         let key = name + (function ?? "")
         if let cached = models[key] { return cached }
         let config = MLModelConfiguration()
         config.computeUnits = .cpuAndNeuralEngine
         if let function { config.functionName = function }
-        let model = try MLModel(contentsOf: folder.appending(path: name + ".mlmodelc"), configuration: config)
+        let model = try MLModel(contentsOf: graphURL(name), configuration: config)
         models[key] = model
         return model
     }

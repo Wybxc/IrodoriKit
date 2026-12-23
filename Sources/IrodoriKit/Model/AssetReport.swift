@@ -1,44 +1,61 @@
 import Foundation
 
-/// A local inventory for explicit inspection. It does not open Core ML graphs
-/// or instantiate the neural network. Full shape checks run at engine load.
+/// An explicit local inventory. No Core ML graphs or neural networks are instantiated.
 public struct AssetReport: Codable, Sendable {
     public let missing: [String]
+    /// Storage precision of the input projection, independent of the runtime dtype.
     public let precision: String?
+    public let configuration: String?
     public let issue: String?
 }
 
 extension EngineOptions {
-    public func inspect() -> AssetReport {
-        var missing = [String]()
-        func check(_ root: URL, _ prefix: String, _ files: [String]) {
-            for file in files where !FileManager.default.isReadableFile(atPath: root.appending(path: file).path) {
-                missing.append(prefix + "/" + file)
-            }
-        }
-        check(model, "model", ["model.safetensors", "tokenizer/tokenizer.json", "tokenizer/tokenizer_config.json"])
-        let graphs = decoder == .fast ? ["ANE64", "ANE128"] : [
-            "decoder_stage_0", "decoder-stage1", "decoder_stage_2_2d_fixed_w128",
-            "decoder_stage_2_2d_fixed_w768", "decoder_stage_3_2d_fixed_w1536",
-        ]
-        func graph(_ root: URL, _ group: String, _ name: String) {
-            let folder = name + ".mlmodelc"
-            check(root.appending(path: folder), group + "/" + folder, ["coremldata.bin", "weights/weight.bin"])
-        }
-        for name in graphs { graph(codec, decoder.rawValue, name) }
-        if !references.isEmpty {
-            if let referenceEncoder { graph(referenceEncoder, "reference", "dacvae_encode_stats") }
-            else { missing.append("reference/dacvae_encode_stats.mlmodelc") }
-        }
-        guard !missing.contains("model/model.safetensors") else {
-            return AssetReport(missing: missing, precision: nil, issue: nil)
-        }
-        do { return try AssetReport(missing: missing, precision: headerPrecision(), issue: nil) }
-        catch { return AssetReport(missing: missing, precision: nil, issue: error.localizedDescription) }
+    package var checkpointFile: URL {
+        model.pathExtension == "safetensors" ? model : model.appending(path: "model.safetensors")
     }
 
-    private func headerPrecision() throws -> String {
-        let file = try FileHandle(forReadingFrom: model.appending(path: "model.safetensors"))
+    package var tokenizerDirectory: URL {
+        if let tokenizer { return tokenizer }
+        let folder = checkpointFile.deletingLastPathComponent()
+        let local = folder.appending(path: "tokenizer")
+        // Upstream exports can share a tokenizer one level above a checkpoint.
+        if FileManager.default.fileExists(atPath: local.appending(path: "tokenizer_config.json").path) { return local }
+        let shared = folder.deletingLastPathComponent().appending(path: "tokenizer")
+        return FileManager.default.fileExists(atPath: shared.appending(path: "tokenizer_config.json").path)
+            ? shared : local
+    }
+
+    public func inspect() -> AssetReport {
+        let weights = checkpointFile
+        let tokens = tokenizerDirectory
+        var missing = [String]()
+        let hasWeights = FileManager.default.isReadableFile(atPath: weights.path)
+        if !hasWeights { missing.append("model/" + weights.lastPathComponent) }
+        for file in ["tokenizer.json", "tokenizer_config.json"] {
+            if !FileManager.default.isReadableFile(atPath: tokens.appending(path: file).path) {
+                missing.append("model/tokenizer/" + file)
+            }
+        }
+        missing += CodecAssets(decoder).missing(in: codec)
+        if !references.isEmpty || referenceEncoder != nil {
+            if let referenceEncoder { missing += CodecAssets.reference.missing(in: referenceEncoder) }
+            else { missing.append("reference/dacvae_encode_stats.mlmodelc") }
+        }
+        guard hasWeights else {
+            return AssetReport(missing: missing, precision: nil, configuration: nil, issue: nil)
+        }
+        do {
+            let (precision, source) = try header(of: weights)
+            let warning = precision == "bf16" && dtype == nil
+                ? "BF16 storage requires an explicit fp16 or fp32 runtime dtype" : nil
+            return AssetReport(missing: missing, precision: precision, configuration: source, issue: warning)
+        } catch {
+            return AssetReport(missing: missing, precision: nil, configuration: nil, issue: error.localizedDescription)
+        }
+    }
+
+    private func header(of url: URL) throws -> (String, String) {
+        let file = try FileHandle(forReadingFrom: url)
         defer { try? file.close() }
         guard let prefix = try file.read(upToCount: 8), prefix.count == 8 else {
             throw IrodoriTTSError.weights("Missing safetensors header")
@@ -46,12 +63,24 @@ extension EngineOptions {
         let length = prefix.withUnsafeBytes { UInt64(littleEndian: $0.loadUnaligned(as: UInt64.self)) }
         guard length > 0, length <= 8 * 1024 * 1024,
               let data = try file.read(upToCount: Int(length)), data.count == length,
-              let header = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let input = (header["in_proj.weight"] ?? header["model.in_proj.weight"]) as? [String: Any],
-              let dtype = input["dtype"] as? String, ["F16", "F32"].contains(dtype) else {
-            throw IrodoriTTSError.weights("Expected original FP32 or MLX FP16 safetensors")
+              let header = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw IrodoriTTSError.weights("Invalid safetensors header")
         }
-        _ = try IrodoriTTSModel.configuration(at: model, metadata: header["__metadata__"] as? [String: String] ?? [:])
-        return dtype == "F16" ? "fp16" : "fp32"
+        let metadata = header["__metadata__"] as? [String: String] ?? [:]
+        _ = try IrodoriTTSModel.configuration(for: url, metadata: metadata)
+        var input, output: [String: Any]?
+        for (key, value) in header where key.hasSuffix("_proj.weight") {
+            switch IrodoriTTSModel.unwrapped(key) {
+            case "in_proj.weight": input = value as? [String: Any]
+            case "out_proj.weight": output = value as? [String: Any]
+            default: break
+            }
+        }
+        try IrodoriTTSModel.checkProjections(input: input?["shape"] as? [Int], output: output?["shape"] as? [Int])
+        guard let dtype = input?["dtype"] as? String,
+              let precision = ["F16": "fp16", "F32": "fp32", "BF16": "bf16"][dtype] else {
+            throw IrodoriTTSError.weights("Expected a floating-point v5 Small input projection")
+        }
+        return (precision, metadata["config_json"] == nil ? "config.json" : "safetensors")
     }
 }

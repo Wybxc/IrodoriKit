@@ -1,0 +1,97 @@
+import Foundation
+
+/// The subset of the upstream Core ML snapshots used by the v5 Small runtime.
+package enum CodecAssets: String {
+    case standard, fast, reference
+
+    package init(_ decoder: AudioDecoder) {
+        self = decoder == .standard ? .standard : .fast
+    }
+
+    static let wide = "decoder_stage_2_2d_fixed_w768"
+    private static let narrow = "decoder_stage_2_2d_fixed_w128"
+    private static let weights = "weights/weight.bin"
+    private static let required = ["coremldata.bin", "model.mil", weights]
+    private static let optional = ["metadata.json", "analytics/coremldata.bin"]
+
+    package var graphs: [String] {
+        switch self {
+        case .standard: ["decoder_stage_0", "decoder-stage1", Self.narrow, Self.wide, "decoder_stage_3_2d_fixed_w1536"]
+        case .fast: ["ANE64", "ANE128"]
+        case .reference: ["dacvae_encode_stats"]
+        }
+    }
+
+    /// Accept a prepared directory, the directory containing the graphs, or a repository snapshot.
+    package func folder(in root: URL) -> URL {
+        let nested = root.appending(path: self == .fast ? "ane" : "fp16")
+        let first = graphs[0] + ".mlmodelc"
+        if self == .reference, root.lastPathComponent == first { return root.deletingLastPathComponent() }
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: root.appending(path: first).path),
+           fm.fileExists(atPath: nested.appending(path: first).path) { return nested }
+        return root
+    }
+
+    private func source(_ file: String, graph: String, in folder: URL) -> URL {
+        let url = folder.appending(path: graph + ".mlmodelc/" + file)
+        // The upstream 128 and 768 windows run the same convolutions.
+        if graph == Self.wide, file == Self.weights, !FileManager.default.fileExists(atPath: url.path) {
+            return folder.appending(path: Self.narrow + ".mlmodelc/" + file)
+        }
+        return url
+    }
+
+    func missing(in root: URL) -> [String] {
+        let folder = folder(in: root)
+        var missing = [String]()
+        for graph in graphs {
+            for file in Self.required {
+                let url = source(file, graph: graph, in: folder)
+                if !FileManager.default.isReadableFile(atPath: url.path) {
+                    missing.append(rawValue + "/" + graph + ".mlmodelc/" + file)
+                }
+            }
+        }
+        return missing
+    }
+
+    /// Materialize only the selected files. A Hub cache snapshot links each file to a blob.
+    func copyGraph(_ name: String, from folder: URL, to destination: URL) throws {
+        let fm = FileManager.default
+        for file in Self.required + Self.optional {
+            let url = source(file, graph: name, in: folder)
+            if Self.optional.contains(file), !fm.fileExists(atPath: url.path) { continue }
+            let source = url.resolvingSymlinksInPath()
+            let values = try? source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard values?.isRegularFile == true, (values?.fileSize ?? 0) > 0 else {
+                throw IrodoriTTSError.weights("Missing or empty Core ML file at \(url.path)")
+            }
+            let target = destination.appending(path: file)
+            try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: source, to: target)
+        }
+    }
+
+    /// Publish a new directory only after every required file has been copied.
+    package func prepare(from input: URL, to output: URL) throws {
+        let fm = FileManager.default
+        let source = folder(in: input)
+        let destination = output.standardizedFileURL
+        let parent = destination.deletingLastPathComponent()
+        guard !fm.fileExists(atPath: destination.path) else {
+            throw IrodoriTTSError.weights("Destination exists: \(destination.path). Reuse it or choose a new --output directory.")
+        }
+        let sourcePath = input.standardizedFileURL.resolvingSymlinksInPath().path
+        guard !destination.resolvingSymlinksInPath().path.hasPrefix(sourcePath + "/") else {
+            throw IrodoriTTSError.weights("Choose an output directory outside the source")
+        }
+        let staging = parent.appending(path: ".irodori-" + UUID().uuidString)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: staging) }
+        for graph in graphs {
+            try copyGraph(graph, from: source, to: staging.appending(path: graph + ".mlmodelc"))
+        }
+        try fm.moveItem(at: staging, to: destination)
+    }
+}

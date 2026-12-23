@@ -73,7 +73,8 @@ final class ReferenceEncoder {
     init(folder: URL) throws {
         let config = MLModelConfiguration()
         config.computeUnits = .cpuOnly
-        model = try MLModel(contentsOf: folder.appending(path: "dacvae_encode_stats.mlmodelc"), configuration: config)
+        let root = CodecAssets.reference.folder(in: folder)
+        model = try MLModel(contentsOf: root.appending(path: "dacvae_encode_stats.mlmodelc"), configuration: config)
     }
 
     func encode(_ url: URL, config: IrodoriTTSConfig) throws -> [Float] {

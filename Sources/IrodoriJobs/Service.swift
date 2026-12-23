@@ -45,7 +45,6 @@ public actor InferenceService {
     private let recovery: Recovery
     private let factory: @Sendable (EngineOptions) async throws -> any SpeechEngine
     private var engine: (any SpeechEngine)?
-    private lazy var assets = options.engine.inspect()
     private var idle: Task<Void, Never>?
     private var inline = false
     private var closing = false
@@ -74,7 +73,7 @@ public actor InferenceService {
                   speakers: options.speakers.keys.sorted(), speakerVersions: options.speakerVersions,
                   decoder: options.engine.decoder.rawValue,
                   precision: engine?.precision ?? options.precision, modelRevision: options.modelRevision,
-                  assets: assets,
+                  assets: options.assets,
                   sampleRate: options.engine.decoder.sampleRate, mode: options.mode,
                   maxJobItems: Plans.maxItems, jobs: true, plans: options.plans != nil, loaded: engine != nil,
                   busy: inline || active != nil, jobStoreBusy: storeBusy,

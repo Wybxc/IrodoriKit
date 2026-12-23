@@ -1,7 +1,7 @@
 import Foundation
 
 public enum IrodoriRuntime {
-    public static let version = "0.2.0"
+    public static let version = "0.3.0"
 }
 
 /// An alias is resolved against the engine's startup configuration, never as a client path.
@@ -67,8 +67,18 @@ public enum AudioDecoder: String, Codable, Sendable {
     public var sampleRate: Int { self == .standard ? 48000 : 24000 }
 }
 
+/// Floating-point weights in memory. Sampling and normalization can still use FP32.
+public enum WeightDType: String, Codable, Sendable {
+    case fp16, fp32
+}
+
 public struct EngineOptions: Sendable {
+    /// A checkpoint directory or an individual upstream safetensors export.
     public var model: URL
+    /// Optional local tokenizer directory shared by compatible checkpoints.
+    public var tokenizer: URL?
+    /// Preserve the checkpoint precision by default.
+    public var dtype: WeightDType?
     public var decoder: AudioDecoder
     public var codec: URL
     public var adapters: [String: URL]
@@ -81,8 +91,11 @@ public struct EngineOptions: Sendable {
 
     public init(model: URL, codec: URL, decoder: AudioDecoder = .standard,
                 adapters: [String: URL] = [:], references: [String: URL] = [:], referenceEncoder: URL? = nil,
-                referenceCache: URL? = nil, referenceEncoderRevision: String = "local") {
+                referenceCache: URL? = nil, referenceEncoderRevision: String = "local",
+                tokenizer: URL? = nil, dtype: WeightDType? = nil) {
         self.model = model
+        self.tokenizer = tokenizer
+        self.dtype = dtype
         self.decoder = decoder
         self.codec = codec
         self.adapters = adapters

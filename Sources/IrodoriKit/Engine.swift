@@ -20,7 +20,7 @@ private actor Sampler {
 
     init(_ options: EngineOptions) throws {
         self.options = options
-        let loaded = try IrodoriTTSModel.load(at: options.model)
+        let loaded = try IrodoriTTSModel.load(options)
         config = loaded.config
         precision = loaded.precision
         network = loaded
@@ -65,9 +65,10 @@ private actor Decoder {
 
     init(_ options: EngineOptions) throws {
         sampleRate = options.decoder.sampleRate
+        let folder = CodecAssets(options.decoder).folder(in: options.codec)
         switch options.decoder {
-        case .standard: graph = .standard(try StandardDecoder(folder: options.codec))
-        case .fast: graph = .fast(try FastDecoder(url: options.codec.appending(path: "ANE128.mlmodelc")))
+        case .standard: graph = .standard(try StandardDecoder(folder: folder))
+        case .fast: graph = .fast(try FastDecoder(url: folder.appending(path: "ANE128.mlmodelc")))
         }
     }
 
@@ -105,7 +106,13 @@ public final class IrodoriEngine: Sendable {
 
     public init(_ options: EngineOptions) async throws {
         self.options = options
-        let tokenizer = try loadTokenizer(options.model.appending(path: "tokenizer"))
+        guard FileManager.default.isReadableFile(atPath: options.checkpointFile.path) else {
+            throw IrodoriTTSError.weights("Missing or unreadable checkpoint at \(options.checkpointFile.path)")
+        }
+        let directory = options.tokenizerDirectory
+        let tokenizer: any Tokenizers.Tokenizer
+        do { tokenizer = try loadTokenizer(directory) }
+        catch { throw IrodoriTTSError.tokenizer("Cannot load \(directory.path). \(error.localizedDescription)") }
         let worker = try Sampler(options)
         precision = worker.precision
         sampler = worker

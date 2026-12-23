@@ -160,6 +160,7 @@ public struct Take: Codable, Sendable {
 
 public struct JobConfiguration: Codable, Sendable, Equatable {
     public let modelRevision, precision: String
+    public internal(set) var storagePrecision: String?
     public let decoder: AudioDecoder
     public let bindings: String
     public internal(set) var revisions: AssetRevisions?
@@ -167,12 +168,17 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
     init(options: ServiceConfiguration, lines: [Line]) throws {
         modelRevision = options.modelRevision
         precision = options.precision
+        storagePrecision = options.assets.precision
         decoder = options.engine.decoder
         // Retain the original path binding for unversioned jobs.
         var files = [String: URL]()
         var aliases = [String: String]()
         let engine = options.engine
         aliases["model"] = engine.model.standardizedFileURL.path
+        let tokenizer = engine.tokenizerDirectory
+        if tokenizer.standardizedFileURL != engine.model.appending(path: "tokenizer").standardizedFileURL {
+            aliases["tokenizer"] = tokenizer.standardizedFileURL.path
+        }
         aliases["codec"] = engine.codec.standardizedFileURL.path
         for line in lines {
             let speaker = line.speaker.flatMap { options.speakers[$0] }
@@ -197,6 +203,7 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
 
     func matches(_ current: Self) -> Bool {
         guard modelRevision == current.modelRevision, precision == current.precision,
+              storagePrecision == nil || storagePrecision == current.storagePrecision,
               decoder == current.decoder, bindings == current.bindings else { return false }
         guard let revisions else { return true }
         return current.revisions.map(revisions.matches) ?? false
@@ -204,6 +211,7 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case precision, decoder, bindings, revisions
+        case storagePrecision = "storage_precision"
         case modelRevision = "model_revision"
     }
 }
@@ -248,6 +256,7 @@ public struct JobPlan: Codable, Sendable {
         var legacy = self
         legacy.schemaVersion = nil
         legacy.configuration.revisions = nil
+        legacy.configuration.storagePrecision = nil
         return try JobJSON.key(legacy)
     }
 

@@ -1,5 +1,6 @@
 import Foundation
 import IrodoriKit
+import Synchronization
 
 public struct JobIssue: Error, LocalizedError, Sendable {
     public let errorDescription: String?
@@ -13,7 +14,21 @@ public struct ServiceConfiguration: Sendable {
     public let mode: BatchMode
     public let speakers: [String: Speaker]
     public let plans: URL?
-    public let precision: String
+    /// Effective weight dtype for this service, including before the first render.
+    public var precision: String { engine.dtype?.rawValue ?? assets.precision ?? precisionHint }
+    private let precisionHint: String
+    private final class Inventory: Sendable {
+        let cached = Mutex<AssetReport?>(nil)
+    }
+    private let inventory = Inventory()
+    var assets: AssetReport {
+        inventory.cached.withLock { cached in
+            if let cached { return cached }
+            let result = engine.inspect()
+            cached = result
+            return result
+        }
+    }
     public let modelRevision: String
     public let tokenizerRevision: String
     public let decoderRevision: String
@@ -34,7 +49,7 @@ public struct ServiceConfiguration: Sendable {
         self.mode = mode
         self.speakers = speakers
         self.plans = plans?.resolvingSymlinksInPath()
-        self.precision = precision
+        self.precisionHint = precision
         self.modelRevision = modelRevision
         self.tokenizerRevision = tokenizerRevision ?? modelRevision
         self.decoderRevision = decoderRevision

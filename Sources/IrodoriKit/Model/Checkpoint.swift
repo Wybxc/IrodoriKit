@@ -37,9 +37,17 @@ final class IrodoriTTSModel: Module {
         self._model = ModuleInfo(wrappedValue: try IrodoriDiT(cfg: config.dit))
     }
 
+    /// Training wrappers may have been retained in a full export or a PEFT target.
+    static func unwrapped(_ key: String) -> String {
+        var path = key[...]
+        while let prefix = ["model.", "module.", "_orig_mod."].first(where: { path.hasPrefix($0) }) {
+            path = path.dropFirst(prefix.count)
+        }
+        return String(path)
+    }
+
     static func moduleKey(_ key: String) -> String {
-        var parts = key.split(separator: ".").map(String.init)
-        if parts.first == "model" { parts.removeFirst() }
+        var parts = unwrapped(key).split(separator: ".").map(String.init)
         if parts.first == "cond_module",
            parts.count > 1, Int(parts[1]) != nil {
             parts.insert("layers", at: 1)
@@ -62,32 +70,61 @@ final class IrodoriTTSModel: Module {
         return "model." + path
     }
 
-    static func configuration(at directory: URL, metadata: [String: String]) throws -> IrodoriTTSConfig {
-        let configFile = directory.appending(path: "config.json")
-        let config = FileManager.default.fileExists(atPath: configFile.path)
-            ? try JSONDecoder().decode(IrodoriTTSConfig.self, from: Data(contentsOf: configFile))
-            : try IrodoriTTSConfig.fromV5Metadata(metadata)
+    static func configuration(for file: URL, metadata: [String: String]) throws -> IrodoriTTSConfig {
+        guard metadata["irodori_quantization_json"] == nil else {
+            throw IrodoriTTSError.weights("Quantized checkpoints are unsupported. Use a floating-point v5 Small RF export.")
+        }
+        let config: IrodoriTTSConfig
+        if metadata["config_json"] != nil {
+            // An upstream export is self-describing even beside an unrelated config.json.
+            config = try IrodoriTTSConfig.fromV5Metadata(metadata)
+        } else {
+            let sidecar = file.deletingLastPathComponent().appending(path: "config.json")
+            guard FileManager.default.isReadableFile(atPath: sidecar.path) else {
+                throw IrodoriTTSError.weights("Missing upstream metadata or config.json beside \(file.lastPathComponent)")
+            }
+            config = try JSONDecoder().decode(IrodoriTTSConfig.self, from: Data(contentsOf: sidecar))
+        }
         guard config.modelVersion == 5, config.dit.latentDim == 32,
-              config.dit.modelDim == 1280,
-              config.dit.numLayers == 12, config.sampler.numSteps == 40 else {
+              config.dit.modelDim == 1280, config.dit.numLayers == 12 else {
             throw IrodoriTTSError.weights("Expected Irodori v5 Small RF, 40 steps")
         }
         return config
     }
 
-    static func load(at directory: URL) throws -> IrodoriTTSModel {
-        let file = directory.appending(path: "model.safetensors")
+    static func checkProjections(input: [Int]?, output: [Int]?) throws {
+        guard input == [1280, 32], output == [32, 1280] else {
+            throw IrodoriTTSError.weights("Expected v5 Small RF projections with one 32-channel output. Multi-head PDD checkpoints are unsupported.")
+        }
+    }
+
+    static func load(_ options: EngineOptions) throws -> IrodoriTTSModel {
+        let file = options.checkpointFile
         let (raw, metadata) = try loadArraysAndMetadata(url: file)
-        let config = try configuration(at: directory, metadata: metadata)
+        let config = try configuration(for: file, metadata: metadata)
+        let target: DType? = options.dtype.map { $0 == .fp16 ? .float16 : .float32 }
         var mapped = [String: MLXArray]()
         for (name, weight) in raw {
-            guard mapped.updateValue(weight, forKey: moduleKey(name)) == nil else {
+            let key = moduleKey(name)
+            let value: MLXArray
+            if key == "model.v5Duration.bracketCodes" {
+                guard weight.dtype == .int8 else { throw IrodoriTTSError.weights("Expected Int8 for \(name)") }
+                value = weight
+            } else {
+                guard [.float16, .float32, .bfloat16].contains(weight.dtype) else {
+                    throw IrodoriTTSError.weights("Unsupported dtype for \(name). Use floating-point RF weights.")
+                }
+                guard target != nil || weight.dtype != .bfloat16 else {
+                    throw IrodoriTTSError.weights("BF16 storage requires an explicit fp16 or fp32 runtime dtype")
+                }
+                value = target.map { weight.asType($0) } ?? weight
+            }
+            guard mapped.updateValue(value, forKey: key) == nil else {
                 throw IrodoriTTSError.weights("Duplicate mapped key: \(name)")
             }
         }
-        guard let dtype = mapped["model.inProj.weight"]?.dtype, dtype == .float32 || dtype == .float16 else {
-            throw IrodoriTTSError.weights("Expected original FP32 or MLX FP16 weights")
-        }
+        try checkProjections(input: mapped["model.inProj.weight"]?.shape, output: mapped["model.outProj.weight"]?.shape)
+        let dtype = mapped["model.inProj.weight"]?.dtype
         let network = try IrodoriTTSModel(config: config,
                                         precision: dtype == .float16 ? "fp16" : "fp32")
         try network.update(parameters: ModuleParameters.unflattened(mapped), verify: .all)

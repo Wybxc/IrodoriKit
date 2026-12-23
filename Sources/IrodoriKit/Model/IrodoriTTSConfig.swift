@@ -291,10 +291,12 @@ struct IrodoriTTSConfig: Codable, Sendable {
               minFrames > 0, maxClipFrames >= minFrames, maxClipFrames <= 1500 else {
             throw IrodoriTTSError.generation("Invalid Irodori v5 audio settings")
         }
-        guard sampler.numSteps > 0, sampler.minSeconds > 0, sampler.maxSeconds >= sampler.minSeconds,
+        guard dit.flowParameterization == "rf_velocity", sampler.numSteps == 40 else {
+            throw IrodoriTTSError.weights("Expected v5 Small RF with 40 steps. MF and PDD checkpoints use different samplers.")
+        }
+        guard sampler.minSeconds > 0, sampler.maxSeconds >= sampler.minSeconds,
               sampler.durationScale > 0, (sampler.speakerKvScale ?? 1) > 0, (sampler.speakerKvMaxLayers ?? 0) >= 0,
               (0...1).contains(sampler.speakerKvMinT ?? 0.9), sampler.tailWindowSize > 0,
-              dit.flowParameterization == "rf_velocity",
               ["independent", "alternating"].contains(sampler.cfgGuidanceMode),
               ["linear", "sway"].contains(sampler.tScheduleMode) else {
             throw IrodoriTTSError.generation("Invalid Irodori v5 sampler settings")

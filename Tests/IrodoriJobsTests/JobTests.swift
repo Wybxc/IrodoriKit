@@ -170,6 +170,11 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     let saved = try JobPlan.read(jobID: id, output: dir)
     #expect(saved.schemaVersion == .v1)
     #expect(saved.configuration.revisions?.voiceSHA256.count == 2)
+    var different = config.engine
+    different.dtype = .fp32
+    let changed = try ServiceConfiguration(engine: different, output: dir)
+    let bindings = try JobConfiguration(options: changed, lines: lines)
+    #expect(!saved.configuration.matches(bindings))
     for file in [recording, adapter] {
         let original = try Data(contentsOf: file)
         try Data("other".utf8).write(to: file, options: .atomic)

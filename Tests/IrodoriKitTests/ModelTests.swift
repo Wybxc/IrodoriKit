@@ -12,6 +12,10 @@ import Testing
 @Test func weightKeys() {
     #expect(IrodoriTTSModel.moduleKey("blocks.3.attention.wk_voice.weight") == "model.blocks.3.attention.wkCaption.weight")
     #expect(IrodoriTTSModel.moduleKey("duration_predictor.null_speaker") == "model.v5Duration.nullSpeaker")
+    #expect(IrodoriTTSModel.moduleKey("module._orig_mod.model.in_proj.weight") == "model.inProj.weight")
+    #expect(throws: IrodoriTTSError.self) {
+        try IrodoriTTSModel.checkProjections(input: [1280, 32], output: [64, 1280])
+    }
 }
 
 @Test func peftValidationAndPrecision() throws {
@@ -28,6 +32,17 @@ import Testing
         #expect(patch[key]?.dtype == .float16)
         #expect(patch[key]?.asArray(Float.self) == [7, 13, 9, 17])
         #expect(base[key]?.asArray(Float.self) == [1, 1, 1, 1])
+        let named = [
+            "model.blocks.0.attention.wq.lora_A.default.weight": weights[stem + "wq.lora_A.weight"]!,
+            "model.blocks.0.attention.wq.lora_B.default.weight": weights[stem + "wq.lora_B.weight"]!,
+            "model.duration_predictor.modules_to_save.default.null_speaker": MLXArray([Float(3)]),
+        ]
+        let headConfig = try JSONDecoder().decode(Adapter.Config.self, from:
+            Data(#"{"r":1,"lora_alpha":2,"peft_type":"LORA","modules_to_save":["duration_predictor"]}"#.utf8))
+        let head = "model.v5Duration.nullSpeaker"
+        let saved = try Adapter.merge(named, config: headConfig, base: [key: base[key]!, head: MLXArray.zeros([1])])
+        #expect(saved[key]?.asArray(Float.self) == patch[key]?.asArray(Float.self))
+        #expect(saved[head]?.asArray(Float.self) == [3])
         weights[stem + "wk.lora_B.weight"] = MLXArray.ones([2, 1])
         #expect(throws: (any Error).self) { _ = try Adapter.merge(weights, config: config, base: base) }
     }
