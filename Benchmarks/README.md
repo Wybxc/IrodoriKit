@@ -24,19 +24,7 @@ Use `--precision fp32` or `--decoder fast` with the matching local assets. For o
 
 ## Measure a voice change
 
-To reproduce the [three-line recording](../Docs/Performance.md#three-line-dialogue-with-a-voice-change), extract the [example adapter](../Examples/Audio/README.md) and set `ROLE` to its directory. Use `jq` to combine the lines and speaker profiles into a list of speech requests for the benchmark. These two profiles only specify voice and adapter fields.
-
-```sh
-ROLE=/absolute/path/to/IrodoriKit-Caption-LoRA-v1
-jq -s --slurpfile voices Examples/Audio/speakers.json \
-  'map(. + $voices[0][.speaker] | del(.speaker, .line_id))' Examples/Audio/dialogue.jsonl \
-  > artifacts/dialogue.json
-"$BENCH" --input artifacts/dialogue.json --adapter "low=$ROLE" \
-  --precision fp16 --decoder standard --pairs 8 > artifacts/dialogue-fp16-standard.jsonl
-python3 Benchmarks/analyze.py artifacts/dialogue-fp16-standard.jsonl
-```
-
-Repeat with `--decoder fast`, then with `--precision fp32` for both decoders. Use a distinct filename for each run. For energy estimates, record a separate macmon log per configuration as described below.
+For a workload like the [three-line recording](../Docs/Performance.md#three-line-dialogue-with-a-voice-change), supply a JSON array of three `SpeechRequest` values. Use the same voice description on each, set `adapter` to `low` on the middle request only, and omit `seconds` to enable duration prediction. Pass `--input path.json --adapter "low=$ROLE" --pairs 8` with `ROLE` pointing to your own compatible PEFT directory. The published measurements used a local single-layer adapter. Other adapters will differ in switching cost and output duration.
 
 ## Optional power measurements
 

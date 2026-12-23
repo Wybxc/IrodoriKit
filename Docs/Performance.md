@@ -25,7 +25,7 @@ The pipeline won all six pairs. The median paired reduction was 18.05%. The mean
 
 ## Three-line dialogue with a voice change
 
-We ran the [listening example](../Examples/Audio/dialogue.jsonl) on an M5 Pro using the v0.2.0 Release build. The first and third lines use the same caption. The middle line adds the [rank-9 caption adapter](../Examples/Audio/README.md). Each line uses its own seed and style. The duration predictor produced 10.88 seconds in total before inserting any pauses. Each configuration ran a warm-up followed by eight alternating pairs. These measurements include adapter changes, sampling and decoding. They exclude file output and job management.
+We ran three lines of Japanese dialogue on an M5 Pro using the v0.2.0 Release build. The first and third lines use the same caption. The middle line adds a local rank-9 LoRA on the caption projector. Each line uses its own seed and style. The duration predictor produced 10.88 seconds in total before inserting any pauses. Each configuration ran a warm-up followed by eight alternating pairs. These measurements include adapter changes, sampling and decoding. They exclude file output and job management.
 
 | Precision and decoder | Mean batch s, serial → pipeline | Median paired reduction | Pipeline wins | Mean chip J/audio s, serial → pipeline |
 |---|---:|---:|---:|---:|
@@ -40,7 +40,7 @@ We ran the [listening example](../Examples/Audio/dialogue.jsonl) on an M5 Pro us
 
 [All 64 trials](../Benchmarks/Results/dialogue-m5-pro.csv) include those outliers. The four configurations ran consecutively in table order, with 100 ms system-wide power sampling. Compare schedules within pairs. Differences between rows also include changes in system load, clock rates and thermal state. This one-layer example does not establish switching costs for larger adapters.
 
-[Repeat the dialogue benchmark](../Benchmarks/README.md#measure-a-voice-change)
+[Measure your own voice changes](../Benchmarks/README.md#measure-a-voice-change)
 
 ## Scaling with queue depth
 
@@ -137,7 +137,7 @@ These before/after runs used different sessions and include a change to build in
 ## Method and limitations
 
 - Apple M4, 10 CPU cores, 10 GPU cores, 16 GB, macOS 26.7.3, Xcode 27.2. Apple M5 Pro, 18 CPU cores, 20 GPU cores, 24 GB, macOS 27.3, Xcode 27.3. Low Power Mode was off. Neither machine was a controlled laboratory environment.
-- Xcode Release, MLX Swift 0.33.0, `MLX_ENABLE_TF32=0`, [pinned local assets](Models.md), fixed seeds, no adapter changes or reference recordings. Exact software, power mode, other applications, cooling and sentence lengths affect the results.
+- Xcode Release, MLX Swift 0.33.0, `MLX_ENABLE_TF32=0`, [pinned local assets](Models.md), fixed seeds, no reference recordings and no adapter changes except in the voice-switching run. Exact software, power mode, other applications, cooling and sentence lengths affect the results.
 - One warm-up batch per run, then paired schedules with alternating order. Each batch includes CPU preprocessing through the last returned audio buffer. No loading, file writes, playback, MCP transport or user waiting time. First output is the time to the first complete internal waveform. The Swift callback can deliver it immediately. The CLI and MCP tools return their manifests only after the whole batch completes.
 - [macmon 0.12.3](https://github.com/vladkens/macmon/releases/tag/v0.12.3) sampled every 100 ms. Energy per audio second integrates estimated chip power by elapsed time and divides by total output duration. No idle baseline was subtracted. Brief operations can be shorter than a sampling window.
 - In the CSVs, `main` is FP16 with the standard codec on six lines. `fast` and `fp32` each change one setting from this workload. `twins` and `sizes` are repeated four-second lines. The `old-` prefix denotes the earlier runtime. The stage means cover the revised sampler only. Empty fields indicate unavailable metrics. Per-pair durations are rounded to the available precision.

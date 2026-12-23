@@ -21,12 +21,6 @@ The arm64 command archive contains the applicable dependency notices in
 LICENSES/Dependencies and identifies the pinned sources in Package.resolved.
 The Swift package resolves dependencies through Swift Package Manager.
 
-The listening examples in Examples/Audio are synthetic speech produced with
-the mlx-community FP16 conversion of Aratako's v5 Small checkpoint and
-AILogDev's 48 kHz codec graphs. They use original text and voice captions.
-The optional caption adapter is a separate release asset with its own
-attribution. No recording, checkpoint, or adapter is required by the unit tests.
-
 Model citation
 Chihiro Arata, Irodori-TTS v5 Technical Report, 2026.
 https://arxiv.org/abs/2612.20156

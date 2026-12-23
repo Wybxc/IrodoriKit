@@ -4,19 +4,6 @@ Native Japanese text-to-speech for Apple Silicon, from one line to a multi-speak
 
 Run [Irodori v5 Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) locally in Swift. Design voices with text, use a recording with permission, or switch PEFT LoRA adapters. Generate alternate takes, recover interrupted jobs and hand selected WAVs to an editor. MLX handles sampling and Core ML decodes audio. Inference runs offline without Python.
 
-## Listen
-
-The first three clips use the same sentence and seed. The adapter example uses the same voice caption as the second clip. All voices are synthetic.
-
-| Sample | What to listen for |
-|---|---|
-| [Default voice](https://raw.githubusercontent.com/Wybxc/IrodoriKit/main/Examples/Audio/default.mp3) | 明日の朝、海まで散歩に行きませんか？ |
-| [Voice design](https://raw.githubusercontent.com/Wybxc/IrodoriKit/main/Examples/Audio/voice-design.mp3) | The caption `明るく澄んだ女性の声。` |
-| [Caption LoRA](https://raw.githubusercontent.com/Wybxc/IrodoriKit/main/Examples/Audio/lora.mp3) | A small adapter fitted to two text descriptions |
-| [Two-speaker dialogue](https://raw.githubusercontent.com/Wybxc/IrodoriKit/main/Examples/Audio/dialogue.mp3) | Three lines, two voices and a return to the first speaker |
-
-[Sample inputs and adapter notes](Examples/Audio/README.md)
-
 ## First utterance
 
 On Apple Silicon with macOS 15 or later, install the commands from the [Homebrew tap](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb).
