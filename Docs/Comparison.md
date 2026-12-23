@@ -21,7 +21,7 @@ A separate local harness called the MLX port's `fromModelDirectory` once and the
 | FP16 | 13.380 | 3.141 | 2.722 |
 | FP32 | 13.079 | 8.739 | 7.984 |
 
-The external port's three warm batch times were 12.579, 13.134 and 14.426 seconds with FP16 weights and 12.491, 13.577 and 13.169 seconds with FP32 weights. The IrodoriKit means cover ten paired trials for FP16 and four for FP32. These were separate sessions on a shared Mac with different build instrumentation. Treat this comparison as descriptive. The [paired schedule benchmark](../Benchmarks/README.md) isolates the scheduling change within IrodoriKit much more closely.
+The external port's three warm batch times were 12.579, 13.134 and 14.426 seconds with FP16 weights and 12.491, 13.577 and 13.169 seconds with FP32 weights. The IrodoriKit means cover ten paired trials for FP16 and four for FP32. These were separate sessions on a shared Mac with different build instrumentation. Treat this comparison as descriptive. The [paired schedule benchmark](Performance.md) isolates the scheduling change within IrodoriKit much more closely.
 
 Several things changed at once. The MLX branch feeds FP32 state into the DiT, which promotes FP16 projections. IrodoriKit keeps DiT projections in the checkpoint dtype, batches timestep conditioning, reuses masks and rotary tables, and submits one step ahead. It also uses a different decoder implementation. The gap between projects combines these effects and system load.
 

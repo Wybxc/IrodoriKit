@@ -19,7 +19,9 @@ Use the [implementation comparison](Docs/Comparison.md) for checkpoint differenc
 
 `serial` is the default. With the 48 kHz standard decoder and several ready lines, try `--mode pipeline`. The CPU prepares the next utterance while MLX samples the current one and Core ML decodes the previous one. A single request has no cross-utterance overlap. The 24 kHz Fast Decoder often finishes too quickly to benefit from this schedule.
 
-Use one batch for related lines. Separate calls to `irodori_speak` do not automatically form a batch. The first result is a complete utterance. For interactive playback, measure time to that first result as well as the total batch time.
+Use one batch for related lines. Separate calls to `irodori_speak` do not automatically form a batch. The Swift callback receives one complete utterance at a time. CLI and MCP clients receive the manifest after the entire batch finishes.
+
+In the [paired M4 and M5 Pro measurements](Docs/Performance.md), two ready four-second lines already reduced total time with the standard decoder. The first waveform could arrive later. If the next line is still being written, start the current line immediately. If several lines are ready, submit them together with `irodori_batch` and start the server with `--mode pipeline`.
 
 ## Local assets
 
@@ -32,6 +34,8 @@ python3 Scripts/fetch.py fp32 fast reference
 ```
 
 The MLX sampler always feeds a Core ML decoder. The standard path uses the [48 kHz codec graphs](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/v0.1.0/fp16) shared across the v5 family. Only the codec components are downloaded from that package. The optional [24 kHz Fast Decoder](https://huggingface.co/AILogDev/Semantic-DACVAE-Japanese-32dim-Fast-Decoder-CoreML/tree/v0.1.0) trades audio bandwidth for lower decoding cost.
+
+On the tested M4 with macOS 26.7.3, Core ML reported an ANE compilation error for the Fast Decoder and still returned audio. Actual ANE execution of this decoder is unconfirmed. The commands route framework diagnostics to stderr so that JSON on stdout remains readable.
 
 ## CLI
 

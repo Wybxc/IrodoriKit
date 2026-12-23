@@ -1,5 +1,7 @@
 # Measuring the pipeline
 
+See [paired M4 and M5 Pro results](../Docs/Performance.md) for end-to-end timings, first waveform latency, energy and decoder placement.
+
 Use `Scripts/build.sh irodori-bench`, then run from the repository root with the models prepared. Install [macmon](https://github.com/vladkens/macmon) separately for power measurements.
 
 ```sh

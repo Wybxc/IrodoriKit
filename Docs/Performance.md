@@ -1,0 +1,111 @@
+# How much does pipelining help?
+
+**Two ready lines were enough to reduce total time on both Macs.** These are paired measurements of 40-step Irodori v5 Small. The two schedules use identical model code. Each item produces a full waveform. A batch is an ordered stream of independent requests. The sampler processes one utterance at a time.
+
+- One request has no preceding decoder to overlap. Use the single-request API for interactive prompts.
+- Feed available lines to the same batch. Waiting for a full queue adds latency outside the timings below.
+- The standard 48 kHz decoder has enough work to overlap. With the lightweight 24 kHz decoder the opportunity is much smaller. Choose the codec based on output needs.
+- Power measurements cover the whole chip. The same Mac can give substantially different results under different workloads.
+
+[Per-pair times](paired-times.csv) · [Stage and power means](stage-means.csv) · [Decoder routing trials](decoder-routing.csv) · [Reproduction instructions](../Benchmarks/README.md)
+
+## Scaling with queue depth
+
+Each line is the same fixed four-second utterance with FP16 and the 48 kHz decoder. One resident engine ran six alternating pairs for each size, rotating the size order each round. Each entry with an arrow is the mean for **serial → pipeline**. Savings are the median of individual paired reductions, computed as 100 × (1 − pipeline / serial). A negative number means a slowdown. A win means a lower batch time. The single-item row measures ordinary timing variation.
+
+| Chip | Lines | Batch s | Savings | Wins | First waveform ms | Chip J/audio s |
+|---|---:|---:|---:|---:|---:|---:|
+| M4 | 1 | 1.658 → 1.660 | -0.04% | 3/6 | 1658 → 1660 | 6.82 → 6.73 |
+| M4 | 2 | 3.330 → 3.172 | +4.8% | 6/6 | 1668 → 1685 | 6.85 → 6.74 |
+| M4 | 4 | 6.653 → 6.154 | +7.3% | 6/6 | 1669 → 1684 | 6.82 → 6.80 |
+| M4 | 8 | 13.338 → 12.140 | +9.2% | 6/6 | 1671 → 1682 | 6.87 → 6.77 |
+| M4 | 16 | 26.824 → 24.321 | +9.5% | 6/6 | 1673 → 1702 | 6.79 → 6.65 |
+| M5 Pro | 1 | 0.508 → 0.501 | +0.7% | 4/6 | 508 → 501 | 4.14 → 4.24 |
+| M5 Pro | 2 | 1.018 → 0.892 | +13.0% | 6/6 | 510 → 514 | 4.31 → 3.96 |
+| M5 Pro | 4 | 2.068 → 1.765 | +14.5% | 6/6 | 538 → 537 | 4.23 → 3.95 |
+| M5 Pro | 8 | 4.110 → 3.567 | +13.7% | 5/6 | 539 → 540 | 4.00 → 3.69 |
+| M5 Pro | 16 | 8.427 → 6.936 | +15.8% | 6/6 | 526 → 548 | 4.10 → 3.40 |
+
+For two ready lines the mean batch savings were 158 ms on the M4 and 125 ms on the M5 Pro. The first waveform arrived 17 ms and 4 ms later respectively. The M4 gained only 0.3 percentage points going from 8 to 16 items. The M5 Pro was already within 1.3 percentage points of the 16-item result at 4 items. These measurements give little incentive to hold work for a specific batch size.
+
+For equal-length clips, let C be CPU preparation time, G MLX time and D decode time. Serial execution takes N × (C + G + D). An ideal pipeline with unchanged stage durations takes C + G + D + (N − 1) × max(C, G, D). Two items capture half the steady-state fraction of time saved, four capture three quarters and eight capture seven eighths. Real devices change clock rates and compete for resources, so the measured reductions can move in either direction.
+
+## Two lines with different lengths
+
+The same [short and long utterances](../Benchmarks/short-long.json) also ran in the [opposite order](../Benchmarks/long-short.json) with FP16 and the standard decoder. Both orders produce eight seconds of audio. In each batch only the first decode can overlap the next MLX pass. Each order had its own warm-up and ten alternating serial/pipeline pairs.
+
+| Chip | Seconds in order | Batch s | Savings | Wins | First waveform ms | Chip J/audio s |
+|---|---|---:|---:|---:|---:|---:|
+| M4 | 1.5 then 6.5 | 3.171 → 3.140 | +1.0% | 9/10 | 775 → 787 | 7.19 → 7.08 |
+| M5 Pro | 1.5 then 6.5 | 0.950 → 0.870 | +6.5% | 10/10 | 295 → 300 | 5.80 → 5.77 |
+| M4 | 6.5 then 1.5 | 3.330 → 3.088 | +7.0% | 10/10 | 2521 → 2542 | 6.82 → 6.75 |
+| M5 Pro | 6.5 then 1.5 | 0.987 → 0.779 | +22.8% | 10/10 | 670 → 710 | 6.92 → 6.33 |
+
+On the M4, the first decode took 66 ms in the short-first serial run and 282 ms in the long-first serial run. In the short-first pipeline the final decode grew by 48 ms, leaving a mean net saving of only 31 ms across the batch. On the M5 Pro the short first line left 55 ms of serial decoding available for overlap. With the long line first, that figure grew to 228 ms. The two orders ran in different sessions, so compare each pipeline to its own serial control. The engine keeps the requested order.
+
+## Separate runs with different workloads
+
+The [six-line set](../Benchmarks/lines.json) totals 26 seconds of speech. The [two-line set](../Benchmarks/twins.json) repeats the first four-second line twice. The two-line measurements here and the size sweep above use separate sessions. Differences between sessions are useful context for small samples.
+
+| Chip | Checkpoint, codec, lines | Batch s | Savings | Wins | First waveform ms | Chip J/audio s |
+|---|---|---:|---:|---:|---:|---:|
+| M4 | FP16 · 48 kHz · 6 | 10.209 → 9.258 | +9.5% | 10/10 | 1667 → 1685 | 6.45 → 6.38 |
+| M5 Pro | FP16 · 48 kHz · 6 | 3.141 → 2.722 | +13.1% | 10/10 | 528 → 526 | 4.58 → 3.93 |
+| M4 | FP16 · 48 kHz · 2 | 3.365 → 3.216 | +4.3% | 12/12 | 1680 → 1702 | 6.72 → 6.64 |
+| M5 Pro | FP16 · 48 kHz · 2 | 1.252 → 1.215 | +5.7% | 8/12 | 627 → 751 | 4.50 → 4.38 |
+| M4 | FP16 · 24 kHz · 6 | 9.198 → 9.189 | +0.4% | 5/6 | 1513 → 1511 | 5.91 → 5.87 |
+| M5 Pro | FP16 · 24 kHz · 6 | 2.937 → 3.060 | -5.5% | 1/6 | 534 → 472 | 2.78 → 3.05 |
+| M5 Pro | FP32 · 48 kHz · 6 | 8.739 → 7.984 | +8.8% | 3/4 | 1420 → 1342 | 8.00 → 7.35 |
+
+The M4 repeated the two-line result in all twelve pairs. On the M5 Pro the twelve-pair run was less stable. The pipeline won eight pairs while the first waveform took an extra 124 ms on average. The 24 kHz decoder left only 45 ms on the M4 and 22 ms on the M5 Pro available to overlap across five decodes of the six-line workload.
+
+## Accounting for overlap
+
+The first five decodes of a six-line serial batch are the main opportunity for overlap. The last decode still has to finish. The table uses host intervals in milliseconds. The MLX interval includes conditioning, duration, sampling, dispatch and synchronization.
+
+| Chip | Earlier decodes in serial | Overlap observed in pipeline | Total MLX time | Final decode | Net wall time saved |
+|---|---:|---:|---:|---:|---:|
+| M4 | 978 | 1132 | 9050 → 9071 | 180 → 187 | 951 |
+| M5 Pro | 773 | 899 | 2215 → 2549 | 151 → 173 | 419 |
+
+On the M5 Pro, the pipeline removed 774 ms of uncovered work. MLX took 333 ms longer, and the last decode took 22 ms longer. The net saving was 419 ms. The host observed 899 ms of simultaneous stage activity. Counting all of that overlap as saved time would overstate the result.
+
+On the M4, MLX took only 21 ms longer and the final decode took 7 ms longer. Removing 979 ms of uncovered work saved 951 ms overall. This comes close to the 978 ms of earlier serial decoding.
+
+## What could explain longer stage times?
+
+The two-line and six-line runs below use FP16 and the standard codec. The MHz readings and activity ratios are system-wide averages. GPU readings cover the MLX intervals only. P-core clocks cover the entire trial.
+
+| Chip | Lines | Chip W | P-core MHz | GPU MHz | GPU active % | Total MLX ms |
+|---|---:|---:|---:|---:|---:|---:|
+| M4 | 2 | 16.0 → 16.5 | 3995 → 3126 | 1460 → 1466 | 95.1 → 97.8 | 3009 → 3003 |
+| M5 Pro | 2 | 28.7 → 29.1 | 2020 → 1756 | 1399 → 1342 | 92.1 → 94.3 | 814 → 925 |
+| M4 | 6 | 16.4 → 17.9 | 3927 → 3293 | 1477 → 1490 | 96.1 → 99.2 | 9050 → 9071 |
+| M5 Pro | 6 | 38.4 → 38.6 | 3570 → 3367 | 1506 → 1275 | 91.7 → 98.4 | 2215 → 2549 |
+
+- **Device placement.** [MLComputePlan](https://developer.apple.com/documentation/coreml/analyzing-a-core-ml-model-s-performance-in-xcode) assigns the first standard decoder graph to the CPU. In stage 1 (f64) and stage 2 (w768) one transposed convolution per graph prefers the CPU. On the M5 Pro its estimated relative weight was 0.900 and 0.861 within each graph. On the M4, six operations in each of those graphs preferred the CPU, with combined relative weights of 0.925 and 0.905. These are compile-time cost estimates. All 97 assigned operations in stage 3 prefer the Neural Engine on both machines.
+- **Fast Decoder placement.** On the M4, the ANE128 inspection reported a preferred Neural Engine placement and a compilation failure. The fast trials still produced full waveforms. Actual ANE execution of this graph remains unconfirmed. The original M4 fast log contained a trailing Core ML diagnostic. Analysis used all 13 JSON records after separating that diagnostic. After [isolating command output](https://github.com/Wybxc/IrodoriKit/commit/6e73e03), a fresh benchmark pair, a 1.5-second CLI render and a full MCP smoke test on the same M4 all produced parseable stdout. The diagnostic still appeared on stderr.
+- **CPU work.** A separate M5 Pro decoder-only probe alternated four- and five-second latents, with 12 warm measurements for the standard configuration. The four graphs including their surrounding code took 2.8, 42.4, 57.9 and 79.7 ms per clip on average. The middle two stages used 75.5 ms of process CPU time combined. About 2.5 ms per clip fell outside Core ML prediction calls across all four stages. Process CPU time can accumulate on multiple threads.
+- **Decoder routing.** In a separate M5 Pro experiment each configuration ran six warm four-line batches of the first request. Keeping stage 0 on CPU and stage 3 on CPU/ANE, switching stages 1–2 from `.cpuAndNeuralEngine` to `.cpuAndGPU` raised mean serial time from 1.849 to 1.958 s and pipeline time from 1.562 to 1.766 s. All six matched blocks slowed down in each mode. In the pipeline, MLX went from 358 to 409 ms per clip, while decoding stayed near 132–133 ms. This supports keeping the GPU available for MLX on this machine.
+- **Power and scheduling.** In the six-line M5 Pro run the GPU was active for a larger fraction of the MLX interval at a lower reported clock. Chip power stayed close to 38 W. On the M4, chip power rose from 16.4 to 17.9 W while the GPU clock held steady and energy per audio second fell by about 1%. The measurements do not establish a universal shared power cap. CPU scheduling, memory traffic, thermal limits and background workloads are all plausible. No process was isolated as a cause.
+- **Memory.** The MLX-to-codec boundary carries 32 floats per 25 Hz frame, only 12.8 kB for four seconds. Both stages also access much larger weights and activations. This experiment has no hardware cache-miss counter or [DRAM bandwidth measurement](https://developer.apple.com/documentation/xcode/measuring-the-gpus-use-of-memory-bandwidth). Cache interference remains an open question.
+
+## What changed in the sampler?
+
+With the earlier FP16 implementation, FP32 flow state promoted the DiT projections to FP32 repeatedly. The revised sampler casts the DiT inputs and projected context to the checkpoint dtype, keeps normalization statistics, guidance and flow accumulation in FP32, and allows one pending MLX step. It batches timestep modulation and reuses the attention mask and rotary table across blocks. Each adapter selection gets the corresponding projections.
+
+| Chip | Earlier six-line serial → pipeline s | Revised six-line serial → pipeline s |
+|---|---:|---:|
+| M4 | 16.499 → 15.612 | 10.209 → 9.258 |
+| M5 Pro | 10.666 → 10.020 | 3.141 → 2.722 |
+
+These before/after runs used different sessions and include a change to build instrumentation. The large absolute difference cannot be attributed solely to overlap or to the ANE. [Earlier revision](https://github.com/Wybxc/IrodoriKit/commit/36eecdadf6aa086ae2cedfc1f683fb9d1c3c7248) · [Revised runtime](https://github.com/Wybxc/IrodoriKit/commit/aaf2da5be13c4240d2b313a4c267178d449b11c8) · [Size sweep](https://github.com/Wybxc/IrodoriKit/commit/141655211bd8523baa18f8fda85c9b4af2e8dab1)
+
+## Method and limitations
+
+- Apple M4, 10 CPU cores, 10 GPU cores, 16 GB, macOS 26.7.3, Xcode 27.2. Apple M5 Pro, 18 CPU cores, 20 GPU cores, 24 GB, macOS 27.3, Xcode 27.3. Low Power Mode was off. Neither machine was a controlled laboratory environment.
+- Xcode Release, MLX Swift 0.33.0, `MLX_ENABLE_TF32=0`, [pinned local assets](../Scripts/models.json), fixed seeds, no adapter changes or reference recordings. Exact software, power mode, other applications, cooling and sentence lengths affect the results.
+- One warm-up batch per run, then paired schedules with alternating order. Each batch includes CPU preprocessing through the last returned audio buffer. No loading, file writes, playback, MCP transport or user waiting time. First output is the time to the first complete internal waveform. The Swift callback can deliver it immediately. The CLI and MCP tools return their manifests only after the whole batch completes.
+- [macmon 0.12.3](https://github.com/vladkens/macmon/releases/tag/v0.12.3) sampled every 100 ms. Energy per audio second integrates estimated chip power by elapsed time and divides by total output duration. No idle baseline was subtracted. Brief operations can be shorter than a sampling window.
+- In the CSVs, `main` is FP16 with the standard codec on six lines. `fast` and `fp32` each change one setting from this workload. `twins` and `sizes` are repeated four-second lines. The `old-` prefix denotes the earlier runtime. The stage means cover the revised sampler only. Empty fields indicate unavailable metrics. Per-pair durations are rounded to the available precision.
+- These small paired samples describe these runs. They do not establish a universal batch threshold or a device-independent performance ranking.

@@ -1,0 +1,25 @@
+chip,block,mode,middle_stages,batch,elapsed_s,mean_mlx_ms_per_item,mean_decode_ms_per_item
+M5 Pro,1,serial,cpuAndNeuralEngine,4,1.84552,346.734,114.482
+M5 Pro,1,pipeline,cpuAndGPU,4,1.75031,404.802,132.299
+M5 Pro,1,serial,cpuAndGPU,4,2.04684,376.397,135.139
+M5 Pro,1,pipeline,cpuAndNeuralEngine,4,1.55281,358.751,127.541
+M5 Pro,2,pipeline,cpuAndNeuralEngine,4,1.59578,365.262,138.413
+M5 Pro,2,serial,cpuAndGPU,4,1.96397,360.909,129.911
+M5 Pro,2,pipeline,cpuAndGPU,4,1.74454,404.474,130.054
+M5 Pro,2,serial,cpuAndNeuralEngine,4,1.83484,342.048,116.494
+M5 Pro,3,pipeline,cpuAndGPU,4,1.79587,414.960,134.143
+M5 Pro,3,serial,cpuAndGPU,4,1.91824,353.338,126.053
+M5 Pro,3,pipeline,cpuAndNeuralEngine,4,1.48922,342.619,122.011
+M5 Pro,3,serial,cpuAndNeuralEngine,4,1.85793,343.303,121.006
+M5 Pro,4,serial,cpuAndNeuralEngine,4,1.81387,335.207,118.090
+M5 Pro,4,pipeline,cpuAndNeuralEngine,4,1.53807,352.461,131.554
+M5 Pro,4,serial,cpuAndGPU,4,1.95505,360.166,128.423
+M5 Pro,4,pipeline,cpuAndGPU,4,1.78841,415.372,139.997
+M5 Pro,5,serial,cpuAndGPU,4,1.91498,350.912,127.666
+M5 Pro,5,pipeline,cpuAndNeuralEngine,4,1.62084,365.617,136.438
+M5 Pro,5,serial,cpuAndNeuralEngine,4,1.89967,346.067,128.629
+M5 Pro,5,pipeline,cpuAndGPU,4,1.71718,396.125,128.886
+M5 Pro,6,pipeline,cpuAndGPU,4,1.79751,416.817,131.907
+M5 Pro,6,serial,cpuAndNeuralEngine,4,1.84185,343.118,117.179
+M5 Pro,6,pipeline,cpuAndNeuralEngine,4,1.57745,360.998,136.085
+M5 Pro,6,serial,cpuAndGPU,4,1.94606,354.082,132.253
