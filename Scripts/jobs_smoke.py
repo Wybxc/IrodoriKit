@@ -139,10 +139,16 @@ def stdio(command, plans, cli):
         assert server.tool("submit", items=items, request_id="round", analyze=True)["job_id"] == job
         detail = json.loads((path.parent / "metrics" / "0000.json").read_text())
         assert detail["take"]["speaker_version"] == "1" and "analysis" in detail
-        pickup = server.tool("submit", parent_job_id=job, request_id="pickup",
-                             items=[line(0, take_id="B", reading="おはよう、ございます。")])
+        changed = dict(line(0, take_id="B", reading="おはよう、ございます。"), seconds=2.1)
+        pickup = server.tool("submit", parent_job_id=job, request_id="pickup", items=[changed])
         assert pickup["mode"] == "serial" and pickup["parent_job_id"] == job
         assert list(server.follow(pickup["job_id"]))[-1]["ready"] == 1
+        choices = [dict(job_id=pickup["job_id"], line_id="0", take_id="B"),
+                   dict(job_id=job, line_id="1", take_id="A")]
+        selected = cli("picks", "--input", "-", stdin=json.dumps(choices))
+        assert [clip["take_id"] for clip in selected] == ["B", "A"]
+        assert selected[0]["frames"] == selected[0]["sample_rate"] * 21 // 10
+        assert json.loads(Path(selected[0]["metrics"]).read_text())["normalized_text"] == changed["reading"]
         assert path.stat().st_mtime_ns == first
         # One fails inside the tokenizer, another during alias resolution.
         mixed = server.tool("submit", items=[line(20), line(21, reading="▼"), line(22),

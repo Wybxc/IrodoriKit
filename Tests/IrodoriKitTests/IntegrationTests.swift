@@ -16,6 +16,8 @@ func localInference() async throws {
     #expect(audio.samples.count == audio.sampleRate * 3 / 2)
     #expect(audio.samples.contains { abs($0) > 0.001 })
     #expect(audio.wav().count == 44 + 2 * audio.samples.count)
+    let decimal = try await engine.synthesize(.init(text: "テスト。", seed: 7, seconds: 2.1))
+    #expect(decimal.samples.count == decimal.sampleRate * 21 / 10)
 
     let item = SpeechRequest(text: "こんにちは。", seed: 7, seconds: 1.5)
     let batch = Collector()

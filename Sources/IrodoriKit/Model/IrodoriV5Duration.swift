@@ -134,7 +134,10 @@ extension IrodoriTTSModel {
         let minSamples = min(s.minSeconds * Float(sampleRate), Float(maxSamples))
         if let seconds {
             guard seconds.isFinite, seconds > 0 else { throw IrodoriTTSError.generation("Invalid duration") }
-            let samples = max(1, Int(min(Float(maxSamples), max(minSamples, seconds * Float(sampleRate)))))
+            // Decimal durations such as 2.1 s can land just below a whole
+            // sample in Float. Round the bounded target to the nearest sample.
+            let requested = Double(seconds) * Double(sampleRate)
+            let samples = max(1, Int(min(Double(maxSamples), max(Double(minSamples), requested)).rounded()))
             return ((samples + hop - 1) / hop, samples)
         }
         guard let predictor = model.v5Duration else {
