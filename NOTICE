@@ -1,0 +1,14 @@
+IrodoriKit
+
+MLX model code derives from Prince Canuma's MIT-licensed mlx-audio-swift
+and the Irodori v5 port at Wybxc/mlx-audio-swift, commit 696723e.
+See LICENSE. It was specialized for v5 with local loading and PEFT support.
+
+The Core ML decoder files in Sources/IrodoriKit/Codec are adapted from
+Corvelis/irodori-tts-coreml (commit f888fd0), Apache License 2.0.
+Modifications include Swift 6 isolation, graph selection, windowing,
+local loading and validation. See LICENSES/Apache-2.0.txt and
+LICENSES/Corvelis-NOTICE.txt. The upstream notice is preserved there
+for attribution. IrodoriKit does not bundle the upstream application,
+PDD2, or weight files. The notices for the original model and codec
+are also included in LICENSES. Models and adapters have their own terms.
