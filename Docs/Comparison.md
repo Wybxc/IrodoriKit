@@ -35,3 +35,17 @@ The final CLI rendered the same six lines as 48 kHz mono PCM16. The matching MLX
 | FP32 | 0.99932 | 0.99965 | 0.99904 |
 
 FP32 followed the reference more closely in this small sample. These metrics compare numerical agreement. They cannot establish perceived quality, intelligibility, voice identity, or the quality of a different checkpoint. Corvelis MF and PDD2 were outside the matched original-model experiment.
+
+## FP16 and FP32 on the same spoken line
+
+The [0.2.0 arm64 release](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.2.0) rendered the [same three requests](../Examples/Audio/comparison.jsonl) on one M5 Pro with each checkpoint and both decoders. These are three readings of the same sentence at seed 42. The adapted voice uses the [example caption LoRA](../Examples/Audio/README.md), fitted to one FP16 caption pair. All 12 outputs use the model's duration prediction. The 48 kHz batches used the automatic pipeline and the 24 kHz batches ran serially.
+
+| Voice | Duration | FP16 vs FP32 waveform cosine at 48 kHz | FP16 vs FP32 waveform cosine at 24 kHz |
+|---|---:|---:|---:|
+| Default | 3.68 s | 0.99997 | 0.99993 |
+| Voice description | 3.72 s | 0.99451 | 0.99486 |
+| Same description and LoRA | 3.64 s | 0.99997 | 0.99993 |
+
+Each value is the dot product of the two signed PCM16 sample arrays divided by the product of their Euclidean norms, using the complete WAVs with no shift, resampling or gain adjustment. Durations agreed for each voice. No sample reached either PCM16 limit. For a separate transcription check, we resampled to 16 kHz mono and ran whisper.cpp with `ggml-large-v3-turbo-q5_0` in Japanese. All twelve transcripts matched the sentence after ignoring final punctuation. Repeating one sentence cannot establish a general recognition error rate or a listener preference.
+
+To repeat the comparison, follow the [sample setup](../Examples/Audio/README.md) and run the same `irodori batch` command with each combination of `--precision fp16` or `--precision fp32` and `--decoder standard` or `--decoder fast`. Compare precision at a fixed sample rate. Switching decoders changes both the codec graph and the sample rate.

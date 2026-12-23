@@ -23,6 +23,25 @@ A separate M5 Pro session used the v0.2.0 Release configuration with coverage di
 
 The pipeline won all six pairs. The median paired reduction was 18.05%. The mean MLX interval grew by 79.5 ms, yet batch time fell by 552.9 ms. Average whole-chip power rose while energy per audio second changed little. These observations do not isolate a power limit, cache effect or other system load. Keep this run separate from the earlier two-machine study below. Background activity and thermal conditions vary between sessions.
 
+## Three-line dialogue with a voice change
+
+We ran the [listening example](../Examples/Audio/dialogue.jsonl) on an M5 Pro using the v0.2.0 Release build. The first and third lines use the same caption. The middle line adds the [rank-9 caption adapter](../Examples/Audio/README.md). Each line uses its own seed and style. The duration predictor produced 10.88 seconds in total before inserting any pauses. Each configuration ran a warm-up followed by eight alternating pairs. These measurements include adapter changes, sampling and decoding. They exclude file output and job management.
+
+| Precision and decoder | Mean batch s, serial → pipeline | Median paired reduction | Pipeline wins | Mean chip J/audio s, serial → pipeline |
+|---|---:|---:|---:|---:|
+| FP16 · 48 kHz | 2.487 → 2.106 | 15.86% | 8/8 | 7.13 → 5.97 |
+| FP16 · 24 kHz | 1.954 → 1.909 | 1.53% | 5/8 | 5.10 → 5.23 |
+| FP32 · 48 kHz | 5.777 → 5.565 | 9.61% | 7/8 | 14.05 → 13.46 |
+| FP32 · 24 kHz | 7.289 → 8.086 | 6.38% | 6/8 | 16.24 → 17.86 |
+
+**Where overlap helps.** The median time spent decoding the first two lines in serial FP16 was 499 ms at 48 kHz and just 12 ms at 24 kHz. Only those two decodes can overlap later sampling. At 48 kHz, time to the first waveform rose from 814 to 855 ms on average while the batch finished 381 ms sooner. The 24 kHz path had little decoding time to hide.
+
+**Why the mean can reverse.** This session had substantial timing variation. For FP32 at 24 kHz, pair 3 took 13.20 s serial and 4.67 s pipelined. Pair 5 took 6.56 s serial and 22.47 s pipelined. The MLX intervals account for 22.38 s of that slow trial. Serial FP32 decoding of the first two lines took a median of only 13 ms at 24 kHz. Treat the large swings as unresolved variability. The measurements do not establish a cause or a reliable speedup for Fast Decoder.
+
+[All 64 trials](../Benchmarks/Results/dialogue-m5-pro.csv) include those outliers. The four configurations ran consecutively in table order, with 100 ms system-wide power sampling. Compare schedules within pairs. Differences between rows also include changes in system load, clock rates and thermal state. This one-layer example does not establish switching costs for larger adapters.
+
+[Repeat the dialogue benchmark](../Benchmarks/README.md#measure-a-voice-change)
+
 ## Scaling with queue depth
 
 Each line is the same fixed four-second utterance with FP16 and the 48 kHz decoder. One resident engine ran six alternating pairs for each size, rotating the size order each round. Each entry with an arrow is the mean for **serial → pipeline**. Savings are the median of individual paired reductions, computed as 100 × (1 − pipeline / serial). A negative number means a slowdown. A win means a lower batch time. The single-item row measures ordinary timing variation.

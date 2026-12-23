@@ -22,6 +22,22 @@ python3 Benchmarks/analyze.py artifacts/sizes.jsonl
 
 Use `--precision fp32` or `--decoder fast` with the matching local assets. For order effects, pass `--input Benchmarks/workloads/short-long.json` and repeat with `long-short.json`. Keep each workload and decoder in its own log.
 
+## Measure a voice change
+
+To reproduce the [three-line recording](../Docs/Performance.md#three-line-dialogue-with-a-voice-change), extract the [example adapter](../Examples/Audio/README.md) and set `ROLE` to its directory. Use `jq` to combine the lines and speaker profiles into a list of speech requests for the benchmark. These two profiles only specify voice and adapter fields.
+
+```sh
+ROLE=/absolute/path/to/IrodoriKit-Caption-LoRA-v1
+jq -s --slurpfile voices Examples/Audio/speakers.json \
+  'map(. + $voices[0][.speaker] | del(.speaker, .line_id))' Examples/Audio/dialogue.jsonl \
+  > artifacts/dialogue.json
+"$BENCH" --input artifacts/dialogue.json --adapter "low=$ROLE" \
+  --precision fp16 --decoder standard --pairs 8 > artifacts/dialogue-fp16-standard.jsonl
+python3 Benchmarks/analyze.py artifacts/dialogue-fp16-standard.jsonl
+```
+
+Repeat with `--decoder fast`, then with `--precision fp32` for both decoders. Use a distinct filename for each run. For energy estimates, record a separate macmon log per configuration as described below.
+
 ## Optional power measurements
 
 In a second terminal at the repository root, start [macmon](https://github.com/vladkens/macmon) before running the benchmark. Allow a few seconds of readings at each end.

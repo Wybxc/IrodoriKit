@@ -109,4 +109,10 @@ EXAMPLE=.build/xcode/Build/Products/Release/IrodoriExample
 "$EXAMPLE" job "$IRODORI_HOME/models" "$IRODORI_HOME/recordings"
 ```
 
+### Check the published package
+
+For an independent test, copy the [manifest above](#add-the-dependency) into a new directory as `Package.swift`, put the [example source](../Examples/SwiftClient/Sources/IrodoriExample/main.swift) in `Sources/Narration/main.swift` and copy `Config/MLX.xcconfig` next to the manifest. Use the build command above with `-scheme Narration` and `-xcconfig MLX.xcconfig`. Run the resulting `Narration` executable in both modes.
+
+During the 0.2.0 release check, this remote dependency resolved MLX Swift 0.33.1. It produced one 48 kHz greeting, two distinct takes and a schema 1 manifest. The command archive used the repository's [pinned graph](../Package.resolved), including MLX Swift 0.33.0. Your application controls its own resolution.
+
 See [compatibility and testing](../CONTRIBUTING.md) for the pre-1.0 API policy.
