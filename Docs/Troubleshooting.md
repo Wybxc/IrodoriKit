@@ -4,7 +4,12 @@
 
 - Check `uname -m`, `sw_vers -productVersion` and `irodori --version`. Use an arm64 terminal on Apple Silicon with macOS 15 or later.
 - The release is ad hoc signed, without Apple notarization. If your machine restricts downloaded commands, [build the source](GettingStarted.md#build-from-source) under your local development policy.
-- If MLX cannot find `default.metallib`, keep the entire `bin` folder intact. The library lives inside `mlx-swift_Cmlx.bundle/Contents/Resources`. A standalone executable copied out of an Xcode build can lose access to its resources.
+
+## The command starts but MLX cannot find default.metallib
+
+The first GPU operation loads compiled Metal kernels from `mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib`. Xcode builds this library for the [MLX Swift dependency](https://github.com/ml-explore/mlx-swift/blob/0.33.0/Package.swift#L237-L238) with the project's [Metal settings](../Config/MLX.xcconfig). The CLI and server share a copy. A version check can succeed even if this file is missing.
+
+Keep the whole `bin` folder together. The archive includes a relative `mlx.metallib` link to that file so [MLX can locate it beside the executable](https://github.com/ml-explore/mlx/blob/36969c094354086e15d2a327a9c50feb20b9cf11/mlx/backend/metal/device.cpp#L197-L246) even when a package manager symlinks the commands elsewhere. For a source build, put Xcode's products folder directly on `PATH`. If the bundle is missing, extract it from the matching release or rebuild with Xcode. Installing a separate MLX distribution does not supply this Swift package bundle.
 
 ## Xcode or Metal build errors
 

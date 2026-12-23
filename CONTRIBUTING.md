@@ -60,7 +60,7 @@ Before a release, run both sample modes and check a clean extraction outside the
 
 Use [Package macOS arm64](.github/workflows/package.yml) on a reviewed commit. It runs on demand and on version tags. The tag must match `v` followed by the runtime version. The workflow produces a tarball and SHA-256 file. It has read-only repository access and leaves publication to a maintainer.
 
-Verify the extracted archive on an Apple Silicon Mac, including the public Swift package dependency, local synthesis and MCP clients. Publish the tested artifact with the source tag, signature status and release notes. Model files stay outside the command archive.
+Verify the extracted archive on an Apple Silicon Mac, including the public Swift package dependency, local synthesis and MCP clients. Synthesize through a symlink outside the extraction directory as well. This exercises the archive's relative `mlx.metallib` link. Publish the tested artifact with the source tag, signature status and release notes. Model files stay outside the command archive.
 
 ## Pull requests and issue reports
 

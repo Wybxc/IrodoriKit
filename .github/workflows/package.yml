@@ -32,7 +32,10 @@ jobs:
           mkdir -p "$dir/bin" dist
           cp "$products/irodori" "$products/irodori-mcp" "$dir/bin/"
           cp -R "$products"/*.bundle "$dir/bin/"
-          test -s "$dir/bin/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+          # MLX searches beside the real binary first. Bundle lookup alone can
+          # follow the launcher's directory when a package manager links a CLI.
+          ln -s mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib "$dir/bin/mlx.metallib"
+          test -s "$dir/bin/mlx.metallib"
           for file in "$dir/bin/irodori" "$dir/bin/irodori-mcp"; do
             test "$(lipo -archs "$file")" = arm64
             if otool -l "$file" | grep '__llvm_prf' > /dev/null; then exit 1; fi
