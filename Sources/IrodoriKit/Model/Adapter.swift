@@ -31,7 +31,6 @@ struct Adapter {
 
     static func load(_ directory: URL, base: [String: MLXArray]) throws -> [String: MLXArray] {
         let config = try JSONDecoder().decode(Config.self, from: Data(contentsOf: directory.appending(path: "adapter_config.json")))
-        try config.validate()
         let weights = try loadArrays(url: directory.appending(path: "adapter_model.safetensors"))
         return try merge(weights, config: config, base: base)
     }

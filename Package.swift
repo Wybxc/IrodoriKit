@@ -6,6 +6,9 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .library(name: "IrodoriKit", targets: ["IrodoriKit"]),
+        .executable(name: "irodori", targets: ["IrodoriCLI"]),
+        .executable(name: "irodori-bench", targets: ["IrodoriBenchmark"]),
+        .executable(name: "irodori-mcp", targets: ["IrodoriMCP"]),
     ],
     dependencies: [
         .package(url: "https://github.com/ml-explore/mlx-swift.git", exact: "0.33.0"),
@@ -16,10 +19,18 @@ let package = Package(
         .target(name: "IrodoriKit", dependencies: [
             .product(name: "MLX", package: "mlx-swift"),
             .product(name: "MLXNN", package: "mlx-swift"),
+            .product(name: "Hub", package: "swift-transformers"),
             .product(name: "Tokenizers", package: "swift-transformers"),
         ]),
+        .target(name: "IrodoriCommand", dependencies: ["IrodoriKit"]),
+        .executableTarget(name: "IrodoriCLI", dependencies: ["IrodoriCommand", "IrodoriKit"]),
+        .executableTarget(name: "IrodoriBenchmark", dependencies: ["IrodoriCommand", "IrodoriKit"],
+                          path: "Benchmarks", sources: ["main.swift"]),
+        .executableTarget(name: "IrodoriMCP", dependencies: [
+            "IrodoriCommand", "IrodoriKit", .product(name: "MCP", package: "swift-sdk"),
+        ]),
         .testTarget(name: "IrodoriKitTests", dependencies: [
-            "IrodoriKit", .product(name: "MLX", package: "mlx-swift"),
+            "IrodoriKit", "IrodoriCommand", .product(name: "MLX", package: "mlx-swift"),
         ]),
     ]
 )

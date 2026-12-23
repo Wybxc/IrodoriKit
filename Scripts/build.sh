@@ -11,8 +11,8 @@ if [[ -n "${IRODORI_PACKAGES:-}" ]]; then
     opts+=(-clonedSourcePackagesDirPath "$IRODORI_PACKAGES" -disableAutomaticPackageResolution)
 fi
 case "${1:-build}" in
-    test) xcodebuild test -scheme IrodoriKit "${opts[@]}" -parallel-testing-enabled NO ENABLE_TESTABILITY=YES ;;
-    build) for product in IrodoriKit; do
+    test) xcodebuild test -scheme IrodoriKit-Package "${opts[@]}" -parallel-testing-enabled NO ENABLE_TESTABILITY=YES ;;
+    build) for product in irodori irodori-mcp; do
         xcodebuild build -scheme "$product" "${opts[@]}"
     done ;;
     *) xcodebuild build -scheme "$1" "${opts[@]}" ;;

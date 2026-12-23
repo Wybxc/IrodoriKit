@@ -18,13 +18,13 @@ def digest(path):
     return h.hexdigest()
 
 
-def install(root, component, spec):
+def install(root, component, spec, verify):
     root = root / component
     def fetch(item):
         relative, expected = item
         dest = root / relative
         if dest.exists():
-            if digest(dest) == expected:
+            if not verify or digest(dest) == expected:
                 return
             raise ValueError(f"Unexpected existing file: {dest}. Move it aside before retrying.")
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -41,12 +41,12 @@ def install(root, component, spec):
     for dest, source in spec.get("copies", {}).items():
         target = root / dest
         if target.exists():
-            if digest(target) != spec["files"][source]:
+            if verify and digest(target) != spec["files"][source]:
                 raise ValueError(f"Unexpected existing file: {target}")
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / source, target)
-    print(f"Verified {root}")
+    print(f"Ready: {root}")
 
 
 if __name__ == "__main__":
@@ -54,6 +54,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("components", nargs="+", choices=list(manifest))
     parser.add_argument("--root", type=Path, default=Path("models"))
+    parser.add_argument("--verify", action="store_true", help="Rehash existing files too")
     args = parser.parse_args()
     for key in args.components:
-        install(args.root, key, manifest[key])
+        install(args.root, key, manifest[key], args.verify)

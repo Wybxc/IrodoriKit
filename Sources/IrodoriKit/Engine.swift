@@ -101,8 +101,7 @@ public final class IrodoriEngine: Sendable {
 
     public init(_ options: EngineOptions) async throws {
         self.options = options
-        let folder = try irodoriSanitizedTokenizerCopy(of: options.model.appending(path: "tokenizer"))
-        let tokenizer = try await AutoTokenizer.from(modelFolder: folder)
+        let tokenizer = try loadTokenizer(options.model.appending(path: "tokenizer"))
         let worker = try Sampler(options)
         precision = worker.precision
         sampler = worker
@@ -121,7 +120,6 @@ public final class IrodoriEngine: Sendable {
     /// Completed outputs are retained by the caller. No unbounded queue or implicit tensor padding.
     public func batch(_ requests: [SpeechRequest], mode: BatchMode = .serial,
                       emit: @Sendable (Int, Speech) async throws -> Void) async throws {
-        for request in requests { try request.validate(options) }
         guard let first = requests.first else { return }
         if mode == .serial {
             for (i, request) in requests.enumerated() {
@@ -129,6 +127,7 @@ public final class IrodoriEngine: Sendable {
             }
             return
         }
+        for request in requests { try request.validate(options) }
         var input = try await frontend.prepare(first)
         var pending: Latent?
         for i in requests.indices {

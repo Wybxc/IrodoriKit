@@ -1,4 +1,5 @@
-import CryptoKit
+import Hub
+import Tokenizers
 import Foundation
 import MLX
 
@@ -33,61 +34,14 @@ func irodoriFindSilencePoint(
     return t
 }
 
-private func irodoriSanitizedTokenizerData(_ data: Data, name: String) throws -> Data {
-    guard var json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-        throw IrodoriTTSError.tokenizer("Expected a JSON object in \(name)")
-    }
-    if name == "tokenizer.json" {
-        json["post_processor"] = NSNull()
-        json["decoder"] = NSNull()
-    } else {
-        // Force swift-transformers to instantiate UnigramTokenizer (not BPE).
-        json["tokenizer_class"] = "XLMRobertaTokenizer"
-        if let mml = json["model_max_length"] as? NSNumber, mml.doubleValue > 1_000_000 {
-            json["model_max_length"] = 4096
-        }
-    }
-    return try JSONSerialization.data(withJSONObject: json)
-}
-
-/// Write sanitized copies of a bundled tokenizer's JSON files into the user
-/// cache, leaving the downloaded files (often symlinks into a shared HF blob
-/// store) untouched.
-/// Each content version is immutable and published only after both files are
-/// sanitized, so concurrent callers (including other processes) cannot see a
-/// partially prepared tokenizer or modify one another's copy.
-func irodoriSanitizedTokenizerCopy(of source: URL, cacheDirectory: URL? = nil) throws -> URL {
-    let fm = FileManager.default
-    let names = ["tokenizer.json", "tokenizer_config.json"]
-    let files = try names.map { name in
-        (name: name, data: try Data(contentsOf: source.appendingPathComponent(name)))
-    }
-    var hash = SHA256()
-    for file in files {
-        hash.update(data: Data(SHA256.hash(data: file.data)))
-    }
-    let key = hash.finalize().map { String(format: "%02x", $0) }.joined()
-    let caches = try cacheDirectory ?? fm.url(
-        for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-    let root = caches.appendingPathComponent("IrodoriKit/tokenizer", isDirectory: true)
-    // Version the sanitization scheme as well as the source contents.
-    let dest = root.appendingPathComponent("v2-\(key)", isDirectory: true)
-    if fm.fileExists(atPath: dest.path) { return dest }
-
-    try fm.createDirectory(at: root, withIntermediateDirectories: true)
-    let staging = root.appendingPathComponent(".\(UUID().uuidString)", isDirectory: true)
-    try fm.createDirectory(at: staging, withIntermediateDirectories: false)
-    defer { try? fm.removeItem(at: staging) }
-    for file in files {
-        let data = try irodoriSanitizedTokenizerData(file.data, name: file.name)
-        try data.write(to: staging.appendingPathComponent(file.name), options: .atomic)
-    }
-    do {
-        // A rename within the same directory publishes both files atomically.
-        try fm.moveItem(at: staging, to: dest)
-    } catch {
-        // Another caller may have published this exact content while we prepared it.
-        guard fm.fileExists(atPath: dest.path) else { throw error }
-    }
-    return dest
+/// Load local JSON in memory. The checkpoint uses Unigram and handles BOS itself.
+func loadTokenizer(_ directory: URL) throws -> any Tokenizers.Tokenizer {
+    let loader = HubApi.shared
+    var options = try loader.configuration(fileURL: directory.appending(path: "tokenizer_config.json")).dictionary(or: [:])
+    var data = try loader.configuration(fileURL: directory.appending(path: "tokenizer.json")).dictionary(or: [:])
+    options["tokenizer_class"] = "XLMRobertaTokenizer"
+    options["model_max_length"] = 4096
+    data.removeValue(forKey: "post_processor")
+    data.removeValue(forKey: "decoder")
+    return try AutoTokenizer.from(tokenizerConfig: Config(options), tokenizerData: Config(data))
 }

@@ -2,18 +2,18 @@
 
 Local Japanese speech synthesis for Apple Silicon. This standalone Swift project targets [Irodori TTS v5 Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small), its [FP16 conversion](https://huggingface.co/mlx-community/Irodori-TTS-v5-Small-fp16), and compatible PEFT LoRA adapters.
 
-## First milestone
+## Capabilities
 
 - Load local 40-step rectified flow checkpoints and reuse the model across requests.
 - Switch between the base and named LoRAs without accumulating deltas.
 - Share one request format across Swift, a batch CLI, and a local stdio MCP server.
 - Keep weights, reference recordings and generated audio outside version control.
 
-The numerical implementation builds on [mlx-audio-swift at 696723e](https://github.com/Wybxc/mlx-audio-swift/tree/696723e70cf37f7f18c7cec796c6b05f6ccd03c9). See [LICENSE](LICENSE) for the MIT terms. Check each model and adapter license separately. Use voices only with permission.
+The numerical implementation builds on [mlx-audio-swift at 696723e](https://github.com/Wybxc/mlx-audio-swift/tree/696723e70cf37f7f18c7cec796c6b05f6ccd03c9). The MLX implementation is MIT licensed. The Core ML decoder code is adapted from [Corvelis](https://github.com/Corvelis/irodori-tts-coreml) under Apache 2.0. See [NOTICE](NOTICE). Check each model and adapter license separately. Use voices only with permission.
 
 ## Local assets
 
-Download only the components you need with Python 3 and curl. The script verifies SHA256 for downloaded and existing files. It never executes model code. Keep local user recordings and adapters in the ignored `local/` directory.
+Download only the components you need with Python 3 and curl. This developer script verifies new files once. Pass `--verify` to recheck existing files. The Swift runtime only opens local assets. It never executes model code. Keep local user recordings and adapters in the ignored `local/` directory.
 
 ```sh
 python3 Scripts/fetch.py fp16 standard
@@ -22,6 +22,46 @@ python3 Scripts/fetch.py fp32 fast reference
 ```
 
 The MLX sampler always feeds a Core ML decoder. The standard path uses the [48 kHz codec graphs](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/v0.1.0/fp16) shared across the v5 family. Only the codec components are downloaded from that package. The optional [24 kHz Fast Decoder](https://huggingface.co/AILogDev/Semantic-DACVAE-Japanese-32dim-Fast-Decoder-CoreML/tree/v0.1.0) trades audio bandwidth for lower decoding cost.
+
+## CLI
+
+Build on Apple Silicon with macOS 15+, Xcode supporting Swift 6.3+, and its Metal toolchain.
+
+```sh
+Scripts/build.sh
+BIN=.build/xcode/Build/Products/Release
+"$BIN/irodori" speak --text 'おはようございます。' --seed 42
+"$BIN/irodori" batch --input Examples/batch.json --mode pipeline
+"$BIN/irodori" speak --precision fp32 --decoder fast --text 'また明日。' \
+    --adapter role=local/role --lora role --reference speaker=local/speaker.wav --ref speaker
+```
+
+Keep the adjacent MLX resource bundle with the executables. The CLI prints a JSON manifest containing `files`, elapsed time, and real-time factor (elapsed seconds divided by audio seconds). Each invocation writes 16-bit mono WAV files into a new directory under `--output` (default `artifacts`). File names come from array positions. Use `--input -` to pipe a JSON array through stdin. Use `--model DIR` and `--codec DIR` to open existing local layouts directly.
+
+| Request field | Meaning |
+|---|---|
+| `text` | Required Japanese text, optional style tags |
+| `id` | Caller label preserved in the response |
+| `adapter` | Alias registered with `--adapter NAME=DIR`. Omit to restore the base |
+| `reference` | Alias registered with `--reference NAME=FILE`. Requires `models/reference` and a consented 48 kHz mono/stereo recording up to 30 s |
+| `voice` | Voice description, mutually exclusive with `reference` |
+| `style` | Delivery description |
+| `seconds` | Optional fixed 0.5–60 s duration. Otherwise v5 predicts duration |
+| `seed` | Integer, default 0 |
+
+A PEFT directory contains `adapter_config.json` and `adapter_model.safetensors`. Plain LoRA linear A/B pairs use `alpha/r` scaling. A complete `duration_predictor` under `modules_to_save` is also supported. Merges use FP32 accumulation and cast back to the checkpoint dtype. The engine retains original handles and never adds a second adapter on top of an active delta. DoRA, rsLoRA, per-layer ranks and quantized base weights are outside this release.
+
+## Local MCP server
+
+Use [Examples/mcp.json](Examples/mcp.json) with absolute paths. The server uses the official Swift MCP SDK over stdio. No network listener, cloud credentials or model downloads are needed. Register adapters and recordings as startup flags. The client can select aliases and receives local paths, with no client-controlled destination. Keep access to those directories local to trusted clients.
+
+| Tool | Arguments | Result |
+|---|---|---|
+| `irodori_info` | `{}` | Registered aliases and runtime settings |
+| `irodori_speak` | One request, e.g. `{"text":"こんにちは。","seed":42}` | Manifest with one WAV |
+| `irodori_batch` | `{"items":[{"text":"おはよう。"},{"text":"また明日。"}]}` | Manifest with 1–32 ordered WAVs |
+
+The server loads the engine lazily and reuses it across calls. One synthesis call runs at a time. Submit related lines in one batch. File output is local to the server host. The manifest excludes initial model loading and includes waveform encoding and writes.
 
 ## Swift
 
