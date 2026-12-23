@@ -100,7 +100,7 @@ struct Take: Codable, Sendable {
         source = line
         line_id = line.line_id ?? line.id ?? String(index)
         take_id = line.take_id ?? "A"
-        speaker_version = line.speaker.flatMap { options.speakers[$0]?.version }
+        speaker_version = line.speaker.flatMap { options.speakerVersions[$0] }
         do {
             let request = try line.resolve(in: options)
             try request.validate(options.engine)
@@ -130,7 +130,7 @@ struct Configuration: Codable, Sendable, Equatable {
         aliases["codec"] = engine.codec.standardizedFileURL.path
         for line in lines {
             let speaker = line.speaker.flatMap { options.speakers[$0] }
-            if let name = line.speaker, let speaker {
+            if let name = line.speaker, let speaker, aliases["speaker/" + name] == nil {
                 aliases["speaker/" + name] = try JobJSON.key(speaker)
             }
             if let name = line.adapter ?? speaker?.adapter {

@@ -18,6 +18,7 @@ package struct Options: Sendable {
     package let mode: BatchMode
     package let flags: [String: String]
     package let speakers: [String: Speaker]
+    let speakerVersions: [String: String]
     package let plans: URL?
     package let precision: String
     package let revision: String
@@ -92,6 +93,10 @@ package struct Options: Sendable {
         speakers = try values["speakers"].map {
             try JSONDecoder().decode([String: Speaker].self, from: Data(contentsOf: URL(fileURLWithPath: $0)))
         } ?? [:]
+        speakerVersions = try speakers.mapValues { speaker in
+            if let version = speaker.version { return version }
+            return String(try JobJSON.key(speaker).prefix(12))
+        }
         plans = values["plans"].map { URL(fileURLWithPath: $0, isDirectory: true).resolvingSymlinksInPath() }
         output = URL(fileURLWithPath: values["output"] ?? "artifacts")
         engine = EngineOptions(

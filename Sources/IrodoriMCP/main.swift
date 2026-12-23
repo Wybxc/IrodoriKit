@@ -12,7 +12,8 @@ func start(_ args: [String]) async throws {
     let options = try Options(args, extra: ["listen", "idle-seconds", "queue-limit"])
     let listener = try options.flags["listen"].map(LocalSocket.Listener.init)
     let service = InferenceService(options, connection: listener == nil ? "stdio" : "unix")
-    try await service.startJobs()
+    if listener == nil { try await service.prepareStdio() }
+    else { try await service.startJobs() }
     do {
         if let listener {
             await listen(listener, service: service)

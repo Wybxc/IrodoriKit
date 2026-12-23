@@ -13,6 +13,11 @@ struct JobHeader: Codable, Sendable {
 /// Only the service actor mutates a store. The advisory lock covers other
 /// processes. Offline readers use complete JSONL records and atomic state files.
 final class JobStore {
+    struct InUse: LocalizedError {
+        var errorDescription: String? {
+            "Another process owns this job store. Use --connect to share it or choose a different --output."
+        }
+    }
     let root: URL
     private let lock: FileHandle
     private(set) var headers = [String: JobHeader]()
@@ -24,7 +29,8 @@ final class JobStore {
         let fd = open(root.appending(path: ".writer").path,
                       O_CLOEXEC | O_CREAT | O_RDWR | O_EXLOCK | O_NONBLOCK | O_NOFOLLOW, 0o600)
         guard fd >= 0 else {
-            throw Usage("Cannot lock the job store. Use --connect to share a live server or choose another --output.")
+            if errno == EWOULDBLOCK { throw InUse() }
+            throw Usage("Cannot open the job store for writing")
         }
         lock = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         for name in try FileManager.default.contentsOfDirectory(atPath: root.path) where Self.isID(name) {
@@ -119,6 +125,7 @@ private struct ClipDetail: Encodable {
     let take: Take
     let configuration: Configuration
     let precision: String
+    let normalized_text: String
     let sample_rate, frames: Int
     let metrics: InferenceMetrics
     let analysis: ClipAnalysis?
@@ -151,9 +158,10 @@ final class Journal {
         let take = plan.items[index]
         let detail = ClipDetail(job_id: header.status.job_id, index: index, take: take,
                                 configuration: plan.configuration, precision: speech.metrics.precision,
+                                normalized_text: speech.normalizedText,
                                 sample_rate: speech.sampleRate, frames: speech.samples.count,
                                 metrics: speech.metrics,
-                                analysis: plan.analyze ? ClipAnalysis(speech, text: take.effective?.text ?? "") : nil)
+                                analysis: plan.analyze ? ClipAnalysis(speech, text: speech.normalizedText) : nil)
         try speech.wav().write(to: dir.appending(path: name), options: .atomic)
         try JobJSON.write(detail, to: dir.appending(path: "metrics/\(stem).json"))
         try append(index, state: .ready, name: name, frames: speech.samples.count)

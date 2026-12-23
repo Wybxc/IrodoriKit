@@ -81,7 +81,7 @@ private func ended(_ id: String, service: InferenceService) async throws -> JobS
     await #expect(throws: Usage.self) { try await service.status(.init(id, after: 3)) }
     await #expect(throws: Usage.self) { try await service.status(.init(id, wait: -1)) }
     let other = InferenceService(options, connection: "stdio")
-    await #expect(throws: Usage.self) { try await other.startJobs() }
+    await #expect(throws: JobStore.InUse.self) { try await other.startJobs() }
     await service.shutdown()
     let copy = try InferenceService.offlineStatus(.init(id), output: dir)
     #expect(copy.events.map(\.seq) == [1, 2])
@@ -133,4 +133,51 @@ private func ended(_ id: String, service: InferenceService) async throws -> JobS
     #expect(analysis.characters_per_second == 3)
     #expect(analysis.quiet_ranges.map(\.start_frame) == [0, 700])
     #expect(analysis.quiet_ranges.map(\.end_frame) == [200, 1000])
+}
+
+@Test func localResumeDoesNotRunOtherPlans() async throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let options = try Options(["--output", dir.path])
+    var invalid = Line(text: "失敗")
+    invalid.speaker = "missing"
+    let plan = try JobPlan(Submission(), lines: [invalid], options: options)
+    let ids: [String]
+    do {
+        let store = try JobStore(output: dir)
+        ids = try (0..<2).map { _ in try store.create(plan, requestID: nil, key: nil).status.job_id }
+    }
+    let cli = InferenceService(options, connection: "cli")
+    let chosen = try await ended(ids[1], service: cli)
+    #expect(chosen.failed == 1)
+    #expect(try InferenceService.offlineStatus(.init(ids[0]), output: dir).state == .queued)
+    let secondary = InferenceService(options, connection: "stdio")
+    try await secondary.prepareStdio()
+    #expect(await secondary.info().job_store_busy)
+    await cli.shutdown()
+    try await secondary.startJobs()
+    #expect(await !secondary.info().job_store_busy)
+    #expect(try await ended(ids[0], service: secondary).failed == 1)
+    await secondary.shutdown()
+}
+
+@Test func pickOrderAndFrameCounts() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = try JobStore(output: dir)
+    let options = try Options(["--output", dir.path])
+    let lines = try Plans.decode(Data(#"[{"line_id":"1","text":"a"},{"line_id":"2","text":"b"}]"#.utf8))
+    let plan = try JobPlan(Submission(), lines: lines, options: options)
+    let id = try store.create(plan, requestID: nil, key: nil).status.job_id
+    let journal = try Journal(id, store: store)
+    try journal.append(0, state: .ready, name: "0000.wav", frames: 48001)
+    try journal.append(1, state: .ready, name: "0001.wav", frames: 72000)
+    try journal.finish(.completed, store: store)
+    let first = Pick(job_id: id, line_id: "1", take_id: "A")
+    let second = Pick(job_id: id, line_id: "2", take_id: "A")
+    let chosen = try resolvePicks([second, first], output: dir)
+    #expect(chosen.map(\.frames) == [72000, 48001])
+    #expect(chosen[0].seconds == 1.5)
+    #expect(throws: Usage.self) { try resolvePicks([first, first], output: dir) }
+    #expect(throws: Usage.self) { try resolvePicks([Pick(job_id: id, line_id: "2", take_id: "B")], output: dir) }
 }

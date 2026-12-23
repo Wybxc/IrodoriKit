@@ -13,6 +13,7 @@ irodori status --job-id JOB [--after N] [--limit N] [--wait-ms N]
 irodori wait --connect SOCKET --job-id JOB [--after N]
 irodori resume --job-id JOB [--after N]     Resume locally using the original options
 irodori cancel --connect SOCKET --job-id JOB
+irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen WAVs
 
 --connect SOCKET       Share the engine of irodori-mcp --listen SOCKET
 --request-id KEY       Idempotent submission. Use a new key for new input
@@ -24,7 +25,7 @@ irodori cancel --connect SOCKET --job-id JOB
 """
 
 private enum Command: String {
-    case info, speak, batch, run, submit, status, wait, resume, cancel
+    case info, speak, batch, run, submit, status, wait, resume, cancel, picks
 
     var flags: Set<String> {
         switch self {
@@ -38,6 +39,7 @@ private enum Command: String {
         case .wait: ["connect", "job-id", "after", "format"]
         case .resume: ["job-id", "after", "format"]
         case .cancel: ["connect", "job-id"]
+        case .picks: ["input"]
         }
     }
 }
@@ -95,10 +97,13 @@ private struct Invocation {
         return value
     }
 
+    func input(_ path: String) throws -> Data {
+        path == "-" ? FileHandle.standardInput.readDataToEndOfFile()
+                    : try Data(contentsOf: URL(fileURLWithPath: path))
+    }
+
     func read(_ path: String) throws -> [Line] {
-        let data = path == "-" ? FileHandle.standardInput.readDataToEndOfFile()
-                               : try Data(contentsOf: URL(fileURLWithPath: path))
-        return try Plans.decode(data)
+        try Plans.decode(input(path))
     }
 
     func short() throws -> ShortBatch {
@@ -170,6 +175,9 @@ private struct Invocation {
             return try await follow(required("job-id"), on: endpoint)
         case .cancel:
             try await write(endpoint.cancel(required("job-id")))
+        case .picks:
+            let picks = try JSONDecoder().decode([Pick].self, from: input(required("input")))
+            try write(resolvePicks(picks, output: options.output))
         case .status:
             let query = try StatusQuery(required("job-id"), after: number("after"), limit: number("limit"),
                                         wait: number("wait-ms"))

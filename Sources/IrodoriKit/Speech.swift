@@ -106,6 +106,8 @@ public struct InferenceMetrics: Codable, Sendable {
 
 public struct Speech: Sendable {
     public let id: String?
+    /// The exact text passed to the v5 tokenizer after normalization.
+    public let normalizedText: String
     public let samples: [Float]
     public let sampleRate: Int
     public let metrics: InferenceMetrics

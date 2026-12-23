@@ -3,11 +3,12 @@ import IrodoriKit
 
 package struct Inventory: Codable, Sendable {
     package let adapters, references, speakers: [String]
+    package let speaker_versions: [String: String]
     package let decoder, precision, model_revision: String
     package let sampleRate: Int
     package let mode: BatchMode
     package let maxBatch, max_job_items: Int
-    package let jobs, plans, loaded, busy: Bool
+    package let jobs, plans, loaded, busy, job_store_busy: Bool
     package let connection: String
     package let idle_seconds, queue_limit: Int
     package let active_job_id: String?
@@ -25,6 +26,7 @@ package actor InferenceService {
     private var inline = false
     private var closing = false
     private var store: JobStore?
+    private var storeBusy = false
     private var queue = [String]()
     private var blocked = Set<String>()
     private var active: String?
@@ -39,11 +41,13 @@ package actor InferenceService {
 
     package func info() -> Inventory {
         Inventory(adapters: options.engine.adapters.keys.sorted(), references: options.engine.references.keys.sorted(),
-                  speakers: options.speakers.keys.sorted(), decoder: options.engine.decoder.rawValue,
+                  speakers: options.speakers.keys.sorted(), speaker_versions: options.speakerVersions,
+                  decoder: options.engine.decoder.rawValue,
                   precision: engine?.precision ?? options.precision, model_revision: options.revision,
                   sampleRate: options.engine.decoder.sampleRate, mode: options.mode, maxBatch: Self.shortLimit,
                   max_job_items: Plans.maxItems, jobs: true, plans: options.plans != nil, loaded: engine != nil,
-                  busy: inline || active != nil, connection: connection, idle_seconds: options.idleSeconds,
+                  busy: inline || active != nil, job_store_busy: storeBusy,
+                  connection: connection, idle_seconds: options.idleSeconds,
                   queue_limit: options.queueLimit, active_job_id: active, queued_job_ids: queue,
                   blocked_job_ids: blocked.sorted())
     }
@@ -97,30 +101,45 @@ package actor InferenceService {
                                 progress: progress)
     }
 
-    /// Reopen only jobs whose immutable model and speaker bindings still match.
-    /// Reading completed headers never opens a checkpoint, WAV or timing file.
+    /// An independent stdio session can always use the short tools. When another
+    /// process owns the store, keep the session alive and retry on submission.
+    package func prepareStdio() throws {
+        guard FileManager.default.fileExists(atPath: options.output.appending(path: "jobs").path) else { return }
+        do { try startJobs() } catch is JobStore.InUse { storeBusy = true }
+    }
+
+    private func recover(_ record: JobHeader, from disk: JobStore) throws {
+        let id = record.status.job_id
+        guard !record.status.state.finished else { return }
+        if record.status.state == .cancelling {
+            try Journal(id, store: disk).finish(.cancelled, store: disk)
+            return
+        }
+        let plan = try disk.plan(id)
+        let bindings = try Configuration(options: options, lines: plan.items.map(\.source))
+        if bindings == plan.configuration {
+            queue.append(id)
+        } else {
+            blocked.insert(id)
+        }
+    }
+
+    /// Resident services resume their queue. A local CLI invocation only
+    /// resumes the requested job. Never start unrelated jobs on local status.
     package func startJobs() throws {
         guard store == nil, !closing else { return }
-        let disk = try JobStore(output: options.output)
-        var pending = [String]()
-        var unavailable = Set<String>()
-        for record in disk.headers.values.sorted(by: { $0.created < $1.created }) where !record.status.state.finished {
-            let id = record.status.job_id
-            if record.status.state == .cancelling {
-                try Journal(id, store: disk).finish(.cancelled, store: disk)
-                continue
-            }
-            let plan = try disk.plan(id)
-            let bindings = try Configuration(options: options, lines: plan.items.map(\.source))
-            if bindings == plan.configuration {
-                pending.append(id)
-            } else {
-                unavailable.insert(id)
+        let disk: JobStore
+        do { disk = try JobStore(output: options.output) }
+        catch let error as JobStore.InUse { storeBusy = true; throw error }
+        storeBusy = false
+        if connection != "cli" {
+            queue.removeAll()
+            blocked.removeAll()
+            for record in disk.headers.values.sorted(by: { $0.created < $1.created }) {
+                try recover(record, from: disk)
             }
         }
         store = disk
-        queue = pending
-        blocked = unavailable
         pump()
     }
 
@@ -316,6 +335,10 @@ package actor InferenceService {
     package func status(_ query: StatusQuery) async throws -> JobStatus {
         try query.validate()
         let disk = try storage()
+        if connection == "cli", active == nil, !blocked.contains(query.job_id) {
+            try recover(disk.header(query.job_id), from: disk)
+            pump()
+        }
         let first = try page(query, store: disk)
         guard let wait = query.wait_ms, wait > 0, first.events.isEmpty, !first.state.finished else { return first }
         let id = query.job_id

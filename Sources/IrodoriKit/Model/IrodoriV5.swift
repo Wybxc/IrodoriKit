@@ -112,6 +112,7 @@ struct IrodoriV5Conditions {
 
 struct Prepared: Sendable {
     let request: SpeechRequest
+    let normalizedText: String
     let text: [Int32]
     let plain: [Int32]?
     let voice: [Int32]?
@@ -186,7 +187,7 @@ actor Frontend {
         let guideTags = s.cfgScaleTag != s.cfgScaleText || s.cfgMinTTag > s.cfgMinT
         let plain = guideTags && stripped != text && !stripped.irodoriPythonStripped().isEmpty
             ? try ids(stripped, config.maxTextLength) : nil
-        return try Prepared(request: request, text: ids(text, config.maxTextLength), plain: plain,
+        return try Prepared(request: request, normalizedText: text, text: ids(text, config.maxTextLength), plain: plain,
                             voice: caption("Voice: ", request.voice, config.maxVoiceLength),
                             style: caption("Style: ", request.style, config.maxStyleLength),
                             reference: request.reference.map(reference), interval: StageInterval(from: start))

@@ -5,6 +5,7 @@ import Tokenizers
 /// Contiguous [frame,32] is the only large tensor crossing the GPU/codec boundary.
 private struct Latent: Sendable {
     let id: String?
+    let normalizedText: String
     let values: [Float]
     let samples48k: Int
     let prepare, adapter, encode, duration, sample: StageInterval
@@ -48,7 +49,7 @@ private actor Sampler {
         guard values.count == length.frames * 32, values.allSatisfy(\.isFinite) else {
             throw IrodoriTTSError.generation("Invalid sampled latent")
         }
-        return Latent(id: request.id, values: values, samples48k: samples,
+        return Latent(id: request.id, normalizedText: input.normalizedText, values: values, samples48k: samples,
                       prepare: input.interval, adapter: adapter, encode: encode, duration: duration,
                       sample: StageInterval(from: duration.end), precision: precision)
     }
@@ -86,7 +87,8 @@ private actor Decoder {
         let metrics = InferenceMetrics(prepare: latent.prepare, adapter: latent.adapter, encode: latent.encode,
                                        duration: latent.duration, sample: latent.sample, decode: StageInterval(from: start),
                                        frames: latent.values.count / 32, precision: latent.precision)
-        return Speech(id: latent.id, samples: pcm, sampleRate: sampleRate, metrics: metrics)
+        return Speech(id: latent.id, normalizedText: latent.normalizedText, samples: pcm,
+                      sampleRate: sampleRate, metrics: metrics)
     }
 
 }
