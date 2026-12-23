@@ -123,38 +123,76 @@ public final class IrodoriEngine: Sendable {
     public func batch(_ requests: [SpeechRequest], mode: BatchMode = .auto,
                       emit: @Sendable (Int, Speech) async throws -> Void) async throws -> BatchMode {
         let schedule = mode.resolved(for: options.decoder, count: requests.count)
-        guard let first = requests.first else { return schedule }
         if schedule == .serial {
             for (i, request) in requests.enumerated() {
                 try await emit(i, synthesize(request))
             }
-            return schedule
+        } else {
+            for request in requests { try request.validate(options) }
+            try await pipeline(requests) { index, result in try await emit(index, result.get()) }
         }
-        for request in requests { try request.validate(options) }
-        var input = try await frontend.prepare(first)
-        var pending: Latent?
-        for i in requests.indices {
+        return schedule
+    }
+
+    /// Durable jobs resolve and validate aliases once before scheduling. Device
+    /// errors belong to one utterance. Cancellation and sink errors stop the job.
+    package func renderValidated(_ requests: [SpeechRequest], mode: BatchMode,
+                                 emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
+        if mode.resolved(for: options.decoder, count: requests.count) == .pipeline {
+            try await pipeline(requests, emit: emit)
+        } else {
+            for (index, request) in requests.enumerated() {
+                let result = try await capture {
+                    let input = try await self.frontend.prepare(request)
+                    let latent = try await self.sampler.generate(input)
+                    return try await self.decoder.render(latent)
+                }
+                try await emit(index, result)
+            }
+        }
+    }
+
+    private func capture<T: Sendable>(_ body: () async throws -> T) async throws -> Result<T, Error> {
+        try Task.checkCancellation()
+        do { return .success(try await body()) }
+        catch is CancellationError { throw CancellationError() }
+        catch {
             try Task.checkCancellation()
-            // Structured child tasks inherit cancellation. At most one next input and
-            // one previous latent are outstanding while the current GPU step runs.
+            return .failure(error)
+        }
+    }
+
+    private func pipeline(_ requests: [SpeechRequest],
+                          emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
+        guard let first = requests.first else { return }
+        var input = try await capture { try await self.frontend.prepare(first) }
+        var pending: Result<Latent, Error>?
+        for i in requests.indices {
+            // At most one next input and one previous latent are outstanding.
+            // Keep failed stages in their own slot so the neighbours still finish.
             let prior = pending
             async let delivered: Void = deliver(prior, at: i - 1, emit: emit)
-            async let ahead: Prepared? = prepareNext(requests, at: i + 1)
-            pending = try await sampler.generate(input)
+            async let ahead = prepareNext(requests, at: i + 1)
+            pending = try await capture { try await self.sampler.generate(input.get()) }
             try await delivered
             if let next = try await ahead { input = next }
         }
         try await deliver(pending, at: requests.count - 1, emit: emit)
-        return schedule
     }
 
-    private func prepareNext(_ requests: [SpeechRequest], at index: Int) async throws -> Prepared? {
+    private func prepareNext(_ requests: [SpeechRequest], at index: Int) async throws -> Result<Prepared, Error>? {
         guard index < requests.count else { return nil }
-        return try await frontend.prepare(requests[index])
+        return try await capture { try await self.frontend.prepare(requests[index]) }
     }
 
-    private func deliver(_ latent: Latent?, at index: Int,
-                         emit: @Sendable (Int, Speech) async throws -> Void) async throws {
-        if let latent { try await emit(index, decoder.render(latent)) }
+    private func deliver(_ latent: Result<Latent, Error>?, at index: Int,
+                         emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
+        guard let latent else { return }
+        let result = try await capture { try await self.decoder.render(latent.get()) }
+        try await emit(index, result)
+    }
+
+    package static func releaseCachedMemory() {
+        MLX.Memory.clearCache()
     }
 }

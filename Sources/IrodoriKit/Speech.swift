@@ -23,7 +23,7 @@ public struct SpeechRequest: Codable, Sendable {
         self.seconds = seconds
     }
 
-    func validate(_ options: EngineOptions) throws {
+    package func validate(_ options: EngineOptions) throws {
         guard !text.irodoriPythonStripped().isEmpty, text.utf8.count <= 16384,
               (voice?.utf8.count ?? 0) <= 4096, (style?.utf8.count ?? 0) <= 4096,
               (id?.utf8.count ?? 0) <= 128 else {
@@ -50,7 +50,7 @@ public enum BatchMode: String, Codable, Sendable {
     case serial
     case pipeline
 
-    func resolved(for decoder: AudioDecoder, count: Int) -> BatchMode {
+    package func resolved(for decoder: AudioDecoder, count: Int) -> BatchMode {
         guard self == .auto else { return self }
         return decoder == .standard && count >= 2 ? .pipeline : .serial
     }
