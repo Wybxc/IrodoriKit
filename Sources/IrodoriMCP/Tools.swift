@@ -46,6 +46,8 @@ private enum Schema {
                      "description": "Absolute path on the server to a trusted checkpoint directory or .safetensors file."],
             "revision": ["type": "string", "minLength": 1,
                          "description": "Local revision label, default local. Use a new label when replacing weights."],
+            "label": ["type": "string", "minLength": 1,
+                      "description": "Optional display name shared by clients. May repeat. Use model_id for selection."],
         ],
         "required": ["path"], "additionalProperties": false,
     ]
@@ -86,7 +88,7 @@ private enum Schema {
             "model_id": modelID,
             "items": ["type": "array", "items": line(), "minItems": 1, "maxItems": .int(Plans.maxItems)],
             "plan": ["type": "string", "description": "Relative .json or .jsonl name under the registered plans directory."],
-            "request_id": ["type": "string", "description": "Reuse a key only for the same plan and model revision."],
+            "request_id": ["type": "string", "description": "Replay unchanged input to recover a receipt even if assets are offline. Use a new key for new work."],
             "parent_job_id": ["type": "string", "description": "Previous job for a new selection of pickup takes."],
             "retry_of": ["type": "string", "description": "Retry only failed items with their original settings."],
             "mode": mode,
@@ -189,7 +191,7 @@ func makeServer(_ service: InferenceService, connection: String) async -> Server
     }
     await server.addTool(
         Tool(name: "irodori_register_model",
-             description: "Register a trusted local path and optional revision without loading weights, even when busy. Reuse its model_id for synthesis or queue a job with irodori_submit. \(guidance)",
+             description: "Register a trusted path with optional revision and display label without loading weights, even when busy. Reuse its model_id for synthesis or queue a job with irodori_submit. \(guidance)",
              inputSchema: Schema.register),
         arguments: RegisterModel.self, output: Inventory.self
     ) { request, _ in

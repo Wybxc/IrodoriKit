@@ -5,24 +5,24 @@ import IrodoriKit
 /// engine slot separately, regardless of whether a default is configured.
 public struct ModelSummary: Codable, Sendable {
     public let modelID, revision: String
-    public let version, precision, issue: String?
+    public let label, version, precision, issue: String?
 
     private enum CodingKeys: String, CodingKey {
         case modelID = "model_id"
-        case revision, version, precision, issue
+        case revision, label, version, precision, issue
     }
 }
 
 public struct ModelInfo: Codable, Sendable {
     public let modelID, modelRevision: String
-    public let modelVersion: String?
+    public let label, modelVersion: String?
     public let precision: String
     public let assets: AssetReport
     public let loaded: Bool
 
     private enum CodingKeys: String, CodingKey {
         case modelID = "model_id", modelRevision = "model_revision", modelVersion = "model_version"
-        case precision, assets, loaded
+        case label, precision, assets, loaded
     }
 }
 
@@ -135,9 +135,10 @@ public actor InferenceService {
 
     /// Register a trusted checkpoint without reserving or loading an engine.
     /// This is safe while another client is rendering or waiting in the FIFO.
-    public func registerModel(at url: URL, revision: String = "local") throws -> ModelInfo {
+    /// A label is shared display text. Omit it to keep the previous label.
+    public func registerModel(at url: URL, revision: String = "local", label: String? = nil) throws -> ModelInfo {
         guard !closing else { throw JobIssue("The service is shutting down") }
-        let (target, assets) = try models.register(url, revision: revision)
+        let (target, assets) = try models.register(url, revision: revision, label: label)
         return details(target, assets: assets)
     }
 
@@ -145,7 +146,8 @@ public actor InferenceService {
         let loaded = resident?.id == target.modelID
         let precision = (loaded ? resident?.engine.precision : nil) ?? target.precision(for: assets)
         return ModelInfo(modelID: target.modelID, modelRevision: target.modelRevision,
-                         modelVersion: assets.modelVersion, precision: precision, assets: assets, loaded: loaded)
+                         label: models.labels[target.modelID], modelVersion: assets.modelVersion,
+                         precision: precision, assets: assets, loaded: loaded)
     }
 
     /// Only the current short call or FIFO worker can enter this method.

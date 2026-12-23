@@ -24,7 +24,8 @@ public struct AssetRevisions: Codable, Sendable, Equatable {
     public let voiceSHA256: [String: String]
 
     init(_ options: ServiceConfiguration, files: [String: URL], usesEncoder: Bool) {
-        runtimeVersion = IrodoriRuntime.version
+        // Build metadata distinguishes command previews with the same rendering runtime.
+        runtimeVersion = String(IrodoriRuntime.version.prefix { $0 != "+" })
         tokenizerRevision = options.tokenizerRevision
         decoderRevision = options.decoderRevision
         encoderRevision = usesEncoder ? options.engine.referenceEncoderRevision : nil

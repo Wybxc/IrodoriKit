@@ -30,30 +30,32 @@ package struct ShortBatch: Codable, Sendable {
 
 package struct RegisterModel: Codable, Sendable {
     package let path: String
-    package let revision: String?
+    package let revision, label: String?
 
-    package init(path: String, revision: String? = nil) {
+    package init(path: String, revision: String? = nil, label: String? = nil) {
         self.path = path
         self.revision = revision
+        self.label = label
     }
 
     package init(from decoder: Decoder) throws {
         // The SDK decodes arguments without enforcing additionalProperties.
         // Never drop a misspelled revision or accept a caller-assigned ID.
-        enum Keys: String, CodingKey { case path, revision, modelID = "model_id", modelRevision = "model_revision" }
+        enum Keys: String, CodingKey { case path, revision, label, modelID = "model_id", modelRevision = "model_revision" }
         let fields = try decoder.container(keyedBy: Keys.self)
         guard !fields.contains(.modelID), !fields.contains(.modelRevision) else {
-            throw Usage("Register with path and optional revision. The service assigns the model_id.")
+            throw Usage("Register with path and optional revision and label. The service assigns the model_id.")
         }
         path = try fields.decode(String.self, forKey: .path)
         revision = try fields.decodeIfPresent(String.self, forKey: .revision)
+        label = try fields.decodeIfPresent(String.self, forKey: .label)
     }
 
     package func register(on service: InferenceService) async throws -> ModelInfo {
         guard path.hasPrefix("/"), !path.utf8.contains(0) else {
             throw Usage("Supply an absolute local checkpoint path on the server's Mac.")
         }
-        return try await service.registerModel(at: URL(fileURLWithPath: path), revision: revision ?? "local")
+        return try await service.registerModel(at: URL(fileURLWithPath: path), revision: revision ?? "local", label: label)
     }
 }
 

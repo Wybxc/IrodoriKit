@@ -70,6 +70,13 @@ enum Endpoint: Sendable {
 
     func registerModel(_ request: RegisterModel) async throws -> Value {
         guard case .shared(let client, _) = self else { throw Usage("register-model requires --connect SOCKET") }
+        if request.label != nil {
+            let tools = try await client.listTools().tools
+            let tool = tools.first { $0.name == "irodori_register_model" }
+            guard tool?.inputSchema.objectValue?["properties"]?.objectValue?["label"] != nil else {
+                throw Usage("Upgrade irodori-mcp before using --label. This server would ignore it.")
+            }
+        }
         return try await invoke(client, "irodori_register_model", request)
     }
 

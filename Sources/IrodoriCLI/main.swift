@@ -5,7 +5,7 @@ import IrodoriKit
 
 let usage = """
 irodori info [--model-id ID]                List models and service state, or inspect one ID
-irodori register-model --connect SOCKET --path PATH [--revision LABEL]
+irodori register-model --connect SOCKET --path PATH [--revision REV] [--label NAME]
 irodori doctor                              Check local setup without loading weights
 irodori prepare decoder --input DIR [--type standard|fast] [--output DIR | --models DIR]
 irodori prepare encoder --input DIR [--output DIR | --models DIR]
@@ -39,7 +39,7 @@ private enum Command: String {
     var flags: Set<String> {
         switch self {
         case .info: ["connect", "model-id"]
-        case .registerModel: ["connect", "path", "revision"]
+        case .registerModel: ["connect", "path", "revision", "label"]
         case .doctor: ["model-id"]
         case .speak: ["connect", "model-id", "text", "reading", "id", "speaker", "line-id", "take-id",
                       "voice", "ref", "style", "lora", "seed", "seconds", "out", "play"]
@@ -179,7 +179,7 @@ private struct Invocation {
             try await write(endpoint.info(options))
         case .registerModel:
             let path = URL(fileURLWithPath: try required("path")).standardizedFileURL.path
-            let request = RegisterModel(path: path, revision: flags["revision"])
+            let request = RegisterModel(path: path, revision: flags["revision"], label: flags["label"])
             try await write(endpoint.registerModel(request))
         case .doctor:
             let target = try options.selected

@@ -177,12 +177,16 @@ def main():
             if args.models:
                 assert any(m["model_id"] == "fp16" and m["version"] == "5" for m in info["models"])
                 checkpoint = args.models.resolve() / "fp16" / "model.safetensors"
-                detail = client.tool("register_model", path=str(checkpoint), revision="test")
+                detail = client.tool("register_model", path=str(checkpoint), revision="test", label="Studio 1")
                 target = detail["model_id"]
-                assert not detail["loaded"] and detail["delivery"]["profile"] == "irodori-v5"
-                assert command("register-model", "--path", checkpoint.parent, "--revision", "test") == detail
+                assert not detail["loaded"] and detail["label"] == "Studio 1"
+                assert detail["delivery"]["profile"] == "irodori-v5"
+                assert command("register-model", "--path", checkpoint.parent, "--revision", "test",
+                               "--label", "Studio 1") == detail
                 assert command("info", "--model-id", target) == detail
-                assert client.tool("info")["service"] == state
+                catalog = client.tool("info")
+                assert catalog["service"] == state
+                assert any(m["model_id"] == target and m["label"] == "Studio 1" for m in catalog["models"])
                 assert client.call("tools/list", {})["tools"] == tools
                 path = Path(tmp) / "test clip.wav"
                 result = command("speak", "--model-id", target, "--text", "こんにちは。", "--seconds", "1.5", "--out", path)

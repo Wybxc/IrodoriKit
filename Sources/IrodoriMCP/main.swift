@@ -40,7 +40,7 @@ if args == ["--version"] {
     \(Options.help)
     \(Options.serviceHelp)
 
-    Use irodori_register_model with a local path and optional revision, even during inference.
+    Use irodori_register_model with a local path, optional revision and display label, even during inference.
     Pass its model_id to synthesis. The service loads weights automatically.
     For expressive speech or a wordless reaction, pass model_id to irodori_info to read delivery guidance.
     \(DeliveryGuide.documentation)

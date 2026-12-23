@@ -9,6 +9,8 @@ public struct ServiceModels: Sendable {
     private let directory: URL?
     private let revisions: [String: String]
     private var bindings: [String: ServiceConfiguration]
+    // Presentation belongs to the shared catalog, outside job and model identity.
+    private(set) var labels = [String: String]()
     // Read-only inventory observations are disposable. Only bindings reserve
     // an ID or keep a missing checkpoint visible in the catalog.
     private var observations = [String: ServiceConfiguration]()
@@ -129,23 +131,26 @@ public struct ServiceModels: Sendable {
                 let model = try inspect(id)
                 let header = model.checkpoint
                 let issue = header.issue ?? header.missing.first.map { "Missing " + $0 }
-                return ModelSummary(modelID: id, revision: model.modelRevision, version: header.modelVersion,
-                                    precision: model.precision(for: header), issue: issue)
+                return ModelSummary(modelID: id, revision: model.modelRevision, label: labels[id],
+                                    version: header.modelVersion, precision: model.precision(for: header), issue: issue)
             } catch {
                 let revision = bindings[id]?.modelRevision ?? revisions[id] ?? "local"
-                return ModelSummary(modelID: id, revision: revision, version: nil, precision: nil,
-                                    issue: error.localizedDescription)
+                return ModelSummary(modelID: id, revision: revision, label: labels[id],
+                                    version: nil, precision: nil, issue: error.localizedDescription)
             }
         }
     }
 
     /// Register only after the header and required local assets pass inspection.
     /// This path never touches the engine slot, queue or idle timer.
-    mutating func register(_ url: URL, revision: String) throws -> (ServiceConfiguration, AssetReport) {
+    mutating func register(_ url: URL, revision: String, label: String?) throws -> (ServiceConfiguration, AssetReport) {
+        let label = label?.trimmingCharacters(in: .whitespacesAndNewlines)
+        if label?.isEmpty == true { throw JobIssue("Expected a nonblank model label") }
         let target = try local(url, revision: revision)
         try target.checkCheckpoint()
         let report = try target.checkedAssets("Cannot register model")
         remember(target)
+        if let label { labels[target.modelID] = label }
         return (target, report)
     }
 
