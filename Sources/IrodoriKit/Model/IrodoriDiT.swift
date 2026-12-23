@@ -94,7 +94,8 @@ final class IrodoriJointAttention: Module {
     func applyRotaryHalf(_ y: MLXArray, freqsCis: EchoTTSRotaryCache) -> MLXArray {
         let half = y.shape[2] / 2
         let rotated = echoTtsApplyRotaryEmb(y[0..., 0..., 0..<half, 0...], freqsCis: freqsCis)
-        return MLX.concatenated([rotated, y[0..., 0..., half..., 0...]], axis: 2)
+        // Compute the rotation in FP32, then restore the Q/K projection dtype.
+        return MLX.concatenated([rotated.asType(y.dtype), y[0..., 0..., half..., 0...]], axis: 2)
     }
 
     func getKVCacheText(_ textState: MLXArray) -> IrodoriKVCache {
@@ -165,7 +166,7 @@ final class IrodoriJointAttention: Module {
             keys: keys.transposed(0, 2, 1, 3),
             values: values.transposed(0, 2, 1, 3),
             scale: scale,
-            mask: attentionMask
+            mask: attentionMask.asType(x.dtype)
         )
         let merged = output.transposed(0, 2, 1, 3).reshaped([bsz, seqLen, numHeads * headDim])
         return wo(merged * sigmoid(gateValues))

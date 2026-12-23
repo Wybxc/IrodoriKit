@@ -238,6 +238,10 @@ extension IrodoriTTSModel {
             [1, frames, config.dit.latentDim], key: MLXRandom.key(UInt64(bitPattern: Int64(seed))))
         if let factor = s.truncationFactor { x = x * factor }
         var packs: [[Branch]: (MLXArray, [IrodoriKVCache])] = [:]
+        // Keep the integrator and CFG in FP32. Only the DiT inputs follow
+        // the checkpoint so matmul never promotes a full FP16 weight per step.
+        let dtype = model.inProj.weight.dtype
+        var previous: MLXArray?
         for i in 0..<s.numSteps {
             try Task.checkCancellation()
             let t = times[i], dt = times[i + 1] - t
@@ -286,11 +290,11 @@ extension IrodoriTTSModel {
                     }
                 }
                 mask = concatenated([c.mask(dropping: nil)] + branches.map { c.mask(dropping: $0) }, axis: 0)
-                kv = cache.map { (repeatBatch($0.keys), repeatBatch($0.values)) }
+                kv = cache.map { (repeatBatch($0.keys.asType(dtype)), repeatBatch($0.values.asType(dtype))) }
                 if useCache { packs[branches] = (mask, kv) }
             }
             let velocity = model.forwardWithConditions(
-                xT: repeatBatch(x), t: MLXArray(Array(repeating: t, count: batch)),
+                xT: repeatBatch(x.asType(dtype)), t: MLXArray(Array(repeating: t, count: batch)),
                 textMask: mask,
                 kvText: kv, startPos: c.start)
             let full = velocity[0..<1]
@@ -302,7 +306,15 @@ extension IrodoriTTSModel {
                 guided = irodoriTemporalScoreRescale(vPred: guided, xT: x, t: t, rescaleK: k, rescaleSigma: sigma)
             }
             x = x + guided * dt
-            eval(x)
+            // Submit one step ahead so graph construction can overlap the
+            // previous GPU pass. Never enqueue all 40 steps before waiting.
+            if i + 1 == s.numSteps {
+                eval(x)
+            } else {
+                asyncEval(x)
+                if let previous { eval(previous) }
+                previous = x
+            }
         }
         return x
     }
