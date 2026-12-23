@@ -13,11 +13,13 @@ typealias IrodoriKVCache = (keys: MLXArray, values: MLXArray)
 
 // MARK: - Helpers
 
-/// Convert boolean mask (B, Sq, Sk) to additive float mask (B, 1, Sq, Sk).
-func irodoriBoolToAdditiveMask(_ mask: MLXArray) -> MLXArray {
-    let zero = MLXArray.zeros(mask.shape, dtype: .float32)
-    let negInf = MLXArray.full(mask.shape, values: MLXArray(-1e9), dtype: .float32)
-    return MLX.where(mask, zero, negInf).expandedDimensions(axis: 1)
+/// A query-independent additive mask shared by every layer and timestep
+/// with the same classifier-free guidance branches.
+func irodoriAttentionMask(_ contexts: MLXArray, frames: Int, dtype: DType) -> MLXArray {
+    let framesMask = MLXArray.ones([contexts.dim(0), frames], dtype: .bool)
+    let valid = concatenated([framesMask, contexts], axis: 1)
+    let bias = MLX.where(valid, MLXArray(Float.zero), MLXArray(-Float.infinity))
+    return bias.asType(dtype).expandedDimensions(axes: [1, 2])
 }
 
 // MARK: - Joint attention
@@ -130,10 +132,9 @@ final class IrodoriJointAttention: Module {
 
     func callAsFunction(
         _ x: MLXArray,
-        textMask: MLXArray,
+        attentionMask: MLXArray,
         freqsCis: EchoTTSRotaryCache,
-        kvCacheText: IrodoriKVCache,
-        startPos: Int
+        kvCacheText: IrodoriKVCache
     ) -> MLXArray {
         let bsz = x.shape[0]
         let seqLen = x.shape[1]
@@ -146,27 +147,17 @@ final class IrodoriJointAttention: Module {
         q = qNorm(q)
         kSelf = kNorm(kSelf)
 
-        let qFreqs = (
-            cos: freqsCis.cos[startPos ..< (startPos + seqLen)],
-            sin: freqsCis.sin[startPos ..< (startPos + seqLen)]
-        )
-        q = applyRotaryHalf(q, freqsCis: qFreqs)
-        kSelf = applyRotaryHalf(kSelf, freqsCis: qFreqs)
+        q = applyRotaryHalf(q, freqsCis: freqsCis)
+        kSelf = applyRotaryHalf(kSelf, freqsCis: freqsCis)
 
-        let selfMask = MLXArray.ones([bsz, seqLen], dtype: .bool)
         let keys = MLX.concatenated([kSelf, kvCacheText.keys], axis: 1)
         let values = MLX.concatenated([vSelf, kvCacheText.values], axis: 1)
-        let fullMask = MLX.concatenated([selfMask, textMask], axis: 1)
-        let attentionMask = irodoriBoolToAdditiveMask(
-            MLX.broadcast(fullMask.expandedDimensions(axis: 1), to: [bsz, seqLen, fullMask.shape[1]])
-        )
-
         let output = MLXFast.scaledDotProductAttention(
             queries: q.transposed(0, 2, 1, 3),
             keys: keys.transposed(0, 2, 1, 3),
             values: values.transposed(0, 2, 1, 3),
             scale: scale,
-            mask: attentionMask.asType(x.dtype)
+            mask: attentionMask
         )
         let merged = output.transposed(0, 2, 1, 3).reshaped([bsz, seqLen, numHeads * headDim])
         return wo(merged * sigmoid(gateValues))
@@ -299,25 +290,27 @@ final class IrodoriDiffusionBlock: Module {
         self._mlpAdaLN = ModuleInfo(wrappedValue: EchoLowRankAdaLN(modelSize: dim, rank: adalnRank, eps: normEps))
     }
 
+    struct Modulation {
+        let attention, mlp: EchoLowRankAdaLN.Modulation
+    }
+
     func callAsFunction(
         _ x: MLXArray,
-        condEmbed: MLXArray,
-        textMask: MLXArray,
+        modulation: Modulation, step: Int,
+        attentionMask: MLXArray,
         freqsCis: EchoTTSRotaryCache,
-        kvCacheText: IrodoriKVCache,
-        startPos: Int
+        kvCacheText: IrodoriKVCache
     ) -> MLXArray {
-        let (attentionInput, attentionGate) = attentionAdaLN(x, condEmbed: condEmbed)
+        let (attentionInput, attentionGate) = attentionAdaLN(x, modulation.attention, step: step)
         let attended = attention(
             attentionInput,
-            textMask: textMask,
+            attentionMask: attentionMask,
             freqsCis: freqsCis,
-            kvCacheText: kvCacheText,
-            startPos: startPos
+            kvCacheText: kvCacheText
         )
         let withAttention = x + attentionGate * attended
 
-        let (mlpInput, mlpGate) = mlpAdaLN(withAttention, condEmbed: condEmbed)
+        let (mlpInput, mlpGate) = mlpAdaLN(withAttention, modulation.mlp, step: step)
         return withAttention + mlpGate * mlp(mlpInput)
     }
 }
@@ -410,20 +403,24 @@ final class IrodoriDiT: Module {
         self._outProj = ModuleInfo(wrappedValue: Linear(cfg.modelDim, cfg.patchedLatentDim, bias: true))
     }
 
-    /// V5 projects all conditions once, then selects CFG branches via the cached mask.
+    /// Timestep conditioning is independent of the evolving latent. Batch
+    /// these small projections once for the current adapter and schedule.
+    func modulation(_ times: [Float]) -> [IrodoriDiffusionBlock.Modulation] {
+        let t = echoTtsTimestepEmbedding(MLXArray(times), embedSize: cfg.timestepEmbedDim)
+        let parts = condModule(t.asType(inProj.weight.dtype)).split(parts: 3, axis: -1)
+        return blocks.map {
+            .init(attention: $0.attentionAdaLN.modulation(parts), mlp: $0.mlpAdaLN.modulation(parts))
+        }
+    }
+
     func forwardWithConditions(
-        xT: MLXArray, t: MLXArray, textMask: MLXArray, kvText: [IrodoriKVCache],
-        startPos: Int
+        xT: MLXArray, step: Int, modulation: [IrodoriDiffusionBlock.Modulation],
+        freqs: EchoTTSRotaryCache, mask: MLXArray, kv: [IrodoriKVCache]
     ) -> MLXArray {
-        let tEmbed = echoTtsTimestepEmbedding(t, embedSize: cfg.timestepEmbedDim).asType(xT.dtype)
-        let condEmbed = condModule(tEmbed).expandedDimensions(axis: 1)
-
         var x = inProj(xT)
-        let freqs = echoTtsPrecomputeFreqsCis(dim: headDim, end: startPos + x.shape[1])
-
         for (index, block) in blocks.enumerated() {
-            x = block(x, condEmbed: condEmbed, textMask: textMask,
-                      freqsCis: freqs, kvCacheText: kvText[index], startPos: startPos)
+            x = block(x, modulation: modulation[index], step: step,
+                      attentionMask: mask, freqsCis: freqs, kvCacheText: kv[index])
         }
         return outProj(outNorm(x)).asType(.float32)
     }

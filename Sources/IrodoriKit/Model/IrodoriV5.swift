@@ -241,6 +241,10 @@ extension IrodoriTTSModel {
         // Keep the integrator and CFG in FP32. Only the DiT inputs follow
         // the checkpoint so matmul never promotes a full FP16 weight per step.
         let dtype = model.inProj.weight.dtype
+        let modulation = model.modulation(Array(times.dropLast()))
+        let positions = c.start..<(c.start + frames)
+        let table = echoTtsPrecomputeFreqsCis(dim: model.headDim, end: positions.upperBound)
+        let freqs = (cos: table.cos[positions], sin: table.sin[positions])
         var previous: MLXArray?
         for i in 0..<s.numSteps {
             try Task.checkCancellation()
@@ -289,14 +293,14 @@ extension IrodoriTTSModel {
                                       speakerScale: layer < (s.speakerKvMaxLayers ?? Int.max) ? scale : nil)
                     }
                 }
-                mask = concatenated([c.mask(dropping: nil)] + branches.map { c.mask(dropping: $0) }, axis: 0)
+                let contexts = concatenated([c.mask(dropping: nil)] + branches.map { c.mask(dropping: $0) }, axis: 0)
+                mask = irodoriAttentionMask(contexts, frames: frames, dtype: dtype)
                 kv = cache.map { (repeatBatch($0.keys.asType(dtype)), repeatBatch($0.values.asType(dtype))) }
                 if useCache { packs[branches] = (mask, kv) }
             }
             let velocity = model.forwardWithConditions(
-                xT: repeatBatch(x.asType(dtype)), t: MLXArray(Array(repeating: t, count: batch)),
-                textMask: mask,
-                kvText: kv, startPos: c.start)
+                xT: repeatBatch(x.asType(dtype)), step: i, modulation: modulation,
+                freqs: freqs, mask: mask, kv: kv)
             let full = velocity[0..<1]
             var guided = full
             for (j, pair) in guidance.enumerated() {

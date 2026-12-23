@@ -85,16 +85,23 @@ final class EchoLowRankAdaLN: Module {
         self._gateUp = ModuleInfo(wrappedValue: Linear(rank, modelSize, bias: true))
     }
 
-    func callAsFunction(_ x: MLXArray, condEmbed: MLXArray) -> (MLXArray, MLXArray) {
-        let parts = condEmbed.split(parts: 3, axis: -1)
+    struct Modulation {
+        let shift, scale, gate: MLXArray
+    }
+
+    /// All flow timesteps at once. Each row is shared by every CFG branch.
+    func modulation(_ parts: [MLXArray]) -> Modulation {
         let shift = shiftUp(shiftDown(silu(parts[0]))) + parts[0]
         let scale = scaleUp(scaleDown(silu(parts[1]))) + parts[1]
         let gate = tanh(gateUp(gateDown(silu(parts[2]))) + parts[2])
+        return Modulation(shift: shift, scale: scale + 1, gate: gate)
+    }
 
+    func callAsFunction(_ x: MLXArray, _ modulation: Modulation, step: Int) -> (MLXArray, MLXArray) {
         let xFloat = x.asType(.float32)
         let normalized = xFloat * rsqrt(mean(xFloat * xFloat, axis: -1, keepDims: true) + MLXArray(eps))
-        let output = normalized * (scale + 1) + shift
-        return (output.asType(x.dtype), gate)
+        let output = normalized * modulation.scale[step] + modulation.shift[step]
+        return (output.asType(x.dtype), modulation.gate[step])
     }
 }
 

@@ -39,3 +39,13 @@ import Testing
         #expect(throws: (any Error).self) { try config.validate() }
     }
 }
+
+@Test func attentionMaskBroadcastsAcrossFramesInCheckpointPrecision() {
+    let context = MLXArray([true, false, false, true]).reshaped(2, 2)
+    for dtype: DType in [.float16, .float32] {
+        let mask = irodoriAttentionMask(context, frames: 2, dtype: dtype)
+        #expect(mask.dtype == dtype)
+        #expect(mask.shape == [2, 1, 1, 4])
+        #expect(mask.asArray(Float.self) == [0, 0, 0, -.infinity, 0, 0, -.infinity, 0])
+    }
+}
