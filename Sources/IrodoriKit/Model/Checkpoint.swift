@@ -62,10 +62,8 @@ final class IrodoriTTSModel: Module {
         return "model." + path
     }
 
-    static func load(at directory: URL) throws -> IrodoriTTSModel {
-        let file = directory.appending(path: "model.safetensors")
+    static func configuration(at directory: URL, metadata: [String: String]) throws -> IrodoriTTSConfig {
         let configFile = directory.appending(path: "config.json")
-        let (raw, metadata) = try loadArraysAndMetadata(url: file)
         let config = FileManager.default.fileExists(atPath: configFile.path)
             ? try JSONDecoder().decode(IrodoriTTSConfig.self, from: Data(contentsOf: configFile))
             : try IrodoriTTSConfig.fromV5Metadata(metadata)
@@ -74,6 +72,13 @@ final class IrodoriTTSModel: Module {
               config.dit.numLayers == 12, config.sampler.numSteps == 40 else {
             throw IrodoriTTSError.weights("Expected Irodori v5 Small RF, 40 steps")
         }
+        return config
+    }
+
+    static func load(at directory: URL) throws -> IrodoriTTSModel {
+        let file = directory.appending(path: "model.safetensors")
+        let (raw, metadata) = try loadArraysAndMetadata(url: file)
+        let config = try configuration(at: directory, metadata: metadata)
         var mapped = [String: MLXArray]()
         for (name, weight) in raw {
             guard mapped.updateValue(weight, forKey: moduleKey(name)) == nil else {

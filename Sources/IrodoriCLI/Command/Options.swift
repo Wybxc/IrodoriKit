@@ -22,20 +22,22 @@ package struct Options: Sendable {
     package let hasRegistrations: Bool
 
     package static let help = """
-    --models DIR           Root containing fp16/, fp32/, standard/, fast/ and reference/ as needed (default models)
+    --models DIR           Local model root (default models/ under IRODORI_HOME or the working directory)
     --precision fp16|fp32  Select weights (default fp16)
     --model DIR            Explicit local v5 Small folder instead of --models/precision
     --decoder standard|fast  Core ML 48 kHz (default) or 24 kHz
     --codec DIR            Explicit Core ML decoder folder
     --adapter NAME=DIR     Register a PEFT directory (repeatable)
     --reference NAME=FILE  Register a 48 kHz recording (repeatable)
+    --reference-cache DIR  Persist encoded reference features here (off by default)
+    --encoder-revision ID  Label a custom reference encoder
     --speakers FILE        JSON object mapping speaker names to aliases and defaults
     --plans DIR            Allow relative .json and .jsonl plans under this directory
     --model-revision ID    Label a custom model revision in job snapshots
     --tokenizer-revision ID  Override the tokenizer revision (defaults to the model revision)
     --decoder-revision ID  Label a custom decoder revision
     --mode auto|serial|pipeline  Default auto pipelines 2+ standard items, otherwise serial
-    --output DIR           Parent of unique output directories (default artifacts)
+    --output DIR           Output root (default artifacts/ under IRODORI_HOME or the working directory)
     """
 
     package static let serviceHelp = """
@@ -45,7 +47,8 @@ package struct Options: Sendable {
 
     package init(_ args: [String], extra: Set<String> = []) throws {
         let common: Set<String> = ["models", "precision", "model", "decoder", "codec", "output", "mode",
-                                   "speakers", "plans", "model-revision", "decoder-revision", "tokenizer-revision"]
+                                   "speakers", "plans", "model-revision", "decoder-revision", "tokenizer-revision",
+                                   "reference-cache", "encoder-revision"]
         var values = [String: String]()
         var adapters = [String: URL]()
         var references = [String: URL]()
@@ -96,7 +99,9 @@ package struct Options: Sendable {
             model: values["model"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: precision),
             codec: values["codec"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: decoder.rawValue),
             decoder: decoder, adapters: adapters, references: references,
-            referenceEncoder: references.isEmpty ? nil : root.appending(path: "reference"))
+            referenceEncoder: references.isEmpty ? nil : root.appending(path: "reference"),
+            referenceCache: values["reference-cache"].map { URL(fileURLWithPath: $0) },
+            referenceEncoderRevision: values["encoder-revision"] ?? "v0.1.0")
         configuration = try ServiceConfiguration(
             engine: engine, output: output, mode: policy, speakers: speakers, plans: plans,
             precision: precision, modelRevision: revision, tokenizerRevision: values["tokenizer-revision"],

@@ -1,6 +1,7 @@
 import Foundation
 import IrodoriCommand
 import IrodoriJobs
+import IrodoriKit
 
 func start(_ args: [String]) async throws {
     configureCommandPrecision()
@@ -29,7 +30,9 @@ func start(_ args: [String]) async throws {
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-if args == ["--help"] {
+if args == ["--version"] {
+    print(IrodoriRuntime.version)
+} else if args == ["--help"] {
     print("""
     irodori-mcp [options]                  Start a dedicated stdio MCP server
     irodori-mcp --listen SOCKET [options]  Run a foreground, same-user shared service

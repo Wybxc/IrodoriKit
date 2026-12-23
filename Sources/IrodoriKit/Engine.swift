@@ -93,7 +93,9 @@ private actor Decoder {
 
 }
 
-/// A long-lived local engine. Each actor exclusively owns its mutable device state.
+/// A long-lived local engine. Concurrent calls may interleave at stage boundaries.
+/// Each stage owns its device state. Ordering and lookahead limits apply per batch.
+/// Cancellation and sink errors stop that call. The engine remains usable.
 public final class IrodoriEngine: Sendable {
     public let options: EngineOptions
     public let precision: String
@@ -136,8 +138,8 @@ public final class IrodoriEngine: Sendable {
         return schedule
     }
 
-    /// Durable jobs resolve and validate aliases once before scheduling. Device
-    /// errors belong to one utterance. Cancellation and sink errors stop the job.
+    /// Callers have already validated the inputs. Report device errors per
+    /// utterance. Cancellation and sink errors terminate the current batch.
     package func renderValidated(_ requests: [SpeechRequest], mode: BatchMode,
                                  emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
         if mode.resolved(for: options.decoder, count: requests.count) == .pipeline {
@@ -149,6 +151,7 @@ public final class IrodoriEngine: Sendable {
                     let latent = try await self.sampler.generate(input)
                     return try await self.decoder.render(latent)
                 }
+                try Task.checkCancellation()
                 try await emit(index, result)
             }
         }
@@ -191,6 +194,7 @@ public final class IrodoriEngine: Sendable {
                          emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
         guard let latent else { return }
         let result = try await capture { try await self.decoder.render(latent.get()) }
+        try Task.checkCancellation()
         try await emit(index, result)
     }
 

@@ -1,5 +1,9 @@
 import Foundation
 
+public enum IrodoriRuntime {
+    public static let version = "0.2.0"
+}
+
 /// An alias is resolved against the engine's startup configuration, never as a client path.
 public struct SpeechRequest: Codable, Sendable {
     public var text: String
@@ -70,15 +74,22 @@ public struct EngineOptions: Sendable {
     public var adapters: [String: URL]
     public var references: [String: URL]
     public var referenceEncoder: URL?
+    /// Opt in to reusing encoded voice conditioning across processes.
+    public var referenceCache: URL?
+    public var referenceEncoderRevision: String
+    package let voiceIdentity = VoiceIdentity()
 
     public init(model: URL, codec: URL, decoder: AudioDecoder = .standard,
-                adapters: [String: URL] = [:], references: [String: URL] = [:], referenceEncoder: URL? = nil) {
+                adapters: [String: URL] = [:], references: [String: URL] = [:], referenceEncoder: URL? = nil,
+                referenceCache: URL? = nil, referenceEncoderRevision: String = "local") {
         self.model = model
         self.decoder = decoder
         self.codec = codec
         self.adapters = adapters
         self.references = references
         self.referenceEncoder = referenceEncoder
+        self.referenceCache = referenceCache
+        self.referenceEncoderRevision = referenceEncoderRevision
     }
 }
 

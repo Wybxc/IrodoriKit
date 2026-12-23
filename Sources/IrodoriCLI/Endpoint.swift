@@ -16,7 +16,7 @@ enum Endpoint: Sendable {
             return .local(InferenceService(options.configuration, recovery: .requestedOnly))
         }
         let fd = try LocalSocket.connect(path)
-        let client = Client(name: "irodori-cli", version: "0.2.0")
+        let client = Client(name: "irodori-cli", version: IrodoriRuntime.version)
         let transport = StdioTransport(input: .init(rawValue: fd), output: .init(rawValue: fd))
         do {
             _ = try await client.connect(transport: transport)

@@ -136,14 +136,26 @@ actor Frontend {
     }
 
     private func reference(_ name: String) throws -> [Float] {
-        if let entry = references[name] { return entry }
         guard let url = options.references[name], let encoder = options.referenceEncoder else {
             throw IrodoriTTSError.generation("Unknown reference alias")
+        }
+        guard let digest = options.voiceIdentity.digest(of: url) else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        if let entry = references[digest] { return entry }
+        let cache = options.referenceCache.map {
+            ReferenceFeatures(directory: $0, digest: digest, encoder: encoder,
+                              revision: options.referenceEncoderRevision, config: config)
+        }
+        if let values = cache?.read() {
+            references[digest] = values
+            return values
         }
         if referenceEncoder == nil { referenceEncoder = try ReferenceEncoder(folder: encoder) }
         guard let referenceEncoder else { throw IrodoriTTSError.generation("Missing reference encoder") }
         let values = try referenceEncoder.encode(url, config: config)
-        references[name] = values
+        cache?.save(values)
+        references[digest] = values
         return values
     }
 

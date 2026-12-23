@@ -1,6 +1,7 @@
 import Foundation
 import IrodoriCommand
 import IrodoriJobs
+import IrodoriKit
 import MCP
 
 private struct Empty: Decodable, Sendable {}
@@ -112,7 +113,7 @@ private func submit(_ request: Submission, service: InferenceService, task: Task
 }
 
 func makeServer(_ service: InferenceService, connection: String) async -> Server {
-    let server = Server(name: "irodori", version: "0.2.0")
+    let server = Server(name: "irodori", version: IrodoriRuntime.version)
     let manager = TaskManager()
     await server.serveTasks(with: manager)
     await server.addTool(

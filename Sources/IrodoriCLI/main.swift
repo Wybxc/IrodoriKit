@@ -203,7 +203,9 @@ private struct Invocation {
     }
 }
 
-if CommandLine.arguments.count == 1 || CommandLine.arguments.contains("--help") {
+if CommandLine.arguments.dropFirst().elementsEqual(["--version"]) {
+    print(IrodoriRuntime.version)
+} else if CommandLine.arguments.count == 1 || CommandLine.arguments.contains("--help") {
     print(usage)
 } else {
     configureCommandPrecision()

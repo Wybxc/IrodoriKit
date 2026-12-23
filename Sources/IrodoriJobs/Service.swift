@@ -5,6 +5,7 @@ public struct ServiceInfo: Codable, Sendable {
     public let adapters, references, speakers: [String]
     public let speakerVersions: [String: String]
     public let decoder, precision, modelRevision: String
+    public let assets: AssetReport?
     public let sampleRate: Int
     public let mode: BatchMode
     public let maxJobItems: Int
@@ -14,7 +15,7 @@ public struct ServiceInfo: Codable, Sendable {
     public let queuedJobIDs, blockedJobIDs: [String]
 
     private enum CodingKeys: String, CodingKey {
-        case adapters, references, speakers, decoder, precision, sampleRate, mode, jobs, plans, loaded, busy
+        case adapters, references, speakers, decoder, precision, assets, sampleRate, mode, jobs, plans, loaded, busy
         case speakerVersions = "speaker_versions"
         case modelRevision = "model_revision"
         case maxJobItems = "max_job_items"
@@ -44,6 +45,7 @@ public actor InferenceService {
     private let recovery: Recovery
     private let factory: @Sendable (EngineOptions) async throws -> any SpeechEngine
     private var engine: (any SpeechEngine)?
+    private lazy var assets = options.engine.inspect()
     private var idle: Task<Void, Never>?
     private var inline = false
     private var closing = false
@@ -72,6 +74,7 @@ public actor InferenceService {
                   speakers: options.speakers.keys.sorted(), speakerVersions: options.speakerVersions,
                   decoder: options.engine.decoder.rawValue,
                   precision: engine?.precision ?? options.precision, modelRevision: options.modelRevision,
+                  assets: assets,
                   sampleRate: options.engine.decoder.sampleRate, mode: options.mode,
                   maxJobItems: Plans.maxItems, jobs: true, plans: options.plans != nil, loaded: engine != nil,
                   busy: inline || active != nil, jobStoreBusy: storeBusy,
@@ -148,8 +151,8 @@ public actor InferenceService {
             return
         }
         let plan = try disk.plan(id)
-        let bindings = try Configuration(options: options, lines: plan.items.map(\.source))
-        if bindings == plan.configuration {
+        let bindings = try JobConfiguration(options: options, lines: plan.items.map(\.source))
+        if plan.configuration.matches(bindings) {
             queue.append(id)
         } else {
             blocked.insert(id)
@@ -194,8 +197,8 @@ public actor InferenceService {
             let prior = try store.header(id).status
             guard prior.state.finished, prior.failed > 0 else { throw JobIssue("No failed items to retry") }
             let plan = try store.plan(id)
-            let bindings = try Configuration(options: options, lines: plan.items.map(\.source))
-            guard bindings == plan.configuration else {
+            let bindings = try JobConfiguration(options: options, lines: plan.items.map(\.source))
+            guard plan.configuration.matches(bindings) else {
                 throw JobIssue("Restore the original configuration for retry_of or submit new takes with parent_job_id")
             }
             let keep = Set(try JobStore.events(at: store.folder(id)).filter { $0.state != .failed }.map(\.index))
@@ -223,13 +226,14 @@ public actor InferenceService {
         var key: String?
         if let name = request.requestID {
             guard (1...128).contains(name.utf8.count) else { throw JobIssue("Expected a request_id of 1...128 bytes") }
-            key = try JobJSON.key(plan)
             if let id = disk.requests[name] {
-                guard try disk.header(id).key == key else {
+                let header = try disk.header(id)
+                guard try header.key == plan.requestKey(for: header.schema_version) else {
                     throw JobIssue("request_id conflict. Use a new request_id for a different plan or revision.")
                 }
                 return try summary(id, store: disk)
             }
+            key = try plan.requestKey()
         }
         guard queue.count + (active == nil ? 0 : 1) < options.queueLimit else {
             throw JobIssue("Job queue full. Retry this request later.")

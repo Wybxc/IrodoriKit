@@ -59,6 +59,7 @@ public struct JobError: Codable, Sendable {
 }
 
 public struct JobEvent: Codable, Sendable {
+    public internal(set) var schemaVersion: JobSchemaVersion? = .v1
     public enum State: String, Codable, Sendable { case ready, failed, cancelled }
     public let seq: Int
     public let index: Int
@@ -70,6 +71,7 @@ public struct JobEvent: Codable, Sendable {
     public let error: JobError?
 
     private enum CodingKeys: String, CodingKey {
+        case schemaVersion = "schema_version"
         case seq, index, id, state, file, frames, error
         case lineID = "line_id"
         case takeID = "take_id"
@@ -77,6 +79,7 @@ public struct JobEvent: Codable, Sendable {
 }
 
 public struct JobStatus: Codable, Sendable {
+    public internal(set) var schemaVersion: JobSchemaVersion? = .v1
     public let jobID: String
     public let requestID, parentJobID, retryOf: String?
     public let directory, results: String
@@ -112,6 +115,7 @@ public struct JobStatus: Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case schemaVersion = "schema_version"
         case directory, results, manifest, total, mode, order, state, ready, failed, cancelled, error, events
         case jobID = "job_id"
         case requestID = "request_id"
@@ -123,12 +127,12 @@ public struct JobStatus: Codable, Sendable {
     }
 }
 
-struct Take: Codable, Sendable {
-    let lineID, takeID: String
-    let source: Line
-    let speakerVersion: String?
-    let effective: SpeechRequest?
-    let error: JobError?
+public struct Take: Codable, Sendable {
+    public let lineID, takeID: String
+    public let source: Line
+    public let speakerVersion: String?
+    public let effective: SpeechRequest?
+    public let error: JobError?
 
     init(_ line: Line, at index: Int, options: ServiceConfiguration) {
         source = line
@@ -154,17 +158,18 @@ struct Take: Codable, Sendable {
     }
 }
 
-struct Configuration: Codable, Sendable, Equatable {
-    let modelRevision, precision: String
-    let decoder: AudioDecoder
-    let bindings: String
+public struct JobConfiguration: Codable, Sendable, Equatable {
+    public let modelRevision, precision: String
+    public let decoder: AudioDecoder
+    public let bindings: String
+    public internal(set) var revisions: AssetRevisions?
 
     init(options: ServiceConfiguration, lines: [Line]) throws {
         modelRevision = options.modelRevision
         precision = options.precision
         decoder = options.engine.decoder
-        // Only the aliases in this plan participate. A revision change is
-        // explicit. No probing, hashing or reading model files at submission.
+        // Retain the original path binding for unversioned jobs.
+        var files = [String: URL]()
         var aliases = [String: String]()
         let engine = options.engine
         aliases["model"] = engine.model.standardizedFileURL.path
@@ -175,33 +180,46 @@ struct Configuration: Codable, Sendable, Equatable {
                 aliases["speaker/" + name] = try JobJSON.key(speaker)
             }
             if let name = line.adapter ?? speaker?.adapter {
-                aliases["adapter/" + name] = engine.adapters[name]?.standardizedFileURL.path
+                let folder = engine.adapters[name]
+                aliases["adapter/" + name] = folder?.standardizedFileURL.path
+                files["adapter/\(name)/config"] = folder?.appending(path: "adapter_config.json")
+                files["adapter/\(name)/weights"] = folder?.appending(path: "adapter_model.safetensors")
             }
             if let name = line.reference ?? (line.voice == nil ? speaker?.reference : nil) {
                 aliases["reference/" + name] = engine.references[name]?.standardizedFileURL.path
                 aliases["encoder"] = engine.referenceEncoder?.standardizedFileURL.path
+                files["reference/" + name] = engine.references[name]
             }
         }
         bindings = try JobJSON.key(aliases)
+        revisions = AssetRevisions(options, files: files, usesEncoder: aliases["encoder"] != nil)
+    }
+
+    func matches(_ current: Self) -> Bool {
+        guard modelRevision == current.modelRevision, precision == current.precision,
+              decoder == current.decoder, bindings == current.bindings else { return false }
+        guard let revisions else { return true }
+        return current.revisions.map(revisions.matches) ?? false
     }
 
     private enum CodingKeys: String, CodingKey {
-        case precision, decoder, bindings
+        case precision, decoder, bindings, revisions
         case modelRevision = "model_revision"
     }
 }
 
-struct JobPlan: Codable, Sendable {
-    let configuration: Configuration
-    let mode: BatchMode
-    let order: JobOrder
-    let analyze: Bool
-    let parentJobID, retryOf: String?
-    let items: [Take]
+public struct JobPlan: Codable, Sendable {
+    public internal(set) var schemaVersion: JobSchemaVersion? = .v1
+    public internal(set) var configuration: JobConfiguration
+    public let mode: BatchMode
+    public let order: JobOrder
+    public let analyze: Bool
+    public let parentJobID, retryOf: String?
+    public let items: [Take]
 
     init(_ request: Submission, lines: [Line], options: ServiceConfiguration) throws {
         guard (1...Plans.maxItems).contains(lines.count) else { throw JobIssue("Expected 1...4096 items") }
-        configuration = try Configuration(options: options, lines: lines)
+        configuration = try JobConfiguration(options: options, lines: lines)
         mode = request.mode ?? options.mode
         order = request.order ?? .input
         analyze = request.analyze ?? false
@@ -217,6 +235,20 @@ struct JobPlan: Codable, Sendable {
             }
             return item
         }
+    }
+
+    /// Read the immutable plan without opening a writer or loading the engine.
+    public static func read(jobID: String, output: URL) throws -> Self {
+        guard JobStore.isID(jobID) else { throw JobIssue("Invalid job_id") }
+        return try JobJSON.read(Self.self, output.appending(path: "jobs/\(jobID)/plan.json"))
+    }
+
+    func requestKey(for version: JobSchemaVersion? = .v1) throws -> String {
+        guard version == nil else { return try JobJSON.key(self) }
+        var legacy = self
+        legacy.schemaVersion = nil
+        legacy.configuration.revisions = nil
+        return try JobJSON.key(legacy)
     }
 
     func pending(excluding completed: Set<Int>) -> [Int] {
@@ -238,6 +270,7 @@ struct JobPlan: Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case schemaVersion = "schema_version"
         case configuration, mode, order, analyze, items
         case parentJobID = "parent_job_id"
         case retryOf = "retry_of"

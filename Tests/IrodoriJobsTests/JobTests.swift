@@ -89,6 +89,7 @@ private func finished(_ id: String, on service: InferenceService) async throws -
     #expect(try await service.submit(request).jobID == id)
     let result = try await finished(id, on: service)
     #expect(result.state == .completedWithErrors)
+    #expect(result.schemaVersion == .v1 && result.events.allSatisfy { $0.schemaVersion == .v1 })
     #expect(result.events.map(\.state) == [.ready, .failed, .ready])
     #expect(result.events[1].error?.code == "missing_asset")
     let page = try await service.status(.init(id, limit: 2))
@@ -147,4 +148,41 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     #expect(events.map(\.state) == [.ready, .cancelled, .cancelled])
     #expect(try await finished(other.jobID, on: resident).state == .completed)
     await resident.shutdown()
+}
+
+@Test func versionsAndSamePathVoiceChanges() async throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let recording = dir.appending(path: "mic.wav")
+    let adapter = dir.appending(path: "adapter_model.safetensors")
+    try Data("first".utf8).write(to: recording)
+    try Data("voice".utf8).write(to: adapter)
+    let config = try ServiceConfiguration(engine: .init(model: dir, codec: dir, adapters: ["a": dir],
+                                                         references: ["mic": recording], referenceEncoder: dir),
+                                          output: dir)
+    let lines = [Line(text: "こんにちは", adapter: "a", reference: "mic")]
+    let plan = try JobPlan(Submission(), lines: lines, options: config)
+    let id: String
+    do {
+        let store = try JobStore(output: dir)
+        id = try store.create(plan, requestID: nil, key: nil).status.jobID
+    }
+    let saved = try JobPlan.read(jobID: id, output: dir)
+    #expect(saved.schemaVersion == .v1)
+    #expect(saved.configuration.revisions?.voiceSHA256.count == 2)
+    for file in [recording, adapter] {
+        let original = try Data(contentsOf: file)
+        try Data("other".utf8).write(to: file, options: .atomic)
+        let service = InferenceService(config) { _ in FakeSpeechEngine() }
+        #expect(try await service.status(.init(id)).state == .blocked)
+        #expect(await !service.info().loaded)
+        await service.shutdown()
+        try original.write(to: file, options: .atomic)
+    }
+    let service = InferenceService(config) { _ in FakeSpeechEngine() }
+    #expect(try await finished(id, on: service).ready == 1)
+    await service.shutdown()
+    let future = String(decoding: try JobJSON.data(plan), as: UTF8.self)
+        .replacingOccurrences(of: #""schema_version":1"#, with: #""schema_version":99"#)
+    #expect(throws: JobIssue.self) { try JSONDecoder().decode(JobPlan.self, from: Data(future.utf8)) }
 }

@@ -5,6 +5,7 @@ import IrodoriKit
 private let permissions: [FileAttributeKey: Int] = [.posixPermissions: 0o700]
 
 struct JobHeader: Codable, Sendable {
+    var schema_version: JobSchemaVersion? = .v1
     let created: Double
     let key: String?
     var status: JobStatus
@@ -97,13 +98,14 @@ final class JobStore {
         let log = dir.appending(path: "results.jsonl")
         let bytes = try Data(contentsOf: log)
         let end = bytes.lastIndex(of: 10).map { $0 + 1 } ?? 0
+        let decoder = JSONDecoder()
+        let complete = try bytes[..<end].split(separator: 10).map { try decoder.decode(JobEvent.self, from: $0) }
         if repair && end < bytes.count {
             let handle = try FileHandle(forWritingTo: log)
             defer { try? handle.close() }
             try handle.truncate(atOffset: UInt64(end))
         }
-        let decoder = JSONDecoder()
-        return try bytes[..<end].split(separator: 10).map { try decoder.decode(JobEvent.self, from: $0) }
+        return complete
     }
 
     static func read(output: URL, query: StatusQuery) throws -> JobStatus {
@@ -128,10 +130,11 @@ extension JobStatus {
 }
 
 private struct ClipDetail: Encodable {
+    let schemaVersion = JobSchemaVersion.v1
     let jobID: String
     let index: Int
     let take: Take
-    let configuration: Configuration
+    let configuration: JobConfiguration
     let precision: String
     let normalizedText: String
     let sampleRate, frames: Int
@@ -139,6 +142,7 @@ private struct ClipDetail: Encodable {
     let analysis: ClipAnalysis?
 
     private enum CodingKeys: String, CodingKey {
+        case schemaVersion = "schema_version"
         case index, take, configuration, precision, frames, metrics, analysis
         case jobID = "job_id"
         case normalizedText = "normalized_text"
