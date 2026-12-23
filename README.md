@@ -19,7 +19,13 @@ The first three clips use the same sentence and seed. The adapter example uses t
 
 ## First utterance
 
-On an Apple Silicon Mac with macOS 15 or later, [install the arm64 commands or build from source](Docs/GettingStarted.md#install-the-commands). [Prepare FP16 and the standard decoder](Docs/GettingStarted.md#prepare-the-default-assets) once with the external `hf` CLI. The [release](https://github.com/Wybxc/IrodoriKit/releases) includes the runtime and its resource bundles. Obtain model files separately.
+On Apple Silicon with macOS 15 or later, install the commands from the [Homebrew tap](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb).
+
+```sh
+brew install wybxc/tap/irodorikit
+```
+
+You can also [download the arm64 archive or build from source](Docs/GettingStarted.md#install-the-commands). [Prepare FP16 and the standard decoder](Docs/GettingStarted.md#prepare-the-default-assets) once with the external `hf` CLI. The [release](https://github.com/Wybxc/IrodoriKit/releases) includes the runtime and its resource bundles. Obtain model files separately.
 
 ```sh
 export IRODORI_HOME="$HOME/Library/Application Support/IrodoriKit"

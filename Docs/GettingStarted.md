@@ -1,8 +1,21 @@
 # Your first Japanese utterance
 
-Use an Apple Silicon Mac running macOS 15 or later. Pick a binary or a source build, then prepare local files once. You can run the commands from any working directory.
+Use an Apple Silicon Mac running macOS 15 or later. Choose Homebrew, an archive or a source build, then prepare local files once. You can run the commands from any working directory.
 
 ## Install the commands
+
+### Homebrew
+
+Install the [formula](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb) from the project's third-party tap.
+
+```sh
+brew install wybxc/tap/irodorikit
+irodori --version
+```
+
+The formula checks the release archive's SHA-256 and installs both commands with their matching MLX resources. The archive has ad hoc signatures and no Apple notarization. For MCP clients that need a full path, use the output of `command -v irodori-mcp`. To update, use `brew upgrade wybxc/tap/irodorikit`. Continue with [local assets](#prepare-the-default-assets).
+
+### Release archive
 
 Download the arm64 archive and its checksum from the [GitHub release](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.2.0). In the download directory, run the following commands.
 
@@ -71,6 +84,6 @@ In `info`, look for `"missing":[]` and `"precision":"fp16"` inside `assets`. The
 afplay "$(irodori speak --text 'また明日。' | jq -r '.files[0].path')"
 ```
 
-Set `PATH` and `IRODORI_HOME` again in new shells. Without `IRODORI_HOME` the commands use `models/` and `artifacts/` relative to the current directory. Explicit paths always win.
+For new shells, keep `IRODORI_HOME` set. Archive and source installations also need the executable directory on `PATH`. Without `IRODORI_HOME` the commands use `models/` and `artifacts/` relative to the current directory. Explicit paths always win.
 
 Next, [design a voice](CLI.md), [record multiple takes](Jobs.md), [connect an agent](MCP.md) or [use the libraries](Swift.md). See [troubleshooting](Troubleshooting.md) for build and model errors.
