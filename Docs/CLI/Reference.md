@@ -4,7 +4,7 @@
 
 [First WAV](GettingStarted.md) · [Synthesis guide](Synthesis.md) · [Dialogue walkthrough](Recording.md) · [Install or upgrade](Installation.md)
 
-The model selection options below target the [development build](Installation.md#multi-model-preview). For Homebrew 0.3.1 see the [released reference](https://github.com/Wybxc/IrodoriKit/blob/v0.3.1/Docs/CLI/Reference.md).
+Upgrading from 0.3.x? [Update model flags and inventory queries](Installation.md#upgrade-from-031) in existing scripts.
 
 ## Commands
 

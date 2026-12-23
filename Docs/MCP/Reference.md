@@ -2,7 +2,7 @@
 
 For connection instructions see [Connect an agent](GettingStarted.md). For example tool arguments see [Agent workflows](Workflows.md). The server uses the [Swift MCP SDK](https://github.com/modelcontextprotocol/swift-sdk). The [tool definitions](../../Sources/IrodoriMCP/Tools.swift) and the running server's `tools/list` provide the input schemas.
 
-Check for `irodori_register_model` in the [multi-model preview](../CLI/Installation.md#multi-model-preview) before sending `model_id`. [Register a local path](Models.md#register-a-path) or use a listed ID.
+Check for `irodori_register_model` in `tools/list` before sending `model_id` to an [older installation](../CLI/Installation.md#upgrade-from-031). [Register a local path](Models.md#register-a-path) or use a listed ID.
 
 ## Lifecycle
 

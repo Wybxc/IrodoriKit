@@ -2,14 +2,18 @@
 
 ## Unreleased
 
-- [Register a local checkpoint](Docs/MCP/Models.md) with `irodori_register_model` or `irodori register-model` while another client records. Pass a `path` with optional `revision` and `label`. Each request chooses its own model. One shared engine loads weights on demand.
-- **Preview change.** Registration replaces `irodori_load_model`. Use listed IDs directly. `irodori_info({})` returns `default_model_id`, `models` and `service`. Pass `model_id` for assets and delivery guidance. [See the new response shapes](Docs/MCP/Reference.md#inventory-fields).
-- [Recover a lost receipt](Docs/Reference/RecordingJobs.md#submit-once-and-reconnect) using the original input even when inference assets are missing. A changed request still conflicts. A replacement checkpoint detected during engine loading leaves the affected job recoverable.
+## 0.4.0
+
+- [Register a local checkpoint](Docs/MCP/Models.md) while another client records. Use `irodori_register_model`, the connected CLI's `register-model` or [Swift](Docs/Swift/RecordingJobs.md#use-multiple-checkpoints). Choose a model per line, batch or job. One shared engine loads weights on demand. An optional display label helps distinguish checkpoints.
+- [Direct v5 dialogue and wordless sounds](Docs/MCP/Delivery.md) with guidance returned for the selected model. Loading or switching weights leaves the MCP tool list unchanged. This release supports Irodori-TTS v5 Small RF.
+- [Recover a lost receipt](Docs/Reference/RecordingJobs.md#submit-once-and-reconnect) with the original request even if inference assets are missing. Changed input still conflicts. New job plans record checkpoint metadata to catch replacements during loading or recovery.
 - Inspect an in-progress export under `--models` again after writing finishes. Discovery and inspection leave the file free to change until first use. Detailed inspection rechecks external files such as the tokenizer.
-- The commands identify this preview as `0.4.0-dev+3`. Recording jobs keep their `0.4.0-dev` runtime identity.
-- [Direct expressive dialogue and wordless sounds](Docs/MCP/Delivery.md) with version-specific guidance. The tool list stays fixed. Only v5 Small RF is supported.
-- **Breaking CLI change.** Register `--model ID=PATH`, discover child folders with `--models DIR` and select one with `--model-id ID`. `--precision` is removed. `--dtype` still sets runtime precision. See the [migration table](Docs/CLI/Installation.md#multi-model-preview).
-- [Swift services](Docs/Swift/RecordingJobs.md#use-multiple-checkpoints) can register checkpoints and bind requests to a model. Short results and job receipts include the resolved ID and revision. New schema 1 plans record checkpoint metadata to catch file replacements at dispatch and recovery. Finish older runtime-bound jobs with their original commands.
+
+### Upgrade from 0.3.x
+
+- **CLI and server flags changed.** Use `--model ID=PATH`, `--models DIR` and `--model-id ID`. The `--precision` flag is removed. `--dtype` still sets runtime precision. See the [migration table](Docs/CLI/Installation.md#upgrade-from-031).
+- **Inventory responses changed.** `irodori info`, `irodori_info({})` and Swift `service.info()` now separate the model catalog and shared service state. [Request a specific model](Docs/MCP/Reference.md#inventory-fields) for assets, precision and delivery guidance in MCP.
+- Keep your local models and completed recordings. Finish pending jobs and retries on their original runtime. The [job format](Docs/Reference/RecordingJobs.md#versioning-and-recovery) stays at schema 1.
 
 ## 0.3.1
 

@@ -16,7 +16,7 @@ Keep the printed path. The engine loads for inference and can be released after 
 
 ## Register models
 
-With the [development build](../CLI/Installation.md#multi-model-preview), you can [register a local path](Models.md#register-a-path) from a client while another model is recording. For stable names across restarts, launch the listener with bindings. This example assumes the default decoder is installed.
+You can [register a local path](Models.md#register-a-path) from a client while another model is recording. For stable names across restarts, launch the listener with bindings. This example assumes the default decoder is installed.
 
 ```sh
 SOCKET="$TMPDIR/irodori.sock"

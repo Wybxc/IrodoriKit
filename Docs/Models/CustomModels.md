@@ -2,8 +2,6 @@
 
 Start with a [supported generator](Compatibility.md#generators) and [one decoder](Setup.md). The examples assume the standard decoder is installed. To use a local snapshot instead, add `--codec /path/to/snapshot`. MCP hosts can pass the same model options when launching the server.
 
-The named model examples use the [multi-model preview](../CLI/Installation.md#multi-model-preview). For Homebrew 0.3.1, use the [released examples](https://github.com/Wybxc/IrodoriKit/blob/v0.3.1/Docs/Models/CustomModels.md).
-
 ## Select a checkpoint
 
 For an upstream directory containing `model.safetensors`, give the directory a name. One named registration becomes the default. A running MCP server can also [register a local path](../MCP/Models.md#register-a-path) directly.

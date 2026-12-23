@@ -12,7 +12,7 @@ irodori-mcp --version
 
 Keep the path printed by `command -v`. The package contains the server and its Metal resources. [Archive installation](../CLI/Installation.md#release-archive) is also available.
 
-The instructions for the default voice work with 0.3.1. To register models by path or select them per call, [use the development build](../CLI/Installation.md#multi-model-preview) and configure its absolute path below.
+For an existing installation, [upgrade both commands](../CLI/Installation.md#upgrade-from-031) and restart any shared listener before using per-request model selection.
 
 ## Prepare the model
 
@@ -36,7 +36,7 @@ Restart or reconnect the client. It starts the server itself. Leave the process'
 
 ## Verify the connection
 
-Ask the agent to call `irodori_info` with `{}`. With the [development preview](../CLI/Installation.md#multi-model-preview), check the following.
+Ask the agent to call `irodori_info` with `{}`. Check these fields in the response.
 
 1. Expect `service.connection` to be `stdio`. Before first use, `service.loaded_model_id` can be `null`.
 2. Find `default_model_id` in `models`. If the default is `null`, [choose or register a model](Models.md) and pass its `model_id` on every synthesis call.
@@ -44,7 +44,7 @@ Ask the agent to call `irodori_info` with `{}`. With the [development preview](.
 
 When reconnecting, check `service.active_job_id` and `service.queued_job_ids` in the overview. A restarted server can be finishing an earlier round. Let it finish before a synchronous audition, or [queue a new round](Workflows.md).
 
-On [0.3.1](https://github.com/Wybxc/IrodoriKit/tree/v0.3.1/Docs/MCP), `irodori_info` already includes `connection` and `assets` for the startup model.
+If `connection` and `assets` appear at the top level of the overview, the server is still running the 0.3.x protocol. Check the executable path and restart the server before passing `model_id`.
 
 If no tools appear, check the absolute executable path and client logs. If the server reports missing files, check [the model directory](../Models/Setup.md#where-the-commands-look) and restart after changing it.
 

@@ -2,7 +2,7 @@
 
 Pass a `model_id` with the request. The service loads the selected weights when it is ready to render. For a plain line with a working default, call `irodori_speak` directly.
 
-Check for `irodori_register_model` in `tools/list` before using this [development preview](../CLI/Installation.md#multi-model-preview). If it is missing, update the commands and restart the server. The [0.3.1 server](https://github.com/Wybxc/IrodoriKit/tree/v0.3.1/Docs/MCP) can ignore an unfamiliar argument and use its startup model.
+Check for `irodori_register_model` in `tools/list` before passing `model_id`. If it is missing, [upgrade both commands](../CLI/Installation.md#upgrade-from-031) and restart the server. The [0.3.1 server](https://github.com/Wybxc/IrodoriKit/tree/v0.3.1/Docs/MCP) can ignore an unfamiliar argument and use its startup model.
 
 ## Find a model
 

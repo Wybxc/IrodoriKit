@@ -11,7 +11,7 @@ brew install wybxc/tap/irodorikit
 irodori --version
 ```
 
-The current release is 0.3.1. Homebrew installs `irodori` and `irodori-mcp` together. The commands run without Xcode.
+Check that the command prints `0.4.0`. Homebrew installs `irodori` and `irodori-mcp` together. The commands run without Xcode.
 
 ## Prepare the default assets
 

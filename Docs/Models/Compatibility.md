@@ -32,7 +32,7 @@ Check the **speech generator**, **audio decoder** and any **adapter** separately
 | FP32 | FP32 | FP16 or FP32 |
 | BF16 | Requires an explicit choice | FP16 or FP32 |
 
-The [development CLI](../CLI/Reference.md#model-selection) uses `--model-id` to select a named checkpoint. `--dtype` and Swift `EngineOptions.dtype` select the floating-point weight type in memory. The integer duration table stays integer. Sensitive operations such as normalization and LoRA accumulation can still use FP32. Widening FP16 cannot restore lost precision. See [how to check both types](CustomModels.md#choose-runtime-precision).
+The [CLI](../CLI/Reference.md#model-selection) uses `--model-id` to select a named checkpoint. `--dtype` and Swift `EngineOptions.dtype` select the floating-point weight type in memory. The integer duration table stays integer. Sensitive operations such as normalization and LoRA accumulation can still use FP32. Widening FP16 cannot restore lost precision. See [how to check both types](CustomModels.md#choose-runtime-precision).
 
 ## Decoders and reference encoder
 

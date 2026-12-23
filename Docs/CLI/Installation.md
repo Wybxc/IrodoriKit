@@ -7,21 +7,41 @@ Both commands require Apple Silicon and macOS 15 or later. [Homebrew quick start
 Finish pending recording jobs with their original version first. Completed WAVs and manifests stay readable. See [job recovery](../Reference/RecordingJobs.md#versioning-and-recovery).
 
 ```sh
+brew update
 brew upgrade wybxc/tap/irodorikit
+irodori-mcp --version
 irodori --version
 ```
 
-Restart any MCP clients and shared services so they use the new binary. Keep the same data directory, model files and voice registrations. Confirm `irodori --version` and `irodori-mcp --version` both print `0.3.1`.
+Restart any MCP clients and shared services so they use the new binary. Keep the same data directory, model files and voice registrations. Confirm `irodori --version` and `irodori-mcp --version` both print `0.4.0`.
+
+### Upgrade from 0.3.1
+
+The standard `models/fp16` and `models/standard` layout still works without flags. Keep your checkpoints, tokenizers and Core ML graphs. For custom models, update scripts and MCP launch arguments before restarting.
+
+| On 0.3.1 | On 0.4.0 |
+|---|---|
+| `--model /path/to/export` | `--model studio=/path/to/export`. A single explicit name becomes the default. |
+| `--precision fp32` on a synthesis command | `--model-id fp32` for the installed folder. Use `--default-model fp32` at server startup. |
+| `--models DIR` for the standard layout | `--models DIR` also discovers checkpoint subfolders. Check `irodori info` for the available IDs. |
+| `irodori info` for paths and precision | `irodori info --model-id fp16` or another listed ID |
+| `irodori_info({})` for startup model details | Read `service`, `models` and `default_model_id` first. Pass `model_id` for [model details](../MCP/Reference.md#inventory-fields). |
+
+Keep using `--dtype` to cast weights in memory. To try a different checkpoint without restarting, [register a local path](../MCP/Models.md#register-a-path) and pass the returned ID on each request. Check for `irodori_register_model` in `tools/list` first. A 0.3.1 server can ignore `model_id` and render with its startup model.
+
+For [Swift apps](../Swift/RecordingJobs.md#use-multiple-checkpoints), update the package requirement to the 0.4 line. Read shared state from `info.service` and call `try await service.info(modelID: id)` for a checkpoint's assets and precision. The single-model `InferenceService(config)` initializer is still available.
+
+Schema 1 recordings remain readable. Replaying an accepted request can recover its receipt, but unfinished rendering and retries still require the original runtime. This also applies to jobs created with a `0.4.0-dev` build.
 
 ### Upgrade from 0.3.0
 
-Existing models, decoder graphs and completed recordings can stay where they are. No new download or model conversion is needed. Use [model setup](../Models/Setup.md) if an older `irodori doctor` report points to a retired page. The 0.3.1 command prints the new guide's URL when files are missing.
+Existing models, decoder graphs and completed recordings can stay where they are. No new download or model conversion is needed. Use [model setup](../Models/Setup.md) if an older `irodori doctor` report points to a retired page. Also apply the [0.3.1 migration steps](#upgrade-from-031) above.
 
 If you need to finish or retry work from 0.3.0, keep that runtime available for the job. The [job configuration](../Reference/RecordingJobs.md#versioning-and-recovery) records the runtime version even for patch releases. Start new recordings with fresh request IDs.
 
 ### Upgrade from 0.2
 
-If you used `IRODORI_HOME` or explicit paths, keep those settings. Version 0.3 defaults to `~/Library/Application Support/IrodoriKit`, including when launched from a different directory.
+If you used `IRODORI_HOME` or explicit paths, keep those settings. Since 0.3 the default root is `~/Library/Application Support/IrodoriKit`, including when launched from a different directory.
 
 To keep using a folder that already contains `models/` and `artifacts/`, open Terminal in that folder and run the following.
 
@@ -32,27 +52,16 @@ irodori doctor
 
 Use the same absolute root in future shells. For an [MCP host](../MCP/GettingStarted.md#use-another-model-directory) launched outside the shell, configure absolute paths there too. No file move or new download is required.
 
-## Multi-model preview
-
-Homebrew and the 0.3.1 archive provide the released commands. To try path registration and per-request model selection, [build both commands from the same checkout](../../CONTRIBUTING.md#build). Verify `irodori --version` and `irodori-mcp --version` print `0.4.0-dev+3`. The build suffix distinguishes this preview from the earlier `0.4.0-dev` commands. When connecting to an existing listener, check for `label` in the `irodori_register_model` input schema in `tools/list`. Set the MCP host's command to the absolute path of that server. Restart any existing shared listener too.
-
-| On 0.3.1 | On the development branch |
-|---|---|
-| `--model /path/to/export` | `--model studio=/path/to/export` |
-| `--precision fp32` | `--model-id fp32` for the installed folder |
-| `--models DIR` for the standard layout | `--models DIR` also discovers other checkpoint subfolders |
-| A different server process for a different checkpoint | [Register a local path or choose an ID](../MCP/Models.md) within one service |
-
-Use `--dtype` to change the in-memory weight type. [Finish version-bound recordings](../Reference/RecordingJobs.md#versioning-and-recovery) with their original runtime. Use a separate `--output` directory for preview work.
+If you pass model flags, also review the [0.4.0 changes](#upgrade-from-031).
 
 ## Release archive
 
-Download the arm64 archive and matching SHA-256 file from [IrodoriKit 0.3.1](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.3.1). From the download directory, verify the checksum before extracting.
+Download the arm64 archive and matching SHA-256 file from [IrodoriKit 0.4.0](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.4.0). From the download directory, verify the checksum before extracting.
 
 ```sh
-shasum -a 256 -c IrodoriKit-0.3.1-macos-arm64.tar.gz.sha256
-tar -xzf IrodoriKit-0.3.1-macos-arm64.tar.gz
-export PATH="$PWD/IrodoriKit-0.3.1/bin:$PATH"
+shasum -a 256 -c IrodoriKit-0.4.0-macos-arm64.tar.gz.sha256
+tar -xzf IrodoriKit-0.4.0-macos-arm64.tar.gz
+export PATH="$PWD/IrodoriKit-0.4.0/bin:$PATH"
 irodori --version
 ```
 
@@ -70,6 +79,6 @@ irodori --version
 irodori-mcp --version
 ```
 
-If `doctor` or `--play` is missing, check for an old archive or source build earlier on `PATH`. If synthesis reports a missing `default.metallib`, restore the matching `bin` folder or reinstall the formula. A separate MLX installation cannot provide this bundle.
+If `register-model` is missing, check for an old archive or source build earlier on `PATH`. If synthesis reports a missing `default.metallib`, restore the matching `bin` folder or reinstall the formula. A separate MLX installation cannot provide this bundle.
 
 Continue with [local model setup](../Models/Setup.md) or [connect an agent](../MCP/GettingStarted.md).

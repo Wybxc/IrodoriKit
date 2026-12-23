@@ -57,7 +57,7 @@ The first run writes two WAVs and a manifest. The same submission retrieves the 
 
 ## Use multiple checkpoints
 
-This example requires the [development branch](../CLI/Installation.md#multi-model-preview) of both libraries. For a local checkout, use `.package(path: "/path/to/IrodoriKit")` in the example application's dependencies. Keep `config` from the preceding example. Replace the service and recording loop with the following code and set `previewURL` to a compatible checkpoint.
+Use IrodoriKit and IrodoriJobs 0.4.0 or later. Keep `config` from the preceding example. Replace the service and recording loop with the following code and set `previewURL` to a compatible checkpoint.
 
 ```swift
 let previewURL = URL(fileURLWithPath: "/absolute/path/to/step-12000.safetensors")

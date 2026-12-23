@@ -14,7 +14,7 @@ For ordinary speech you need a **checkpoint**, its **tokenizer** and a **decoder
 
 Point at an original v5 Small RF directory, an individual `.safetensors` export or an MLX FP16 directory. For the standard decoder, a prepared directory, a snapshot root or its `fp16/` directory all work. There is no prerequisite conversion.
 
-For **Terminal**, substitute your two paths. You can use these outside the data directory. The example uses [named models on the development branch](../CLI/Installation.md#multi-model-preview). For the [0.3.1 commands](https://github.com/Wybxc/IrodoriKit/blob/v0.3.1/Docs/Models/Setup.md#i-have-local-files) pass `--model "$MODEL"` without the name.
+For **Terminal**, substitute your two paths. You can use these outside the data directory. Give the checkpoint a [name](../CLI/Reference.md#model-selection) after `--model`. A single explicit name becomes the default.
 
 ```sh
 MODEL="/absolute/path/to/Irodori-TTS-v5-Small"
