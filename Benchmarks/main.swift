@@ -35,17 +35,35 @@ func trial(_ engine: IrodoriEngine, _ items: [SpeechRequest], _ pair: Int, _ mod
 }
 
 do {
-    let options = try Options(Array(CommandLine.arguments.dropFirst()), extra: ["input", "pairs"])
+    let options = try Options(Array(CommandLine.arguments.dropFirst()), extra: ["input", "pairs", "sizes"])
     let file = options.flags["input"] ?? "Benchmarks/lines.json"
     let requests = try JSONDecoder().decode([SpeechRequest].self, from: Data(contentsOf: URL(fileURLWithPath: file)))
     let pairs = Int(options.flags["pairs"] ?? "4") ?? 0
     guard pairs > 0, !requests.isEmpty else { throw Usage("Need positive --pairs and a nonempty batch") }
+    let batches: [[SpeechRequest]]
+    let warmup: [SpeechRequest]
+    if let sizes = options.flags["sizes"] {
+        let counts = try sizes.split(separator: ",", omittingEmptySubsequences: false).map { value in
+            guard let n = Int(value), (1...32).contains(n) else { throw Usage("Use --sizes 1,2,4,8,16") }
+            return n
+        }
+        guard Set(counts).count == counts.count else { throw Usage("Use distinct batch sizes") }
+        batches = counts.map { Array(repeating: requests[0], count: $0) }
+        warmup = Array(repeating: requests[0], count: 2)
+    } else {
+        batches = [requests]
+        warmup = requests
+    }
     let engine = try await IrodoriEngine(options.engine)
-    // Warm all sentence shapes and graphs; pair -1 is excluded from analysis.
-    try await trial(engine, requests, -1, .pipeline)
+    // Warm all sentence shapes and graphs. Pair -1 is excluded from analysis.
+    try await trial(engine, warmup, -1, .pipeline)
     for pair in 0..<pairs {
-        let order: [BatchMode] = pair.isMultiple(of: 2) ? [.serial, .pipeline] : [.pipeline, .serial]
-        for mode in order { try await trial(engine, requests, pair, mode) }
+        // Rotate size order each round. For each size, alternate which mode runs first.
+        for offset in batches.indices {
+            let index = (pair + offset) % batches.count
+            let order: [BatchMode] = (pair + index).isMultiple(of: 2) ? [.serial, .pipeline] : [.pipeline, .serial]
+            for mode in order { try await trial(engine, batches[index], pair, mode) }
+        }
     }
 } catch {
     FileHandle.standardError.write(Data("irodori-bench: \(error.localizedDescription)\n".utf8))

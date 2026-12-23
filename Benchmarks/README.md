@@ -4,6 +4,7 @@ Use `Scripts/build.sh irodori-bench`, then run from the repository root with the
 
 ```sh
 Scripts/measure.sh artifacts/standard --precision fp16 --decoder standard --pairs 6
+Scripts/measure.sh artifacts/sizes --precision fp16 --decoder standard --sizes 1,2,4,8,16 --pairs 6
 Scripts/measure.sh artifacts/twins --precision fp16 --decoder standard --input Benchmarks/twins.json --pairs 12
 Scripts/measure.sh artifacts/fast --precision fp16 --decoder fast --pairs 4
 Scripts/measure.sh artifacts/original --precision fp32 --decoder standard --pairs 4
@@ -19,6 +20,12 @@ The optional analyzer aligns macmon samples by wall time, weights each reading b
 
 Each prefix produces a timing log (`.jsonl`), a machine-wide telemetry log (`.power`) and a summary (`.csv`). Keep raw logs local. Record hardware, OS, power mode, build settings, model revision and background load when comparing runs.
 
+
+## Scaling with batch size
+
+With `--sizes`, the benchmark repeats the first request from the input for every size. It loads one engine, warms two copies, rotates the order of the sizes each round and alternates schedule order within each size. The analyzer pairs only equal-sized batches. This isolates the effect of queue length from differences in input length, shape and seed. No generated speech is cached.
+
+With identical stage times and no contention, let C, G and D denote preparation, MLX and decoding time per item. A serial batch takes N × (C + G + D). With perfect overlap the pipeline takes C + G + D + (N − 1) × max(C, G, D). For these speech workloads G is usually the longest stage. The first item cannot overlap with a previous decode, so two items capture half the theoretical steady-state fraction of saved time, four capture three quarters and eight capture seven eighths. This is a scheduling model. Use measurements for actual throughput, first-output latency and energy.
 
 ## Where the time went
 

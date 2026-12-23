@@ -101,6 +101,11 @@ def main():
             writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
+    for size in sorted({r["count"] for r in rows}):
+        report(size, [r for r in rows if r["count"] == size])
+
+
+def report(size, rows):
     by_mode = {mode: {r["pair"]: r for r in rows if r["mode"] == mode}
                for mode in ("serial", "pipeline")}
     pairs = sorted(by_mode["serial"].keys() & by_mode["pipeline"].keys())
@@ -108,7 +113,7 @@ def main():
         return
     def values(mode, key):
         return [by_mode[mode][p][key] for p in pairs]
-    print(f"{len(pairs)} measured pairs. Means per batch, then paired elapsed-time reduction.")
+    print(f"Batch size {size}, {len(pairs)} measured pairs. Means for serial and pipeline.")
     for key in list(rows[0])[5:]:
         a, b = values("serial", key), values("pipeline", key)
         print(f"{key:<20} {mean(a):>10.4f} {mean(b):>10.4f}")
@@ -117,7 +122,8 @@ def main():
     print(f"Per batch: {delta('other_ms'):+.1f} ms other, {delta('mlx_total_ms'):+.1f} ms MLX, "
           f"{delta('last_decode_ms'):+.1f} ms final decode = {1000*delta('elapsed_s'):+.1f} ms")
     reductions = [100*(1-y/x) for x, y in zip(values("serial","elapsed_s"), values("pipeline","elapsed_s"))]
-    print("Paired %:", [round(x, 2) for x in reductions], "median", round(median(reductions), 2))
+    print("Paired %:", [round(x, 2) for x in reductions], "median", round(median(reductions), 2),
+          "pipeline wins", sum(r > 0 for r in reductions))
 
 
 if __name__ == "__main__":
