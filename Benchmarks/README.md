@@ -33,3 +33,9 @@ The analyzer splits the batch wall time into three non-overlapping components.
 When the sampler takes longer than the previous decoder, serial `prior_decode_ms` is the approximate amount of decode time a perfect overlap could remove if stage durations stayed fixed. The observed `overlap_ms` can be larger if work slows down in the pipeline. It is not an elapsed-time saving. Use the measured changes in the three components to explain the actual difference.
 
 Frequency and activity readings are system-wide. `pcpu_mhz` covers the full trial, `gpu_mhz` and `gpu_active_pct` cover MLX intervals. They can reveal drift between trials, but they cannot identify another process or quantify cache evictions. The measurements do not include a DRAM bandwidth counter or per-process power.
+
+## Decoder placement
+
+Run `xcrun swift Scripts/placement.swift models` to inspect the graphs selected for the fixed benchmark lengths. The script uses Apple's [MLComputePlan](https://developer.apple.com/documentation/coreml/analyzing-a-core-ml-model-s-performance-in-xcode). It reports preferred devices for operations with an assigned device and adds their relative cost estimates within each graph. The estimates do not measure time or power. A graph may have no cost estimates. Repeat the inspection on the target OS and hardware.
+
+The standard decoder's first graph requests the CPU. The other graphs request [CPU and Neural Engine](https://developer.apple.com/documentation/coreml/mlcomputeunits/cpuandneuralengine). Core ML may still schedule expensive operations on the CPU. Only the MLX stage requests the GPU.
