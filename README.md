@@ -9,6 +9,8 @@ Local Japanese speech synthesis for Apple Silicon. This standalone Swift project
 - Share one request format across Swift, a batch CLI, and a local stdio MCP server.
 - Keep weights, reference recordings and generated audio outside version control.
 
+The FP16 checkpoint uses FP16 DiT projections with FP32 normalization statistics, guidance and flow updates. The original FP32 checkpoint keeps its precision. The CLI, benchmark and MCP server default to `MLX_ENABLE_TF32=0` and honor an explicit override. For equivalent behavior when embedding the Swift library, set that environment variable before initializing MLX. The library leaves application-wide settings alone.
+
 The numerical implementation builds on [mlx-audio-swift at 696723e](https://github.com/Wybxc/mlx-audio-swift/tree/696723e70cf37f7f18c7cec796c6b05f6ccd03c9). The MLX implementation is MIT licensed. The Core ML decoder code is adapted from [Corvelis](https://github.com/Corvelis/irodori-tts-coreml) under Apache 2.0. See [NOTICE](NOTICE). Check each model and adapter license separately. Use voices only with permission.
 
 ## Local assets
@@ -98,7 +100,7 @@ python3 Scripts/mcp_smoke.py .build/xcode/Build/Products/Release/irodori-mcp --m
 
 The tests default to FP16 and standard audio. Override with `TEST_RUNNER_IRODORI_PRECISION=fp32` or `TEST_RUNNER_IRODORI_DECODER=fast`. The MCP smoke test starts a real server, calls all three tools and writes local audio. None of these scripts are invoked by the runtime.
 
-For the schedule benchmark, build `Scripts/build.sh irodori-bench`. The benchmark alternates serial-first and pipeline-first pairs. It excludes the initial warm-up from the summary. The developer script below uses [macmon](https://github.com/vladkens/macmon) to sample **system-wide** power. Run from the repository root with other compute workloads idle.
+The [benchmark guide](Benchmarks/README.md) covers batch size, stage timings, Core ML placement and power measurements. For the schedule benchmark, build `Scripts/build.sh irodori-bench`. The benchmark alternates serial-first and pipeline-first pairs. It excludes the initial warm-up from the summary. The developer script below uses [macmon](https://github.com/vladkens/macmon) to sample **system-wide** power. Run from the repository root with other compute workloads idle.
 
 ```sh
 Scripts/measure.sh artifacts/run --precision fp16 --decoder standard --pairs 6

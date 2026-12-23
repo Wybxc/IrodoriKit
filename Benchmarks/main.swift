@@ -35,6 +35,7 @@ func trial(_ engine: IrodoriEngine, _ items: [SpeechRequest], _ pair: Int, _ mod
 }
 
 do {
+    configureCommandPrecision()
     let options = try Options(Array(CommandLine.arguments.dropFirst()), extra: ["input", "pairs", "sizes"])
     let file = options.flags["input"] ?? "Benchmarks/lines.json"
     let requests = try JSONDecoder().decode([SpeechRequest].self, from: Data(contentsOf: URL(fileURLWithPath: file)))

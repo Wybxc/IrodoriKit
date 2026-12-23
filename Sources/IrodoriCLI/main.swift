@@ -9,6 +9,7 @@ irodori batch --input FILE  (JSON array, or - for stdin)
 """
 
 func run(_ args: [String]) async throws {
+    configureCommandPrecision()
     guard let command = args.first, ["speak", "batch"].contains(command) else { throw Usage(usage) }
     let options = try Options(Array(args.dropFirst()), extra: command == "speak"
                               ? ["text", "voice", "ref", "style", "lora", "seed", "seconds"] : ["input"])

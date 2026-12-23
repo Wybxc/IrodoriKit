@@ -1,6 +1,12 @@
 import Foundation
 import IrodoriKit
 
+/// Match the reference FP32 path on GPUs that support TF32. Honor an
+/// explicit environment setting and leave the host process of SDK users alone.
+package func configureCommandPrecision() {
+    setenv("MLX_ENABLE_TF32", "0", 0)
+}
+
 package struct Usage: Error, LocalizedError {
     package let errorDescription: String?
     package init(_ message: String) { errorDescription = message }

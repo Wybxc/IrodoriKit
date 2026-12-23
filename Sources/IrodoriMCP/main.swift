@@ -44,6 +44,7 @@ actor Service {
 }
 
 func start(_ options: Options) async throws {
+    configureCommandPrecision()
     let service = Service(options: options)
     let server = Server(name: "irodori", version: "0.1.0")
     let inventory = Inventory(adapters: options.engine.adapters.keys.sorted(),
