@@ -113,7 +113,9 @@ func localInference() async throws {
     var pair = [plain, SpeechRequest(text: "駅まで一緒に行きましょうか。", id: "second", seed: 7, seconds: 2.6)]
     for i in pair.indices {
         pair[i].adapter = adapters.keys.sorted().first
-        pair[i].style = i == 0 ? "明るく" : "少しゆっくり話す"
+        let prompt = i == 0 ? "明るく" : "少しゆっくり話す"
+        if engine.family == .v4 { pair[i].caption = prompt }
+        else { pair[i].style = prompt }
     }
     func comparePair(_ pair: [SpeechRequest]) async throws -> [Speech] {
         let reference = Collector(), grouped = Collector()
@@ -139,8 +141,8 @@ func localInference() async throws {
     if let short = options.references["short"], let long = options.references["long"] {
         try clips[0].wav().write(to: short)
         try clips[1].wav().write(to: long)
-        pair[0].text = "[happy]こんにちは。"
-        pair[1].text = "[sad]また明日の朝にここで会いましょう。"
+        pair[0].text = engine.family == .v4 ? "🤭こんにちは。" : "[happy]こんにちは。"
+        pair[1].text = engine.family == .v4 ? "👂また明日の朝にここで会いましょう。" : "[sad]また明日の朝にここで会いましょう。"
         pair[0].reference = "short"
         pair[1].reference = "long"
         for clip in try await comparePair(pair) {
@@ -149,6 +151,11 @@ func localInference() async throws {
         }
     }
 
+    if engine.family == .v4 {
+        let automatic = try await engine.synthesize(.init(text: "おはようございます。", caption: "穏やかな声", seed: 19))
+        #expect(automatic.metrics.frames > 12)
+        #expect(automatic.samples.contains { abs($0) > 0.001 })
+    }
     let serial = Collector()
     let pipeline = Collector()
     try await engine.batch(items, mode: .serial) { i, s in await serial.record(i, s) }

@@ -158,7 +158,7 @@ public actor InferenceService {
         return ModelInfo(modelID: target.modelID, modelRevision: target.modelRevision,
                          label: models.labels[target.modelID], modelVersion: assets.modelVersion,
                          precision: precision, generator: assets.generator, samplingSteps: assets.samplingSteps,
-                         supportsVoiceDesign: assets.capabilities?.supportsVoiceCaption,
+                         supportsVoiceDesign: assets.capabilities.map { $0.supportsCaption || $0.supportsVoiceCaption },
                          assets: assets, loaded: loaded)
     }
 

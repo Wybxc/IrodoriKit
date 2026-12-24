@@ -114,14 +114,14 @@ struct Prepared: Sendable {
 
 /// CPU-only work, including the optional reference codec, may run ahead by one group.
 actor Frontend {
-    let tokenizer: any Tokenizers.Tokenizer
+    let tokenizers: LocalTokenizers
     let config: IrodoriTTSConfig
     let options: EngineOptions
     private var references: [String: [Float]] = [:]
     private var referenceEncoder: ReferenceEncoder?
 
-    init(tokenizer: any Tokenizers.Tokenizer, config: IrodoriTTSConfig, options: EngineOptions) {
-        self.tokenizer = tokenizer
+    init(tokenizers: LocalTokenizers, config: IrodoriTTSConfig, options: EngineOptions) {
+        self.tokenizers = tokenizers
         self.config = config
         self.options = options
     }
@@ -154,7 +154,8 @@ actor Frontend {
         try Task.checkCancellation()
         let start = ProcessInfo.processInfo.systemUptime
         let cfg = config.dit
-        func ids(_ value: String, _ limit: Int) throws -> [Int32] {
+        func ids(_ value: String, _ limit: Int, transcript: Bool = true) throws -> [Int32] {
+            let tokenizer = transcript ? tokenizers.text : tokenizers.caption
             // UnigramTokenizer resolves only its base vocabulary. Scoped tags
             // are added tokens, with IDs specified by the checkpoint.
             var tokens: [Int32] = []
@@ -165,7 +166,15 @@ actor Frontend {
                 tokens.append(Int32(bos))
             }
             for piece in tokenizer.tokenize(text: value) {
-                if let index = cfg.textSpecialTokens.firstIndex(of: piece) {
+                if transcript, tokenizers.splitRareWords, let words = V4TokenSplit.forced[piece] {
+                    for word in words {
+                        if let id = tokenizer.convertTokenToId(word) {
+                            tokens.append(Int32(id))
+                        } else {
+                            tokens += tokenizer.encode(text: word, addSpecialTokens: false).map(Int32.init)
+                        }
+                    }
+                } else if let index = cfg.textSpecialTokens.firstIndex(of: piece) {
                     tokens.append(Int32(cfg.textVocabSize + index))
                 } else if let id = tokenizer.convertTokenToId(piece) ?? tokenizer.unknownTokenId {
                     tokens.append(Int32(id))
@@ -180,7 +189,7 @@ actor Frontend {
         }
         func caption(_ label: String, _ value: String?, _ limit: Int) throws -> [Int32]? {
             guard let value = value?.irodoriPythonStripped(), !value.isEmpty else { return nil }
-            return try ids(label + value, limit)
+            return try ids(label + value, limit, transcript: false)
         }
         try config.capabilities.validate(request)
         let v4 = config.family == .v4

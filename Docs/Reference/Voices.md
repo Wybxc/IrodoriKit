@@ -1,6 +1,8 @@
 # Voice conditioning and speaker presets
 
-Choose the voice identity first, then the delivery for this line. A description, a recording or neither can be used for identity. Style and a compatible adapter can accompany any of those choices.
+On main, v4.1 uses a single `caption` for voice and delivery. A line overrides its speaker’s caption independently of `reference`. Use a separate preset for v5.
+
+For v5, choose the voice identity first, then the delivery for this line. A description, a recording or neither can be used for identity. Style and a compatible adapter can accompany any of those choices.
 
 | Control | Example | Provided by |
 |---|---|---|
@@ -26,7 +28,7 @@ Pass the profile file with `--speakers FILE` or supply `ServiceConfiguration.spe
 
 1. Look up the named speaker, if present. An unknown name is an error.
 2. Resolve `voice` and `reference` as a pair. An explicit description replaces an inherited recording. An explicit recording replaces an inherited description. Supplying both on the line is invalid. Without either, use the preset's identity.
-3. Resolve `adapter`, `style`, `seconds` and `seed` independently. A supplied value takes priority over the speaker value. An omitted or null field inherits. After inheritance, the seed defaults to zero and an absent duration enables prediction.
+3. Resolve `adapter`, `caption`, `style`, `seconds` and `seed` independently. A supplied value takes priority over the speaker value. An omitted or null field inherits. After inheritance, the seed defaults to zero and an absent duration enables prediction.
 4. Resolve any aliases against the engine's registered files. The adapter is independent of the description or recording.
 
 For example, `{"text":"おはよう。","speaker":"host","voice":"静かな声。","seed":0}` uses `lead`, the new description, `自然に` and seed 0. The recording is no longer selected. To omit the inherited adapter, use a speaker without one or supply the needed fields without a preset.

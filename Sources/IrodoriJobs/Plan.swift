@@ -4,15 +4,16 @@ import IrodoriKit
 
 public struct Speaker: Codable, Sendable {
     public let version: String?
-    public let adapter, reference, voice, style: String?
+    public let adapter, reference, caption, voice, style: String?
     public let seconds: Float?
     public let seed: Int?
 
     public init(version: String? = nil, adapter: String? = nil, reference: String? = nil,
-                voice: String? = nil, style: String? = nil, seconds: Float? = nil, seed: Int? = nil) {
+                caption: String? = nil, voice: String? = nil, style: String? = nil, seconds: Float? = nil, seed: Int? = nil) {
         self.version = version
         self.adapter = adapter
         self.reference = reference
+        self.caption = caption
         self.voice = voice
         self.style = style
         self.seconds = seconds
@@ -25,12 +26,12 @@ public struct Line: Codable, Sendable {
     // Decode absent text as a per-item problem so neighbouring takes survive.
     public var text: String?
     public var id, lineID, takeID, speaker, reading: String?
-    public var voice, style, adapter, reference: String?
+    public var caption, voice, style, adapter, reference: String?
     public var seed: Int?
     public var seconds: Float?
 
     public init(text: String, id: String? = nil, lineID: String? = nil, takeID: String? = nil,
-                speaker: String? = nil, reading: String? = nil, voice: String? = nil, style: String? = nil,
+                speaker: String? = nil, reading: String? = nil, caption: String? = nil, voice: String? = nil, style: String? = nil,
                 adapter: String? = nil, reference: String? = nil, seed: Int? = nil, seconds: Float? = nil) {
         self.text = text
         self.id = id
@@ -38,6 +39,7 @@ public struct Line: Codable, Sendable {
         self.takeID = takeID
         self.speaker = speaker
         self.reading = reading
+        self.caption = caption
         self.voice = voice
         self.style = style
         self.adapter = adapter
@@ -64,6 +66,7 @@ public struct Line: Codable, Sendable {
         takeID = try fields.decodeIfPresent(String.self, forKey: .takeID)
         speaker = try fields.decodeIfPresent(String.self, forKey: .speaker)
         reading = try fields.decodeIfPresent(String.self, forKey: .reading)
+        caption = try fields.decodeIfPresent(String.self, forKey: .caption)
         voice = try fields.decodeIfPresent(String.self, forKey: .voice)
         style = try fields.decodeIfPresent(String.self, forKey: .style)
         adapter = try fields.decodeIfPresent(String.self, forKey: .adapter)
@@ -88,14 +91,15 @@ public struct Line: Codable, Sendable {
               text.utf8.count <= 16384 else { throw JobIssue("Expected nonblank text up to 16384 bytes") }
         let description = voice ?? (reference == nil ? defaults?.voice : nil)
         let recording = reference ?? (voice == nil ? defaults?.reference : nil)
-        return SpeechRequest(text: reading ?? text, id: id, voice: description,
+        return SpeechRequest(text: reading ?? text, id: id, caption: caption ?? defaults?.caption,
+                             voice: description,
                              style: style ?? defaults?.style, adapter: adapter ?? defaults?.adapter,
                              reference: recording, seed: seed ?? defaults?.seed ?? 0,
                              seconds: seconds ?? defaults?.seconds)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case text, id, speaker, reading, voice, style, adapter, reference, seed, seconds
+        case text, id, speaker, reading, caption, voice, style, adapter, reference, seed, seconds
         case lineID = "line_id"
         case takeID = "take_id"
     }

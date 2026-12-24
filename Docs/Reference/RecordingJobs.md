@@ -75,7 +75,7 @@ A retry needs a finished job with failures. It creates a new job containing elig
 
 Malformed input, incompatible field types, duplicate take identities and submission conflicts can prevent scheduling. A per-take error allows other valid takes to continue. Inspect `error.code`, `message` and `error.retryable`.
 
-In 0.5.0, the service checks model capabilities after applying speaker defaults. A MeanFlow take with an explicit or inherited voice description gets `invalid_item` and `retryable: false`. Other valid takes can finish. If all takes are invalid, the engine stays unloaded on a cold service. For a pickup, remove the voice description from both the line and its preset, or select a compatible checkpoint.
+In 0.5.0, the service checks model capabilities after applying speaker defaults. A v5 MeanFlow take with an explicit or inherited voice description gets `invalid_item` and `retryable: false`. Other valid takes can finish. If all takes are invalid, the engine stays unloaded on a cold service. For a pickup, remove the voice description from both the line and its preset, or select a compatible checkpoint.
 
 | Code | Response |
 |---|---|

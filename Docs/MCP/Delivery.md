@@ -2,6 +2,32 @@
 
 For neutral speech, start with the script. For dialogue or a wordless reaction, follow the guide for the target checkpoint. With a [multi-model server](Reference.md#inventory-fields), read `model_version` and `delivery` from `irodori_info` with a `model_id` or from `irodori_register_model`. Use the same `model_id` when rendering. A model revision label or the server's own version cannot tell you which cues to write.
 
+## Irodori-TTS v4
+
+On main, follow this section for `delivery.profile` equal to `irodori-v4`, including v4.1 Small RF, MF, PDD4 and PDD2. For neutral narration start with plain text. Use one Japanese `caption` for an overall voice or performance. With a reference recording, describe delivery without contradicting the speaker. Omit `voice` and `style`, including in speaker defaults.
+
+For a local reaction or change of delivery, insert an emoji at the intended position. When supplying `reading`, include the entire spoken line and its emoji there. Avoid v5 tags. For example, pass these arguments to `irodori_speak` after substituting your registered model ID.
+
+```json
+{"model_id":"v41","text":"ここだけの話だよ。","reading":"👂ここだけの話だよ。","caption":"落ち着いた低めの声。","seed":42}
+```
+
+For a wordless pickup, keep a script label in `text` and put only the cue in `reading`. Try a few seeds, listen for stray syllables and adjust the length if needed. An emoji requests a performance and does not guarantee an isolated sound or exact silence.
+
+```json
+{"model_id":"v41","text":"ため息","reading":"😮‍💨","seconds":1.5,"seed":7}
+```
+
+| Intent | Cues from the [upstream v4 palette](https://github.com/Aratako/Irodori-TTS/blob/v4/irodori_tts/gradio_emoji_palette.py) |
+|---|---|
+| Pace and space | ⏸️ pause · ⏩ rush · 🐢 slow · 📖 narration |
+| Voice and distance | 👂 whisper · 📞 phone · 📢 echo · 🤐 muffled · 🫶 gentle |
+| Breathing | 😮‍💨 sigh · 🌬️ breathless · 😮 gasp · 🥱 yawn · 🥵 groan |
+| Mouth and nose | 🥤 swallow · 🤧 cough or sniffle · 👃 sniff · 👅 mouth sounds · 💋 lip smack · 😒 tongue click |
+| Reactions | 🤭 giggle · 😱 scream · 😲 surprise · 😭 crying · 👌 acknowledgement · 🎵 humming |
+| Mood | 😏 teasing · 🥺 trembling · 😪 sleepy · 😴 sleep talk · 😰 flustered · 😆 joy · 😠 anger · 😖 pain · 😟 worry |
+| Attitude | 🫣 shy · 🙄 exasperated · 😊 cheerful · 😎 confident · 🙏 pleading · 🥴 tipsy · 😌 relieved · 🤔 questioning · 💪 strong · 💥 emphatic |
+
 ## Irodori-TTS v5
 
 Use this guide for **Irodori-TTS v5 Small**. Each JSON block contains the arguments for the named MCP tool. You can use the same line in `irodori_speak`, in `irodori_batch.items` or in a recording submitted with `irodori_submit`.

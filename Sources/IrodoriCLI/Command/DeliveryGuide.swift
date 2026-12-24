@@ -12,6 +12,15 @@ package struct DeliveryGuide: Codable, Sendable {
 
     static func forVersion(_ version: String?, capabilities: ModelCapabilities?) -> Self? {
         switch version {
+        case "4":
+            Self(profile: "irodori-v4", guideURL: documentation + "#irodori-tts-v4", guide: """
+                Use plain Japanese text for neutral lines. For v4.1 use one Japanese caption for voice and \
+                overall delivery, optionally with reference audio. Omit voice and style. Put emoji directly \
+                in the spoken text or full reading, e.g. 👂ここだけの話だよ。 Use 🤭 for giggles, 😮‍💨 for \
+                a sigh and ⏸️ for a pause. For a wordless take keep text nonempty and try just 🤭 or 😮‍💨 \
+                in reading. Audition several seeds for stray speech. Avoid v5 bracket and scope tags. \
+                Read guide_url for the complete palette before directing a scene.
+                """)
         case "5":
             Self(profile: "irodori-v5", guideURL: documentation + "#irodori-tts-v5", guide: """
                 Use plain text for neutral speech. For dialogue, put short lowercase English cues before \

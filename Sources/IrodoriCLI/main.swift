@@ -10,7 +10,7 @@ irodori doctor                              Check local setup without loading we
 irodori prepare decoder --input DIR [--type standard|fast] [--output DIR | --models DIR]
 irodori prepare encoder --input DIR [--output DIR | --models DIR]
 irodori speak --text TEXT [--reading TEXT] [--speaker KEY] [--line-id ID] [--take-id ID]
-              [--voice DESCRIPTION | --ref NAME] [--style STYLE] [--lora NAME] [--seed N] [--seconds S]
+              [--ref NAME] [--caption DESCRIPTION] [--voice DESCRIPTION] [--style STYLE] [--lora NAME] [--seed N] [--seconds S]
               [--out FILE.wav] [--play]
 irodori batch --input FILE                  JSON array or JSONL, - for stdin
 irodori run (--input FILE | --plan NAME | --retry-of JOB) [job options]
@@ -21,6 +21,7 @@ irodori resume --job-id JOB [--after N]     Resume locally using the original op
 irodori cancel --connect SOCKET --job-id JOB
 irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen WAVs
 
+--caption DESCRIPTION  v4 voice and delivery, optionally with --ref. For v5 use --voice or --style.
 --connect SOCKET       Share the service of irodori-mcp --listen SOCKET
 --model-id ID          Select a model for this call without changing the service default
 --play                 Play the WAV locally after synthesis (speak only)
@@ -42,7 +43,7 @@ private enum Command: String {
         case .registerModel: ["connect", "path", "revision", "label"]
         case .doctor: ["model-id"]
         case .speak: ["connect", "model-id", "text", "reading", "id", "speaker", "line-id", "take-id",
-                      "voice", "ref", "style", "lora", "seed", "seconds", "out", "play"]
+                      "caption", "voice", "ref", "style", "lora", "seed", "seconds", "out", "play"]
         case .batch: ["connect", "input", "model-id"]
         case .run, .submit: ["connect", "model-id", "input", "plan", "request-id", "parent-job-id",
                             "retry-of", "order", "analyze", "format"]
@@ -128,6 +129,7 @@ private struct Invocation {
         line.takeID = flags["take-id"]
         line.speaker = flags["speaker"]
         line.reading = flags["reading"]
+        line.caption = flags["caption"]
         line.voice = flags["voice"]
         line.style = flags["style"]
         line.adapter = flags["lora"]

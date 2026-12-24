@@ -8,6 +8,10 @@ MLX model code derives from Prince Canuma's MIT-licensed mlx-audio-swift
 and the Irodori v5 port at Wybxc/mlx-audio-swift, commit 696723e.
 See LICENSE. It was specialized for v5 with local loading and PEFT support.
 
+The v4 transcript tokenizer rules and word lists in V4TokenSplit.swift
+derive from Aratako/Irodori-TTS, tag v4, irodori_tts/token_split.py.
+Copyright (c) 2026 Aratako. See LICENSES/MIT.txt.
+
 The Core ML decoder files in Sources/IrodoriKit/Codec are adapted from
 Corvelis/irodori-tts-coreml (commit f888fd0), Apache License 2.0.
 Modifications include Swift 6 isolation, graph selection, windowing,

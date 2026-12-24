@@ -107,6 +107,18 @@ private func checkpoint(in dir: URL, meanFlow: Bool = false) throws -> URL {
     return file
 }
 
+@Test func captionFollowsSpeakerWithoutReplacingReference() throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let options = try ServiceConfiguration(engine: .init(model: dir, codec: dir), output: dir,
+                                           speakers: ["a": Speaker(reference: "mic", caption: "穏やかに")])
+    let line = Line(text: "朝", speaker: "a")
+    #expect(try line.resolve(in: options).caption == "穏やかに")
+    let data = Data(#"{"text":"朝","speaker":"a","caption":"明るく"}"#.utf8)
+    let result = try JSONDecoder().decode(Line.self, from: data).resolve(in: options)
+    #expect(result.caption == "明るく" && result.reference == "mic")
+}
+
 @Test func meanFlowRejectsVoiceBeforeLoading() async throws {
     let dir = try scratch()
     defer { try? FileManager.default.removeItem(at: dir) }

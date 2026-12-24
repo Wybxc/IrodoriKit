@@ -127,11 +127,6 @@ package struct Options: Sendable {
             }
         }
         if let directory {
-            for (id, pin) in ["fp16": "9979d5f4ee39f402815b32dd55e334a848c206bb",
-                              "fp32": "041d283300abd513046421c706165700e0b2c1dd"]
-                where revisions[id] == nil && named[id] == nil {
-                revisions[id] = pin
-            }
             if inspectDefault, defaultID == "fp16" {
                 named["fp16"] = directory.appending(path: "fp16")
             }

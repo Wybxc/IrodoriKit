@@ -5,6 +5,7 @@ import Foundation
 /// Mirrors `mlx_audio/tts/models/irodori_tts/config.py`.
 struct IrodoriDiTConfig: Codable, Sendable {
     // v5 adds scoped tags and a separate encoder for preceding audio.
+    var textTokenizerRepo: String?
     var textSpecialTokens: [String] = []
     var prefixPatchSize: Int = 4
     var prefixMlpRatio: Float = 2.6
@@ -63,6 +64,7 @@ struct IrodoriDiTConfig: Codable, Sendable {
     var speakerMlpRatioResolved: Float { speakerMlpRatio ?? mlpRatio }
 
     enum CodingKeys: String, CodingKey {
+        case textTokenizerRepo = "text_tokenizer_repo"
         case textSpecialTokens = "text_special_tokens"
         case prefixPatchSize = "prefix_patch_size"
         case prefixMlpRatio = "prefix_mlp_ratio"
@@ -98,6 +100,7 @@ struct IrodoriDiTConfig: Codable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        textTokenizerRepo = try c.decodeIfPresent(String.self, forKey: .textTokenizerRepo)
         textSpecialTokens = try c.decodeIfPresent([String].self, forKey: .textSpecialTokens) ?? []
         prefixPatchSize = try c.decodeIfPresent(Int.self, forKey: .prefixPatchSize) ?? 4
         prefixMlpRatio = try c.decodeIfPresent(Float.self, forKey: .prefixMlpRatio) ?? 2.6

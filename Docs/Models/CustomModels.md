@@ -90,7 +90,7 @@ MCP uses aliases registered on the server. In Swift supply an `adapters` diction
 
 ## Label custom assets for jobs
 
-A [recording plan](../Reference/RecordingJobs.md#versioning-and-recovery) uses revision labels for the large files. The commands assume the documented revisions for discovered `fp16` and `fp32` folders. Other discovered names use `local`. An explicit `--model`, `--codec` or `--encoder` defaults its label to `local`. The tokenizer follows the model unless given its own path or revision.
+A [recording plan](../Reference/RecordingJobs.md#versioning-and-recovery) uses revision labels for the large files. On main, discovered models default to `local`. A folder name such as fp16 does not establish a revision. An explicit `--model`, `--codec` or `--encoder` defaults its label to `local`. The tokenizer follows the model unless given its own path or revision.
 
 Set `--model-revision studio=step-12000` for a named target. Repeat with a distinct ID per revision, or use a bare label for the default model. For a path registration, pass `revision` in `irodori_register_model` or `--revision` in `irodori register-model`. The result identifies this revision as `model_revision`. Use `label` or `--label` for a separate human-readable display name. A display name can change without affecting IDs or recording jobs.
 

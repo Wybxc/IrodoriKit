@@ -149,17 +149,17 @@ public final class IrodoriEngine: Sendable {
             throw IrodoriTTSError.weights("Missing or unreadable checkpoint at \(options.checkpointFile.path)")
         }
         let directory = options.tokenizerDirectory
-        let tokenizer: any Tokenizers.Tokenizer
-        do { tokenizer = try loadTokenizer(directory) }
-        catch { throw IrodoriTTSError.tokenizer("Cannot load \(directory.path). \(error.localizedDescription)") }
         let worker = try Sampler(options)
+        let tokenizers: LocalTokenizers
+        do { tokenizers = try loadTokenizers(directory, config: worker.config) }
+        catch { throw IrodoriTTSError.tokenizer("Cannot load \(directory.path). \(error.localizedDescription)") }
         precision = worker.precision
         capabilities = worker.config.capabilities
         family = worker.config.family
         generator = worker.config.generator
         samplingSteps = worker.config.sampler.numSteps
         sampler = worker
-        frontend = Frontend(tokenizer: tokenizer, config: worker.config, options: options)
+        frontend = Frontend(tokenizers: tokenizers, config: worker.config, options: options)
         decoder = try Decoder(options)
     }
 

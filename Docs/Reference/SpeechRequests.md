@@ -18,18 +18,19 @@ The JSON column applies to CLI batch files, MCP tool arguments and encoded `Line
 |---|---|---|---|
 | `text` | `--text` | `text` | Required nonblank script, up to 16,384 bytes |
 | `reading` | `--reading` | `Line.reading` | Optional nonblank spoken form, up to 16,384 bytes |
-| `voice` | `--voice` | `voice` | Describe the voice, up to 4,096 bytes |
-| `style` | `--style` | `style` | Describe the delivery, up to 4,096 bytes |
+| `caption` | `--caption` | `caption` | v4 on main. Combined voice and delivery description, up to 4,096 bytes. May accompany a reference |
+| `voice` | `--voice` | `voice` | v5 RF and PDD. Describe the voice, up to 4,096 bytes |
+| `style` | `--style` | `style` | v5. Describe the delivery, up to 4,096 bytes |
 | `adapter` | `--lora` | `adapter` | Registered LoRA name |
 | `reference` | `--ref` | `reference` | Registered recording name, mutually exclusive with `voice` |
 | `speaker` | `--speaker` | `Line.speaker` | Named [speaker defaults](Voices.md#speaker-defaults) |
-| `seconds` | `--seconds` | `seconds` | Numeric target duration, 0.5 through 60 seconds |
+| `seconds` | `--seconds` | `seconds` | Numeric target duration, 0.5 through 60 seconds. v4 defaults to a 30-second ceiling |
 | `seed` | `--seed` | `seed` | Integer random seed, default 0 |
 | `id` | `--id` | `id` | Optional caller label, at most 128 bytes |
 | `line_id` | `--line-id` | `Line.lineID` | Script position in [a recording](RecordingJobs.md#identify-a-take) |
 | `take_id` | `--take-id` | `Line.takeID` | Alternative performance of a line |
 
-Model limits apply **after** normalization and tokenization as well. The recommended checkpoint allows 1,024 text tokens and 256 tokens per caption, including any added prefix or start token. Split a long paragraph into utterances if it exceeds the token limit. A job's `normalized_text` and Swift `Speech.normalizedText` show the transcript that was tokenized.
+Model limits apply **after** normalization and tokenization as well. v4.1 Small allows 256 text tokens and 512 caption tokens. See [v4 delivery](../MCP/Delivery.md#irodori-tts-v4). The recommended v5 checkpoint allows 1,024 text tokens and 256 tokens per caption, including any added prefix or start token. Split a long paragraph into utterances if it exceeds the token limit. A job's `normalized_text` and Swift `Speech.normalizedText` show the transcript that was tokenized.
 
 ## Inline tags
 

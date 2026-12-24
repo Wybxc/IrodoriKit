@@ -35,7 +35,12 @@ func irodoriFindSilencePoint(
 }
 
 /// Load local JSON in memory. The checkpoint uses Unigram and handles BOS itself.
-func loadTokenizer(_ directory: URL) throws -> any Tokenizers.Tokenizer {
+struct LocalTokenizers: Sendable {
+    let text, caption: any Tokenizers.Tokenizer
+    let splitRareWords: Bool
+}
+
+func loadTokenizers(_ directory: URL, config: IrodoriTTSConfig) throws -> LocalTokenizers {
     let loader = HubApi.shared
     var options = try loader.configuration(fileURL: directory.appending(path: "tokenizer_config.json")).dictionary(or: [:])
     var data = try loader.configuration(fileURL: directory.appending(path: "tokenizer.json")).dictionary(or: [:])
@@ -43,5 +48,21 @@ func loadTokenizer(_ directory: URL) throws -> any Tokenizers.Tokenizer {
     options["model_max_length"] = 4096
     data.removeValue(forKey: "post_processor")
     data.removeValue(forKey: "decoder")
-    return try AutoTokenizer.from(tokenizerConfig: Config(options), tokenizerData: Config(data))
+    let caption = try AutoTokenizer.from(tokenizerConfig: Config(options), tokenizerData: Config(data))
+    // The threshold is calibrated for this vocabulary only. Caption scores stay intact.
+    guard config.family == .v4, config.dit.textTokenizerRepo == "sbintuitions/modernbert-ja-310m" else {
+        return LocalTokenizers(text: caption, caption: caption, splitRareWords: false)
+    }
+    guard var model = data["model"]?.dictionary(), var vocab = model["vocab"]?.array() else {
+        throw IrodoriTTSError.tokenizer("Missing v4 Unigram vocabulary")
+    }
+    for i in vocab.indices {
+        guard let pair = vocab[i].array(), pair.count == 2, let piece = pair[0].string(),
+              let score = pair[1].floating(), V4TokenSplit.disabled(piece, score: score) else { continue }
+        vocab[i] = Config([pair[0], Config(Float(-1e9))])
+    }
+    model["vocab"] = Config(vocab)
+    data["model"] = Config(model)
+    let text = try AutoTokenizer.from(tokenizerConfig: Config(options), tokenizerData: Config(data))
+    return LocalTokenizers(text: text, caption: caption, splitRareWords: true)
 }
