@@ -1,0 +1,35 @@
+name: Check decoder on macOS 15
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full Hugging Face commit
+        required: true
+      sha256:
+        description: SHA-256 of standard-macos.tar.gz
+        required: true
+permissions:
+  contents: read
+jobs:
+  decode:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Load all standard windows and compare single and split results
+        env:
+          REV: ${{ inputs.revision }}
+          SHA: ${{ inputs.sha256 }}
+        run: |
+          sw_vers
+          sysctl -n machdep.cpu.brand_string
+          test "$(uname -m)" = arm64
+          [[ "$REV" =~ ^[0-9a-f]{40}$ && "$SHA" =~ ^[0-9a-f]{64}$ ]]
+          curl -fLsS --retry 3 "https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/resolve/$REV/archives/standard-macos.tar.gz" -o decoder.tgz
+          echo "$SHA  decoder.tgz" | shasum -a 256 -c -
+          mkdir decoder
+          tar -xzf decoder.tgz -C decoder
+          swiftc -O -package-name IrodoriKit Sources/IrodoriKit/{Error,Codec/{CodecAssets,CoreML,StandardDecoder}}.swift Tests/EndToEnd/DecoderProbe.swift -o probe
+          ./probe decoder

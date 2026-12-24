@@ -61,13 +61,6 @@ public enum BatchMode: String, Codable, Sendable {
     }
 }
 
-public enum AudioDecoder: String, Codable, Sendable {
-    case standard
-    case fast
-
-    public var sampleRate: Int { self == .standard ? 48000 : 24000 }
-}
-
 /// Floating-point weights in memory. Sampling and normalization can still use FP32.
 public enum WeightDType: String, Codable, Sendable {
     case fp16, fp32

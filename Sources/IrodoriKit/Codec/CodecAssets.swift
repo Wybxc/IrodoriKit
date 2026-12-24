@@ -1,5 +1,12 @@
 import Foundation
 
+public enum AudioDecoder: String, Codable, Sendable {
+    case standard
+    case fast
+
+    public var sampleRate: Int { self == .standard ? 48000 : 24000 }
+}
+
 /// The subset of the upstream Core ML snapshots used by the Small runtime.
 package enum CodecAssets: String {
     case standard, fast, reference
