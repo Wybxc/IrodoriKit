@@ -16,6 +16,9 @@ import Testing
     let other = SpeechRequest(text: "う", adapter: "B", seconds: 5)
     let long = SpeechRequest(text: "え", seconds: 30)
     let predicted = SpeechRequest(text: "お")
+    #expect(canPack([500, 500], request: a, context: 128))
+    #expect(!canPack([500, 500], request: a, context: 400))
+    #expect(!canPack([50, 50], request: a, context: 1100))
     let script = [a, b, other, long, long, predicted, predicted, a]
     #expect(microBatchRanges(script, limit: 4) == [0..<2, 2..<3, 3..<4, 4..<5, 5..<7, 7..<8])
 }
@@ -33,6 +36,25 @@ private func difference(_ a: Speech, _ b: Speech) -> Float {
 }
 
 private struct Stop: Error {}
+
+@Test func failedGroupIsolatesRowsUnlessCancelled() async throws {
+    let rows: [Result<Int, Error>] = [.success(1), .success(2)]
+    var attempts = 0
+    let outputs = try await sampleWithFallback(rows, grouped: { _ in
+        attempts += 1
+        throw Stop()
+    }, single: { row in
+        if row == 1 { throw Stop() }
+        return row
+    })
+    #expect(attempts == 1)
+    #expect(throws: Stop.self) { try outputs[0].get() }
+    #expect(try outputs[1].get() == 2)
+    await #expect(throws: CancellationError.self) {
+        try await sampleWithFallback(rows, grouped: { _ in throw CancellationError() },
+                                     single: { row in Issue.record("Unexpected replay"); return row })
+    }
+}
 
 /// One engine per run exercises recovery and adapter restoration on warm state.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["IRODORI_MODELS"] != nil))
@@ -52,6 +74,14 @@ func localInference() async throws {
     options.microBatchSize = 2
     let report = options.inspect()
     #expect(report.precision == precision)
+    let temporary = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: temporary) }
+    let encoder = root.appending(path: "reference")
+    if report.generator == .rf && FileManager.default.fileExists(atPath: encoder.path) {
+        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+        options.referenceEncoder = encoder
+        options.references = ["short": temporary.appending(path: "s.wav"), "long": temporary.appending(path: "l.wav")]
+    }
     let engine = try await IrodoriEngine(options)
     #expect(engine.precision == (dtype?.rawValue ?? precision))
     #expect(report.generator == engine.generator && report.samplingSteps == engine.samplingSteps)
@@ -85,19 +115,38 @@ func localInference() async throws {
         pair[i].adapter = adapters.keys.sorted().first
         pair[i].style = i == 0 ? "明るく" : "少しゆっくり話す"
     }
-    let reference = Collector(), grouped = Collector()
-    try await engine.batch(pair, mode: .serial) { i, s in await reference.record(i, s) }
-    try await engine.batch(pair, mode: .pipeline) { i, s in await grouped.record(i, s) }
-    let single = await reference.clips, combined = await grouped.clips
-    try #require(combined.count == 2 && single.count == 2)
-    #expect(combined[0].metrics.sample.start == combined[1].metrics.sample.start)
-    for (x, y) in zip(single, combined) {
-        try #require(x.id == y.id && x.samples.count == y.samples.count)
-        let dot = zip(x.samples, y.samples).reduce(0.0) { $0 + Double($1.0 * $1.1) }
-        let xx = x.samples.reduce(0.0) { $0 + Double($1 * $1) }
-        let yy = y.samples.reduce(0.0) { $0 + Double($1 * $1) }
-        let similarity = dot / sqrt(xx * yy)
-        #expect(similarity > 0.98)
+    func comparePair(_ pair: [SpeechRequest]) async throws -> [Speech] {
+        let reference = Collector(), grouped = Collector()
+        try await engine.batch(pair, mode: .serial) { i, s in await reference.record(i, s) }
+        try await engine.batch(pair, mode: .pipeline) { i, s in await grouped.record(i, s) }
+        let single = await reference.clips, combined = await grouped.clips
+        try #require(combined.count == 2 && single.count == 2)
+        #expect(single.allSatisfy { $0.metrics.sampling?.actualRows == 1 })
+        #expect(combined.allSatisfy { $0.metrics.sampling?.actualRows == 2 &&
+            $0.metrics.sampling?.forwardCalls == engine.samplingSteps })
+        for (x, y) in zip(single, combined) {
+            try #require(x.id == y.id && x.samples.count == y.samples.count)
+            let dot = zip(x.samples, y.samples).reduce(0.0) { $0 + Double($1.0 * $1.1) }
+            let xx = x.samples.reduce(0.0) { $0 + Double($1 * $1) }
+            let yy = y.samples.reduce(0.0) { $0 + Double($1 * $1) }
+            let similarity = dot / sqrt(xx * yy)
+            #expect(similarity > 0.98)
+        }
+        return combined
+    }
+
+    let clips = try await comparePair(pair)
+    if let short = options.references["short"], let long = options.references["long"] {
+        try clips[0].wav().write(to: short)
+        try clips[1].wav().write(to: long)
+        pair[0].text = "[happy]こんにちは。"
+        pair[1].text = "[sad]また明日の朝にここで会いましょう。"
+        pair[0].reference = "short"
+        pair[1].reference = "long"
+        for clip in try await comparePair(pair) {
+            let execution = try #require(clip.metrics.sampling)
+            #expect(execution.actualRows == 2 && execution.peakBranches >= 3)
+        }
     }
 
     let serial = Collector()

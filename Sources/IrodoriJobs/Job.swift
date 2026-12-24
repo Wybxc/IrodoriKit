@@ -78,6 +78,18 @@ public struct JobEvent: Codable, Sendable {
     }
 }
 
+public struct JobSampling: Codable, Sendable, Equatable {
+    public enum Strategy: String, Codable, Sendable { case independent, grouped }
+    public let strategy: Strategy
+    public let limit: Int
+
+    init?(options: EngineOptions, generator: GeneratorKind?, mode: BatchMode) {
+        guard let generator else { return nil }
+        limit = options.samplingLimit(generator: generator, mode: mode)
+        strategy = limit > 1 ? .grouped : .independent
+    }
+}
+
 public struct JobStatus: Codable, Sendable {
     public internal(set) var schemaVersion: JobSchemaVersion? = .v1
     public internal(set) var modelID, modelRevision: String?
@@ -86,6 +98,7 @@ public struct JobStatus: Codable, Sendable {
     public let directory, results: String
     public var manifest: String?
     public let total, sampleRate: Int
+    public let sampling: JobSampling?
     public let mode: BatchMode
     public let order: JobOrder
     public var state: JobState
@@ -117,7 +130,7 @@ public struct JobStatus: Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
-        case directory, results, manifest, total, mode, order, state, ready, failed, cancelled, error, events
+        case sampling, directory, results, manifest, total, mode, order, state, ready, failed, cancelled, error, events
         case modelID = "model_id"
         case modelRevision = "model_revision"
         case jobID = "job_id"
@@ -240,6 +253,7 @@ public struct JobPlan: Codable, Sendable {
     // Only path registrations need a locator. Keep it out of receipts and clip metadata.
     var modelPath: String?
     var checkpointStamp: CheckpointStamp?
+    public let sampling: JobSampling?
     public let mode: BatchMode
     public let order: JobOrder
     public let analyze: Bool
@@ -257,7 +271,10 @@ public struct JobPlan: Codable, Sendable {
         parentJobID = request.parentJobID
         retryOf = request.retryOf
         var identities = Set<[String]>()
-        let capabilities = options.checkpoint.capabilities
+        let checkpoint = options.checkpoint
+        sampling = JobSampling(options: options.engine, generator: checkpoint.generator,
+                               mode: mode.resolved(for: options.engine.decoder, count: lines.count))
+        let capabilities = checkpoint.capabilities
         items = try lines.enumerated().map { index, line in
             let item = Take(line, at: index, options: options, capabilities: capabilities)
             let key = [item.lineID, item.takeID]
@@ -306,7 +323,7 @@ public struct JobPlan: Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version"
-        case configuration, mode, order, analyze, items
+        case configuration, sampling, mode, order, analyze, items
         case modelPath = "model_path"
         case checkpointStamp = "checkpoint_stamp"
         case parentJobID = "parent_job_id"

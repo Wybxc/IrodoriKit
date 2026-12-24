@@ -125,7 +125,7 @@ extension IrodoriTTSModel {
     /// Guidance is distilled. Project the full context once and integrate
     /// without RF's branch expansion, speaker scaling or rescaling.
     func sampleDistilled(_ c: SamplingBatch, noise: MLXArray,
-                         freqs: EchoTTSRotaryCache) throws -> MLXArray {
+                         freqs: EchoTTSRotaryCache, execution: inout SamplingExecution) throws -> MLXArray {
         let grid = DistilledSchedule(generator: config.generator, steps: config.sampler.numSteps)
         let dtype = model.inProj.weight.dtype
         let modulation = model.modulation(grid.conditioningTimes(dtype: dtype), interval: grid.interval)
@@ -135,7 +135,8 @@ extension IrodoriTTSModel {
             return (keys: pair.keys.asType(dtype), values: pair.values.asType(dtype))
         }
         let latent = try grid.integrate(noise: noise, dtype: dtype) { x, i in
-            model.forwardWithConditions(
+            execution.recordForward(rows: x.dim(0))
+            return model.forwardWithConditions(
                 xT: x, step: i, modulation: modulation, freqs: freqs, mask: mask, kv: kv)
         }
         eval(latent)

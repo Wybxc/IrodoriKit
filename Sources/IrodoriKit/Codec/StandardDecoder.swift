@@ -167,6 +167,9 @@ final class StandardDecoder {
                 current = try tile("decoder_stage_2_2d_fixed_w128", channels: 768, width: 128)
             }
             let width = current.width
+            guard width <= source.width, width > 2 * halo else {
+                throw IrodoriTTSError.generation("Invalid DACVAE decoder window")
+            }
             let input = current.input
             let left = max(0, min(start - halo, source.width - width))
             // Only internal edges need context. Consume the final window once.

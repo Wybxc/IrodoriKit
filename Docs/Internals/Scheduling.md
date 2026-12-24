@@ -7,9 +7,15 @@
 On the standard decoder the pipeline tries adjacent pairs for RF. Other configurations default to one row. Set `EngineOptions.microBatchSize` or start the CLI or MCP server with `--micro-batch N` (1–8) to change the upper bound. Use 1 for the previous per-line pipeline. For a Fast Decoder experiment, explicitly select `--mode pipeline` as well.
 
 - A group stays on one adapter. The lines must agree on whether they have reference, voice, style and tag-removal conditions. Their actual text, style, reference, seed and duration can differ.
-- Manual and predicted durations are grouped separately. The longest row can exceed the shortest by at most 25% in frames. A conservative budget of 3,200 padded frame positions including guidance copies limits multi-row groups. If predictions do not fit, the sampler reuses the encoded conditions and runs independent calls.
+- Manual and predicted durations are grouped separately. The longest row can exceed the shortest by at most 25% in frames. A conservative budget of 3,200 padded frame positions including guidance copies limits multi-row groups. After encoding, the sampler also checks the longest context, including reference features, captions and plain transcripts. For padded latent length L, padded context width C and row count B including conservative guidance copies, it requires `B × C ≤ 6,400` and `B × L × (L + C) ≤ 2,457,600`. These are workload estimates. Device memory use also depends on precision, caches and kernels. If a group exceeds a budget, the sampler reuses the encoded conditions and runs independent calls.
 - Draw noise separately for each unpadded length. Pad projected context and latent keys with an attention mask. Repeat the whole group for each guidance branch, combine corresponding rows, then crop each output to its own duration before decoding.
 - Larger matrix shapes and fused operations can change floating-point rounding. Set the row limit to 1 to avoid dependence on neighbouring lines. Keep the same build, weights and settings when comparing takes. A resumed job may have different neighbours when completed clips are skipped.
+
+## What survives a restart?
+
+With **independent** sampling each row has its own DiT input shape. Choose `--micro-batch 1` before submission for fixed-seed comparisons across different scripts. Pipeline overlap remains available. With **grouped** sampling the service prioritizes throughput. Recovery preserves committed clips and may regroup pending rows. A technical retry can likewise change the neighbours of a take. Both modes draw noise from each row's seed and original length. Neither guarantees bitwise equality across runs or hardware.
+
+[Recording jobs](../Reference/RecordingJobs.md#files-and-manifest) expose the policy and per-take execution counters. Use `speech.metrics.sampling?.actualRows` to check for a shared forward pass in Swift. A shared timing interval can include several independent calls.
 
 ## Which work can overlap?
 

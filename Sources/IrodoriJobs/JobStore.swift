@@ -101,7 +101,7 @@ final class JobStore {
                                requestID: requestID, parentJobID: plan.parentJobID,
                                retryOf: plan.retryOf, directory: dir.path, results: log.path,
                                total: plan.items.count, sampleRate: decoder.sampleRate,
-                               mode: plan.mode.resolved(for: decoder, count: plan.items.count),
+                               sampling: plan.sampling, mode: plan.mode.resolved(for: decoder, count: plan.items.count),
                                order: plan.order, state: .queued)
         let header = JobHeader(created: Date().timeIntervalSince1970, submission: submission, status: status)
         try save(header)

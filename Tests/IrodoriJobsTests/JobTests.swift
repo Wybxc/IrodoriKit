@@ -346,7 +346,8 @@ func queuedModelsStayBoundAcrossSwitchesAndRetries() async throws {
 func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     let dir = try scratch()
     defer { try? FileManager.default.removeItem(at: dir) }
-    let config = try configuration(dir)
+    let file = try checkpoint(in: dir)
+    let config = try ServiceConfiguration(engine: .init(model: file, codec: dir), output: dir)
     let first = InferenceService(config) { _ in FakeSpeechEngine() }
     let request = Submission(items: [.init(text: "一"), .init(text: "hold"), .init(text: "三")], requestID: "resume")
     let job = try await first.submit(request)
@@ -364,6 +365,10 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     try tail.close()
     let resumed = try await next.status(.init(job.jobID))
     #expect(resumed.ready == 1)
+    #expect(job.sampling?.strategy == .grouped && job.sampling?.limit == 2)
+    #expect(resumed.sampling == job.sampling)
+    #expect(try JobPlan.read(jobID: job.jobID, output: dir).sampling == resumed.sampling)
+    #expect(other.sampling?.strategy == .independent && other.sampling?.limit == 1)
     while await engine.rendered.isEmpty { try Task.checkCancellation(); await Task.yield() }
     let stopped = try await next.cancel(job.jobID)
     #expect(stopped.state == .cancelled && stopped.ready == 1 && stopped.cancelled == 2)

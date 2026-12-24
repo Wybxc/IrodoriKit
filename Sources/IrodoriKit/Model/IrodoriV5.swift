@@ -223,7 +223,7 @@ extension IrodoriTTSModel {
             plain: plain)
     }
 
-    func sampleV5(_ group: SamplingBatch, seeds: [Int]) throws -> MLXArray {
+    func sampleV5(_ group: SamplingBatch, seeds: [Int], execution: inout SamplingExecution) throws -> MLXArray {
         typealias Branch = IrodoriV5Conditions.Branch
         let c = group.rows[0]
         let frames = group.frames
@@ -234,7 +234,7 @@ extension IrodoriTTSModel {
         let table = echoTtsPrecomputeFreqsCis(dim: model.headDim, end: positions.upperBound)
         let freqs = (cos: table.cos[positions], sin: table.sin[positions])
         if config.generator != .rf {
-            return try sampleDistilled(group, noise: noise, freqs: freqs)
+            return try sampleDistilled(group, noise: noise, freqs: freqs, execution: &execution)
         }
         let times = irodoriTSchedule(
             numSteps: s.numSteps, initScale: 0.999,
@@ -309,6 +309,7 @@ extension IrodoriTTSModel {
             let velocity = model.forwardWithConditions(
                 xT: repeatBatch(x.asType(dtype)), step: i, modulation: modulation,
                 freqs: freqs, mask: mask, kv: kv)
+            execution.recordForward(rows: velocity.dim(0))
             let full = velocity[0..<count]
             var guided = full
             for (j, pair) in guidance.enumerated() {

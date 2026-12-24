@@ -7,6 +7,7 @@
 - Inspect model conditioning support before loading weights with Swift `options.inspect().capabilities` or MCP `irodori_info` for a selected model. MeanFlow rejects a voice description inherited from a speaker just like an explicit one.
 - Recording jobs report unsupported conditioning as `invalid_item` and keep rendering valid takes. [Technical retries](Docs/Reference/RecordingJobs.md#retry-or-record-a-pickup) skip errors marked nonretryable. Submit corrected lines as pickups.
 
+- Jobs report the [sampling strategy](Docs/Internals/Scheduling.md#what-survives-a-restart) and per-clip execution counts. Long conditioning sequences can trigger independent sampling. Grouped recovery can change the output of a pending take even at a fixed seed.
 - The standard RF pipeline can sample two compatible lines together. Set [`--micro-batch 1`](Docs/Internals/Scheduling.md#which-lines-share-a-tensor) to keep per-line sampling. MLX kernel fusion and Core ML window selection can change samples at a fixed seed.
 - [Run v5 Small PDD4, PDD2 and MeanFlow](Docs/Models/Setup.md#run-a-distilled-model) with either decoder. The engine, CLI and MCP report the detected generator and step count. MeanFlow rejects Voice Design and accepts style and reference audio.
 - Check [LoRA transfer results](Docs/Performance/Distilled.md#voice-transfer) before switching generators in a production script.

@@ -119,6 +119,32 @@ public struct StageInterval: Codable, Sendable {
     }
 }
 
+extension EngineOptions {
+    package func samplingLimit(generator: GeneratorKind, mode: BatchMode) -> Int {
+        guard mode == .pipeline else { return 1 }
+        return microBatchSize ?? (generator == .rf && decoder == .standard ? 2 : 1)
+    }
+}
+
+/// One successful sampler invocation. Group members share these counters.
+public struct SamplingExecution: Codable, Sendable {
+    public let requestedRows, actualRows: Int
+    public internal(set) var forwardCalls = 0
+    public internal(set) var peakBranches = 0
+
+    mutating func recordForward(rows: Int) {
+        forwardCalls += 1
+        peakBranches = max(peakBranches, rows / actualRows)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case requestedRows = "requested_rows"
+        case actualRows = "actual_rows"
+        case forwardCalls = "forward_calls"
+        case peakBranches = "peak_branches"
+    }
+}
+
 public struct InferenceMetrics: Codable, Sendable {
     public let prepare: StageInterval
     public let adapter: StageInterval
@@ -128,6 +154,7 @@ public struct InferenceMetrics: Codable, Sendable {
     public let decode: StageInterval
     public let frames: Int
     public let precision: String
+    public internal(set) var sampling: SamplingExecution?
 }
 
 public struct Speech: Sendable {

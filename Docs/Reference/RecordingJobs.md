@@ -100,6 +100,10 @@ The manifest includes `job_id`, optional request and lineage IDs, `state`, `tota
 
 Use only a ready event to identify a usable file. Keep the full job directory and its output root in place because paths can be absolute. Treat `state.json`, locks, temporary files and key digests as private writer state. Use the status API for live counts. Old jobs are retained until you manage the files yourself.
 
+Starting with 0.5.0, a recognized model's plan, receipt and status include `sampling`, for example `{"strategy":"grouped","limit":2}`. This records the permitted row count for the original job. A serial job or a limit of one means `independent`. A grouped job can still render individual rows. A restart skips committed takes, so a fixed seed can give different results for remaining takes. For neighbour-independent sampling, set `--micro-batch 1` before submission. See [scheduling](../Internals/Scheduling.md#what-survives-a-restart).
+
+Each clip's `metrics.sampling` records the candidate group size (`requested_rows`), rows actually sampled together (`actual_rows`), DiT calls (`forward_calls`) and peak number of branches including the full condition (`peak_branches`). Counts describe the successful call and exclude failed attempts. Members of one group share the counts. To estimate batching coverage, count clips with `actual_rows > 1`. Older files can omit sampling fields.
+
 With `analyze: true`, the metrics file adds `analysis.quiet_ranges` and `analysis.characters_per_second`. Quiet ranges use 10 ms windows below −40 dBFS for at least 150 ms. `start_frame` is inclusive and `end_frame` exclusive. The rate counts normalized characters excluding tags, punctuation and whitespace over the complete clip. These are editing hints without speech recognition or word alignment.
 
 ## Select clips across rounds

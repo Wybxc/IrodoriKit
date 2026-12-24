@@ -84,7 +84,7 @@ Use a stable `request_id` (1–128 UTF-8 bytes) for [idempotent submission](../R
 
 To recover a lost receipt, repeat the original input and `request_id`. Replays can return an existing job even when its model or voice files are missing. A different input under the same key raises a conflict. Use a fresh key to record with changed assets or defaults.
 
-A plain call returns a compact receipt. Save `job_id`. The receipt contains `model_id`, `model_revision`, `state`, counts, `mode`, `order`, `sample_rate`, `directory` and `results`. Even a replay with ready files can have an empty `events` array.
+A plain call returns a compact receipt. On 0.5.0, check [sampling.strategy and sampling.limit](../Reference/RecordingJobs.md#files-and-manifest) for the job’s grouping policy. Save `job_id`. The receipt contains `model_id`, `model_revision`, `state`, counts, `mode`, `order`, `sample_rate`, `directory` and `results`. Even a replay with ready files can have an empty `events` array.
 
 ### irodori_status
 
