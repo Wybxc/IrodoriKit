@@ -27,31 +27,54 @@ private actor Sampler {
     }
 
     func generate(_ input: Prepared) throws -> Latent {
+        try generateGroup([input])[0]
+    }
+
+    func generateGroup(_ inputs: [Prepared]) throws -> [Latent] {
         try Task.checkCancellation()
-        let request = input.request
         let start = ProcessInfo.processInfo.systemUptime
-        try network.select(request.adapter.flatMap { options.adapters[$0] })
+        try network.select(inputs[0].request.adapter.flatMap { options.adapters[$0] })
         let adapter = StageInterval(from: start)
-        let c = network.v5Conditions(input)
-        eval([c.text, c.speaker, c.voice, c.style, c.plain].compactMap { $0 })
+        let conditions = inputs.map(network.v5Conditions)
+        eval(conditions.flatMap { c in [c.text, c.speaker, c.voice, c.style, c.plain].compactMap { $0 } })
         let encode = StageInterval(from: adapter.end)
-        let length = try network.v5TargetLength(c, seconds: request.seconds, continuing: false)
+        let lengths = try zip(conditions, inputs).map { c, input in
+            try network.v5TargetLength(c, seconds: input.request.seconds, continuing: false)
+        }
         let duration = StageInterval(from: encode.end)
-        let latent = try network.sampleV5(c, frames: length.frames, seed: request.seed ?? 0)
-        var samples = length.samples
+        let frames = lengths.map(\.frames)
+        let seeds = inputs.map { $0.request.seed ?? 0 }
+        let latents: [MLXArray]
+        if canPack(frames, request: inputs[0].request) {
+            let group = SamplingBatch(conditions, lengths: frames)
+            let batch = try network.sampleV5(group, seeds: seeds)
+            latents = frames.indices.map { batch[$0, 0..<frames[$0]] }
+        } else {
+            // A predicted duration may be much longer than its neighbours.
+            // Reuse the conditions, but never pad a small row to an unbounded size.
+            latents = try inputs.indices.map { i in
+                try network.sampleV5(SamplingBatch([conditions[i]], lengths: [frames[i]]), seeds: [seeds[i]])[0]
+            }
+        }
+        let sample = StageInterval(from: duration.end)
         let s = config.sampler
-        if s.trimTail, request.seconds == nil {
-            let end = irodoriFindSilencePoint(latent[0], windowSize: s.tailWindowSize,
-                                             stdThreshold: s.tailStdThreshold, meanThreshold: s.tailMeanThreshold)
-            if end > 0 { samples = min(samples, end * config.audioDownsampleFactor) }
+        return try inputs.indices.map { i in
+            let input = inputs[i], length = lengths[i]
+            let latent = latents[i]
+            var samples = length.samples
+            if s.trimTail, input.request.seconds == nil {
+                let end = irodoriFindSilencePoint(latent, windowSize: s.tailWindowSize,
+                    stdThreshold: s.tailStdThreshold, meanThreshold: s.tailMeanThreshold)
+                if end > 0 { samples = min(samples, end * config.audioDownsampleFactor) }
+            }
+            let values = latent.asArray(Float.self)
+            guard values.count == length.frames * 32, values.allSatisfy(\.isFinite) else {
+                throw IrodoriTTSError.generation("Invalid sampled latent")
+            }
+            return Latent(id: input.request.id, normalizedText: input.normalizedText, values: values,
+                          samples48k: samples, prepare: input.interval, adapter: adapter, encode: encode,
+                          duration: duration, sample: sample, precision: precision)
         }
-        let values = latent.asArray(Float.self)
-        guard values.count == length.frames * 32, values.allSatisfy(\.isFinite) else {
-            throw IrodoriTTSError.generation("Invalid sampled latent")
-        }
-        return Latent(id: request.id, normalizedText: input.normalizedText, values: values, samples48k: samples,
-                      prepare: input.interval, adapter: adapter, encode: encode, duration: duration,
-                      sample: StageInterval(from: duration.end), precision: precision)
     }
 }
 
@@ -107,6 +130,9 @@ public final class IrodoriEngine: Sendable {
     private let decoder: Decoder
 
     public init(_ options: EngineOptions) async throws {
+        if let width = options.microBatchSize, !(1...8).contains(width) {
+            throw IrodoriTTSError.generation("Use a micro-batch size from 1 through 8")
+        }
         self.options = options
         guard FileManager.default.isReadableFile(atPath: options.checkpointFile.path) else {
             throw IrodoriTTSError.weights("Missing or unreadable checkpoint at \(options.checkpointFile.path)")
@@ -180,36 +206,93 @@ public final class IrodoriEngine: Sendable {
 
     private func pipeline(_ requests: [SpeechRequest],
                           emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
-        guard let first = requests.first else { return }
-        var input = try await capture { try await self.frontend.prepare(first) }
-        var pending: Result<Latent, Error>?
-        for i in requests.indices {
-            // At most one next input and one previous latent are outstanding.
-            // Keep failed stages in their own slot so the neighbours still finish.
-            let prior = pending
-            async let delivered: Void = deliver(prior, at: i - 1, emit: emit)
-            async let ahead = prepareNext(requests, at: i + 1)
-            pending = try await capture { try await self.sampler.generate(input.get()) }
+        let width = options.microBatchSize ?? (generator == .rf && options.decoder == .standard ? 2 : 1)
+        let groups = microBatchRanges(requests, limit: width)
+        guard let first = groups.first else { return }
+        var inputs = try await prepare(requests[first])
+        var pending: [Slot] = []
+        for (index, range) in groups.enumerated() {
+            try Task.checkCancellation()
+            let previous = pending
+            let next = index + 1 < groups.count ? requests[groups[index + 1]] : requests[0..<0]
+            async let delivered: Void = deliver(previous, at: range.lowerBound - previous.count, emit: emit)
+            async let ahead = prepare(next)
+            pending = try await sampleGroup(inputs)
             try await delivered
-            if let next = try await ahead { input = next }
+            inputs = try await ahead
         }
-        try await deliver(pending, at: requests.count - 1, emit: emit)
+        try await deliver(pending, at: requests.count - pending.count, emit: emit)
     }
 
-    private func prepareNext(_ requests: [SpeechRequest], at index: Int) async throws -> Result<Prepared, Error>? {
-        guard index < requests.count else { return nil }
-        return try await capture { try await self.frontend.prepare(requests[index]) }
+    private typealias Slot = Result<Latent, Error>
+
+    private func prepare(_ requests: ArraySlice<SpeechRequest>) async throws -> [Result<Prepared, Error>] {
+        var prepared: [Result<Prepared, Error>] = []
+        for request in requests {
+            prepared.append(try await capture { try await self.frontend.prepare(request) })
+        }
+        return prepared
     }
 
-    private func deliver(_ latent: Result<Latent, Error>?, at index: Int,
-                         emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
-        guard let latent else { return }
-        let result = try await capture { try await self.decoder.render(latent.get()) }
-        try Task.checkCancellation()
-        try await emit(index, result)
+    private func sampleGroup(_ prepared: [Result<Prepared, Error>]) async throws -> [Slot] {
+        let inputs = prepared.compactMap { try? $0.get() }
+        if inputs.count == prepared.count && inputs.count > 1,
+           inputs.dropFirst().allSatisfy({ $0.compatible(with: inputs[0]) }) {
+            do {
+                return try await sampler.generateGroup(inputs).map(Slot.success)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // Retry independently to attribute failures to the right line.
+            }
+        }
+        var slots: [Slot] = []
+        for input in prepared {
+            slots.append(try await capture { try await self.sampler.generate(input.get()) })
+        }
+        return slots
+    }
+
+    private func deliver(_ slots: [Slot], at start: Int,
+                              emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
+        for (i, slot) in slots.enumerated() {
+            let result = try await capture { try await self.decoder.render(slot.get()) }
+            try Task.checkCancellation()
+            try await emit(start + i, result)
+        }
     }
 
     package static func releaseCachedMemory() {
         MLX.Memory.clearCache()
     }
+}
+
+/// Bound padded work and memory including text, speaker, style and tag CFG replicas.
+private func canPack(_ frames: [Int], request: SpeechRequest) -> Bool {
+    guard frames.count > 1 else { return true }
+    let branches = 3 + (request.reference == nil && request.voice == nil ? 0 : 1) + (request.style == nil ? 0 : 1)
+    let longest = frames.max()!
+    return longest * 4 <= frames.min()! * 5 && longest * frames.count * branches <= 3200
+}
+
+/// Group adjacent lines only. Predicted durations are checked again inside the sampler.
+func microBatchRanges(_ requests: [SpeechRequest], limit: Int) -> [Range<Int>] {
+    var groups: [Range<Int>] = []
+    var start = 0
+    while start < requests.count {
+        let first = requests[start]
+        var end = start + 1
+        while end < min(start + limit, requests.count) {
+            let next = requests[end]
+            guard next.adapter == first.adapter, (first.seconds == nil) == (next.seconds == nil) else { break }
+            if first.seconds != nil {
+                let frames = requests[start...end].compactMap { $0.seconds.map { Int(ceil($0 * 25)) } }
+                if !canPack(frames, request: first) { break }
+            }
+            end += 1
+        }
+        groups.append(start..<end)
+        start = end
+    }
+    return groups
 }

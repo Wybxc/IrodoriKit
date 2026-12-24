@@ -53,6 +53,10 @@ struct IrodoriV5Conditions {
 
     // Keep both transcripts in the context cache. Each CFG row selects just one
     // through its mask, including when removing the tags changes token count.
+    var contextLength: Int {
+        [text, speaker, voice, style, prefix, plain].compactMap { $0?.dim(1) }.reduce(0, +)
+    }
+
     func mask(dropping drop: Branch?) -> MLXArray {
         var flags = [Bool]()
         for (branch, state) in zip(Branch.allCases, [text, speaker, voice, style, prefix, plain]) {
@@ -100,6 +104,12 @@ struct Prepared: Sendable {
     let style: [Int32]?
     let reference: [Float]?
     let interval: StageInterval
+
+    func compatible(with first: Prepared) -> Bool {
+        request.adapter == first.request.adapter && (plain == nil) == (first.plain == nil)
+            && (reference == nil) == (first.reference == nil) && (voice == nil) == (first.voice == nil)
+            && (style == nil) == (first.style == nil)
+    }
 }
 
 /// CPU-only work, including the optional reference codec, may run ahead by one utterance.
@@ -216,19 +226,18 @@ extension IrodoriTTSModel {
             plain: plain)
     }
 
-    func sampleV5(
-        _ c: IrodoriV5Conditions, frames: Int, seed: Int,
-        initialNoise: MLXArray? = nil, sampler: IrodoriSamplerConfig? = nil
-    ) throws -> MLXArray {
+    func sampleV5(_ group: SamplingBatch, seeds: [Int]) throws -> MLXArray {
         typealias Branch = IrodoriV5Conditions.Branch
-        let s = sampler ?? config.sampler
-        let noise = initialNoise ?? MLXRandom.normal(
-            [1, frames, config.dit.latentDim], key: MLXRandom.key(UInt64(bitPattern: Int64(seed))))
+        let c = group.rows[0]
+        let frames = group.frames
+        let count = group.rows.count
+        let s = config.sampler
+        let noise = group.noise(seeds: seeds, channels: config.dit.latentDim)
         let positions = c.start..<(c.start + frames)
         let table = echoTtsPrecomputeFreqsCis(dim: model.headDim, end: positions.upperBound)
         let freqs = (cos: table.cos[positions], sin: table.sin[positions])
         if config.generator != .rf {
-            return try sampleDistilled(c, noise: noise, frames: frames, freqs: freqs)
+            return try sampleDistilled(group, noise: noise, freqs: freqs)
         }
         let times = irodoriTSchedule(
             numSteps: s.numSteps, initScale: 0.999,
@@ -274,7 +283,9 @@ extension IrodoriTTSModel {
             let branches = guidance.map { $0.0 }
             let batch = branches.count + 1
             func repeatBatch(_ a: MLXArray) -> MLXArray {
-                broadcast(a, to: [batch] + Array(a.shape.dropFirst()))
+                if batch == 1 { return a }
+                if count == 1 { return broadcast(a, to: [batch] + Array(a.shape.dropFirst())) }
+                return concatenated(Array(repeating: a, count: batch), axis: 0)
             }
             let mask: MLXArray
             let kv: [IrodoriKVCache]
@@ -290,22 +301,21 @@ extension IrodoriTTSModel {
             } else {
                 if cache.isEmpty || !useCache {
                     cache = try model.blocks.enumerated().map { layer, block in
-                        try c.project(block.attention, patchSize: config.dit.prefixPatchSize,
+                        try group.project(block.attention, patchSize: config.dit.prefixPatchSize,
                                       speakerScale: layer < (s.speakerKvMaxLayers ?? Int.max) ? scale : nil)
                     }
                 }
-                let contexts = concatenated([c.mask(dropping: nil)] + branches.map { c.mask(dropping: $0) }, axis: 0)
-                mask = irodoriAttentionMask(contexts, frames: frames, dtype: dtype)
+                mask = group.mask(branches: branches, dtype: dtype)
                 kv = cache.map { (repeatBatch($0.keys.asType(dtype)), repeatBatch($0.values.asType(dtype))) }
                 if useCache { packs[branches] = (mask, kv) }
             }
             let velocity = model.forwardWithConditions(
                 xT: repeatBatch(x.asType(dtype)), step: i, modulation: modulation,
                 freqs: freqs, mask: mask, kv: kv)
-            let full = velocity[0..<1]
+            let full = velocity[0..<count]
             var guided = full
             for (j, pair) in guidance.enumerated() {
-                guided = guided + pair.1 * (full - velocity[(j + 1)..<(j + 2)])
+                guided = guided + pair.1 * (full - velocity[((j + 1) * count)..<((j + 2) * count)])
             }
             if let k = s.rescaleK, let sigma = s.rescaleSigma {
                 guided = irodoriTemporalScoreRescale(vPred: guided, xT: x, t: t, rescaleK: k, rescaleSigma: sigma)

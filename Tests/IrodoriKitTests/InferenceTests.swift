@@ -10,6 +10,16 @@ import Testing
     #expect(BatchMode.serial.resolved(for: .standard, count: 2) == .serial)
 }
 
+@Test func compatibleRunsRespectOrderAndPaddingBudget() {
+    let a = SpeechRequest(text: "あ", seconds: 4)
+    let b = SpeechRequest(text: "い", seconds: 5)
+    let other = SpeechRequest(text: "う", adapter: "B", seconds: 5)
+    let long = SpeechRequest(text: "え", seconds: 30)
+    let predicted = SpeechRequest(text: "お")
+    let script = [a, b, other, long, long, predicted, predicted, a]
+    #expect(microBatchRanges(script, limit: 4) == [0..<2, 2..<3, 3..<4, 4..<5, 5..<7, 7..<8])
+}
+
 private actor Collector {
     var clips = [Speech]()
     func record(_ index: Int, _ speech: Speech) {
@@ -36,9 +46,10 @@ func localInference() async throws {
     }
     let dtype = env["IRODORI_DTYPE"].flatMap(WeightDType.init(rawValue:))
     let checkpoint = env["IRODORI_CHECKPOINT"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: precision)
-    let options = EngineOptions(
+    var options = EngineOptions(
         model: checkpoint, codec: root.appending(path: decoder.rawValue),
         decoder: decoder, adapters: adapters, dtype: dtype)
+    options.microBatchSize = 2
     let report = options.inspect()
     #expect(report.precision == precision)
     let engine = try await IrodoriEngine(options)
@@ -68,6 +79,26 @@ func localInference() async throws {
         return try await engine.synthesize(plain)
     }
     await #expect(throws: CancellationError.self) { try await cancelled.value }
+
+    var pair = [plain, SpeechRequest(text: "駅まで一緒に行きましょうか。", id: "second", seed: 7, seconds: 2.5)]
+    for i in pair.indices {
+        pair[i].adapter = adapters.keys.sorted().first
+        pair[i].style = i == 0 ? "明るく" : "少しゆっくり話す"
+    }
+    let reference = Collector(), grouped = Collector()
+    try await engine.batch(pair, mode: .serial) { i, s in await reference.record(i, s) }
+    try await engine.batch(pair, mode: .pipeline) { i, s in await grouped.record(i, s) }
+    let single = await reference.clips, combined = await grouped.clips
+    try #require(combined.count == 2 && single.count == 2)
+    #expect(combined[0].metrics.sample.start == combined[1].metrics.sample.start)
+    for (x, y) in zip(single, combined) {
+        try #require(x.id == y.id && x.samples.count == y.samples.count)
+        let dot = zip(x.samples, y.samples).reduce(0.0) { $0 + Double($1.0 * $1.1) }
+        let xx = x.samples.reduce(0.0) { $0 + Double($1 * $1) }
+        let yy = y.samples.reduce(0.0) { $0 + Double($1 * $1) }
+        let similarity = dot / sqrt(xx * yy)
+        #expect(similarity > 0.98)
+    }
 
     let serial = Collector()
     let pipeline = Collector()

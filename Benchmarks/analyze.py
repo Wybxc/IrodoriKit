@@ -30,7 +30,9 @@ def summarize(trial, power):
     offset = wall - trial["uptime"]
     hops = [(s["decode"]["start"] + offset, s["decode"]["end"] + offset) for s in stages]
     gpu = [(s["encode"]["start"] + offset, s["sample"]["end"] + offset) for s in stages]
-    overlap = sum(window(d, g) for d, g in zip(hops, gpu[1:]))
+    # A DiT micro-batch shares a single device interval across all its rows.
+    gpu = list(dict.fromkeys(gpu))
+    overlap = sum(window(d, g) for d in hops for g in gpu)
     row = dict(precision=stages[0]["precision"], decoder=trial["decoder"], pair=trial["pair"],
                mode=trial["mode"], count=len(stages), elapsed_s=elapsed, audio_s=trial["audioSeconds"],
                rtf=elapsed / trial["audioSeconds"], overlap_ms=1000*overlap,
@@ -39,7 +41,7 @@ def summarize(trial, power):
         row[key+"_ms"] = mean(duration(s[key]) for s in stages)*1000
     # Compute the time on the critical path of a batch. In the common
     # sampler-bound case, elapsed = MLX + final decode + remaining gaps.
-    mlx = [s["sample"]["end"] - s["encode"]["start"] for s in stages]
+    mlx = [end - start for start, end in gpu]
     decode = [duration(s["decode"]) for s in stages]
     row.update(mlx_total_ms=1000*sum(mlx), mlx_first_ms=1000*mlx[0],
                mlx_last_ms=1000*mlx[-1], last_decode_ms=1000*decode[-1],

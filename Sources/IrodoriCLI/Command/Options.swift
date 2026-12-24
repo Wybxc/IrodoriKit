@@ -40,6 +40,7 @@ package struct Options: Sendable {
     --default-model ID     Use this ID when a request omits model_id
     --tokenizer DIR        Override the tokenizer/ directory
     --dtype fp16|fp32      Cast floating weights at load time (default preserves FP16 or FP32)
+    --micro-batch N        Pipeline sampler row limit (1–8, 1 disables grouping)
     --decoder standard|fast  Core ML 48 kHz (default) or 24 kHz
     --codec DIR            Explicit Core ML decoder folder
     --adapter NAME=DIR     Register a PEFT directory (repeatable)
@@ -66,7 +67,7 @@ package struct Options: Sendable {
     package init(_ args: [String], extra: Set<String> = [], inspectInstallation: Bool = false) throws {
         let common: Set<String> = ["models", "default-model", "decoder", "codec", "output", "mode",
                                    "speakers", "plans", "decoder-revision", "tokenizer-revision",
-                                   "reference-cache", "encoder-revision", "encoder", "tokenizer", "dtype"]
+                                   "reference-cache", "encoder-revision", "encoder", "tokenizer", "dtype", "micro-batch"]
         var values = [String: String]()
         var adapters = [String: URL]()
         var references = [String: URL]()
@@ -155,7 +156,7 @@ package struct Options: Sendable {
         let plans = values["plans"].map { URL(fileURLWithPath: $0, isDirectory: true) }
         output = values["output"].map { URL(fileURLWithPath: $0) }
             ?? CommandPaths.home.appending(path: "artifacts")
-        let engine = EngineOptions(
+        var engine = EngineOptions(
             model: root,
             codec: values["codec"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: decoder.rawValue),
             decoder: decoder, adapters: adapters, references: references,
@@ -164,6 +165,10 @@ package struct Options: Sendable {
             referenceCache: values["reference-cache"].map { URL(fileURLWithPath: $0) },
             referenceEncoderRevision: values["encoder-revision"] ?? (values["encoder"] == nil ? "v0.1.0" : "local"),
             tokenizer: values["tokenizer"].map { URL(fileURLWithPath: $0) }, dtype: dtype)
+        if let raw = values["micro-batch"] {
+            guard let limit = Int(raw), (1...8).contains(limit) else { throw Usage("Use --micro-batch 1...8") }
+            engine.microBatchSize = limit
+        }
         let base = try ServiceConfiguration(
             engine: engine, output: output, mode: policy, speakers: speakers, plans: plans,
             precision: "unknown",

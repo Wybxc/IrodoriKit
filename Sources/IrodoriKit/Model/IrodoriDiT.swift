@@ -15,8 +15,10 @@ typealias IrodoriKVCache = (keys: MLXArray, values: MLXArray)
 
 /// A query-independent additive mask shared by every layer and timestep
 /// with the same classifier-free guidance branches.
-func irodoriAttentionMask(_ contexts: MLXArray, frames: Int, dtype: DType) -> MLXArray {
-    let framesMask = MLXArray.ones([contexts.dim(0), frames], dtype: .bool)
+func irodoriAttentionMask(_ contexts: MLXArray, frames: Int, dtype: DType, lengths: [Int]? = nil) -> MLXArray {
+    let framesMask = lengths.map {
+        MLX.arange(frames) .< MLXArray($0.map(Int32.init)).reshaped(-1, 1)
+    } ?? MLXArray.ones([contexts.dim(0), frames], dtype: .bool)
     let valid = concatenated([framesMask, contexts], axis: 1)
     let bias = MLX.where(valid, MLXArray(Float.zero), MLXArray(-Float.infinity))
     return bias.asType(dtype).expandedDimensions(axes: [1, 2])

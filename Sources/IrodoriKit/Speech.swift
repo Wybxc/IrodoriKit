@@ -79,6 +79,8 @@ public struct EngineOptions: Sendable {
     public var tokenizer: URL?
     /// Preserve the checkpoint precision by default.
     public var dtype: WeightDType?
+    /// Maximum compatible rows in a pipelined DiT call. Set to 1 for per-line sampling.
+    public var microBatchSize: Int?
     public var decoder: AudioDecoder
     public var codec: URL
     public var adapters: [String: URL]
