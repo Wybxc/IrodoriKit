@@ -202,6 +202,7 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
             aliases["tokenizer"] = tokenizer.standardizedFileURL.path
         }
         aliases["codec"] = engine.codec.standardizedFileURL.path
+        if engine.gpuDecodeFraction > 0 { aliases["gpu-decode"] = String(engine.gpuDecodeFraction) }
         if let width = engine.microBatchSize { aliases["micro-batch"] = String(width) }
         for line in lines {
             let speaker = line.speaker.flatMap { options.speakers[$0] }

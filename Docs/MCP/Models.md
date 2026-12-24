@@ -51,6 +51,8 @@ A directory containing `model.safetensors` works too. The optional `revision` de
 
 Registration checks the checkpoint header and required [tokenizer](../Models/CustomModels.md#choose-a-tokenizer) and [decoder](../Models/Setup.md) files. It uses the service's decoder, dtype override and voice aliases. You can start a server with just `irodori-mcp --codec /absolute/path/to/decoder`. Registration never downloads files or loads an engine. Full weight validation happens at first use.
 
+On main, set `--gpu-decode` **when launching the server**. All registered models share this setting. For example, use `irodori-mcp --codec "$OPT" --gpu-decode 0.40` for an M5 Pro serving MF and PDD batches with [optimized graphs](../Models/Setup.md#optimize-the-standard-decoder-locally). Leave it at zero for RF pipelines, mixed RF workloads or an unmeasured Mac. Read `service.gpu_decode_fraction` in `irodori_info`. Changing the setting requires a restart and can invalidate unfinished jobs.
+
 The result has the same shape as `irodori_info` for one ID. A new registration is cold. These are selected fields from an example response.
 
 ```json

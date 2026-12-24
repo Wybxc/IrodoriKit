@@ -42,6 +42,7 @@ public struct ServiceState: Codable, Sendable {
     public let adapters, references, speakers: [String]
     public let speakerVersions: [String: String]
     public let decoder: String
+    public let gpuDecodeFraction: Double
     public let sampleRate: Int
     public let mode: BatchMode
     public let maxJobItems: Int
@@ -53,6 +54,7 @@ public struct ServiceState: Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case loadedModelID = "loaded_model_id", loadingModelID = "loading_model_id"
         case adapters, references, speakers, decoder, sampleRate, mode, jobs, plans, busy
+        case gpuDecodeFraction = "gpu_decode_fraction"
         case speakerVersions = "speaker_versions"
         case maxJobItems = "max_job_items"
         case jobStoreBusy = "job_store_busy"
@@ -121,7 +123,8 @@ public actor InferenceService {
             loadedModelID: resident?.id, loadingModelID: loadingID,
             adapters: options.engine.adapters.keys.sorted(), references: options.engine.references.keys.sorted(),
             speakers: options.speakers.keys.sorted(), speakerVersions: options.speakerVersions,
-            decoder: options.engine.decoder.rawValue, sampleRate: options.engine.decoder.sampleRate,
+            decoder: options.engine.decoder.rawValue, gpuDecodeFraction: options.engine.gpuDecodeFraction,
+            sampleRate: options.engine.decoder.sampleRate,
             mode: options.mode, maxJobItems: Plans.maxItems, jobs: true, plans: options.plans != nil,
             busy: inline || active != nil, jobStoreBusy: storeBusy, idleSeconds: options.idleSeconds,
             queueLimit: options.queueLimit, activeJobID: active, queuedJobIDs: queue.map(\.id),

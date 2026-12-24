@@ -13,6 +13,10 @@ func setupSummary(_ options: ServiceConfiguration, _ report: AssetReport) -> Str
         "Decoder      \(codec.folder(in: engine.codec).path) (\(engine.decoder.sampleRate) Hz)",
         "Output       \(options.output.path)",
     ]
+    if engine.decoder == .standard {
+        let width = codec.hasSmallStage3(in: codec.folder(in: engine.codec)) ? 576 : 1536
+        lines.append("Stage 3      ANE window \(width), GPU target \(engine.gpuDecodeFraction.formatted(.percent))")
+    }
     if let root = engine.referenceEncoder { lines.append("Encoder      \(CodecAssets.reference.folder(in: root).path)") }
     if let profile = report.profile {
         lines.append("Generator    \(profile.generator.rawValue) (\(profile.samplingSteps) steps)")

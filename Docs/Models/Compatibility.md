@@ -58,6 +58,8 @@ The [CLI](../CLI/Reference.md#model-selection) uses `--model-id` to select a nam
 
 The standard decoder uses the compiled graphs `decoder_stage_0`, `decoder-stage1`, `decoder_stage_2_2d_fixed_w128`, `decoder_stage_2_2d_fixed_w768` and `decoder_stage_3_2d_fixed_w1536`. The upstream 768-wide graph can share weights with the 128-wide graph. Both direct loading and local preparation handle this layout. Keep the entire selected graph folders, including their weights.
 
+On main, the [optimized directory](Setup.md#optimize-the-standard-decoder-locally) adds `decoder_stage_3_2d_fixed_w576.mlmodelc`. The standard decoder automatically uses it for the Neural Engine path when present. Keep the 1536 graph for the optional GPU path. The five-graph layout still works and uses width 1536 on both paths.
+
 Fast decoding includes an inverse FFT. On tested M4 and M5 Pro systems Core ML returned complete audio while reporting an ANE compilation error. [Actual placement remains unconfirmed](../Performance/Pipeline.md). Check output frames and the process exit status.
 
 ## Adapters

@@ -7,6 +7,7 @@ struct Trial: Encodable {
     let pair: Int
     let mode: BatchMode
     let decoder: AudioDecoder
+    let gpuDecodeFraction: Double
     let startEpoch, uptime, elapsed, audioSeconds: Double
     let stages: [InferenceMetrics]
 }
@@ -28,6 +29,7 @@ func trial(_ engine: IrodoriEngine, _ items: [SpeechRequest], _ pair: Int, _ mod
     let schedule = try await engine.batch(items, mode: mode) { _, clip in await metrics.record(clip) }
     let elapsed = ProcessInfo.processInfo.systemUptime - start
     let result = await Trial(pair: pair, mode: schedule, decoder: engine.options.decoder,
+                             gpuDecodeFraction: engine.options.gpuDecodeFraction,
                              startEpoch: epoch, uptime: start, elapsed: elapsed,
                              audioSeconds: metrics.seconds, stages: metrics.stages)
     var line = try JSONEncoder().encode(result)

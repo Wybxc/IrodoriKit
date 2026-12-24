@@ -49,7 +49,7 @@ On main, model profiles group the family, sampler, step count and input capabili
 | Engine | `loaded_model_id` and `loading_model_id`, each nullable, plus `busy` |
 | Work | Optional `active_job_id`, arrays `queued_job_ids` and `blocked_job_ids`, `job_store_busy` |
 | Available voices | `adapters`, `references`, `speakers`, `speaker_versions` |
-| Rendering | `decoder`, `sampleRate`, `mode` |
+| Rendering | `decoder`, `sampleRate`, `mode`, [`gpu_decode_fraction`](Models.md#register-a-path) (server target, 0–1) |
 | Limits | `maxBatch`, `max_job_items`, `queue_limit`, `idle_seconds` |
 | Connection and capabilities | `connection` (`stdio` or `unix`), `jobs` and `plans`. The last indicates support for named input files. |
 

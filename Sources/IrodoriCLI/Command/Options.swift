@@ -42,6 +42,10 @@ package struct Options: Sendable {
     --dtype fp16|fp32      Cast floating weights at load time (default preserves FP16 or FP32)
     --micro-batch N        Pipeline sampler row limit (1–8, 1 disables grouping)
     --decoder standard|fast  Core ML 48 kHz (default) or 24 kHz
+    --gpu-decode FRACTION  Standard Stage 3 GPU share, 0...1 (default 0, rounded to tiles)
+                           Optimized graphs, 4–5 s lines: serial M4 0.17, M5 Pro 0.40.
+                           Pipeline: RF 0. MF/PDD on M5 Pro 0.40, M4 start at 0.
+                           Leave at 0 on untested chips. Shared servers set this at startup.
     --codec DIR            Explicit Core ML decoder folder
     --adapter NAME=DIR     Register a PEFT directory (repeatable)
     --reference NAME=FILE  Register a 48 kHz recording (repeatable)
@@ -67,7 +71,7 @@ package struct Options: Sendable {
     package init(_ args: [String], extra: Set<String> = [], inspectInstallation: Bool = false) throws {
         let common: Set<String> = ["models", "default-model", "decoder", "codec", "output", "mode",
                                    "speakers", "plans", "decoder-revision", "tokenizer-revision",
-                                   "reference-cache", "encoder-revision", "encoder", "tokenizer", "dtype", "micro-batch"]
+                                   "reference-cache", "encoder-revision", "encoder", "tokenizer", "dtype", "micro-batch", "gpu-decode"]
         var values = [String: String]()
         var adapters = [String: URL]()
         var references = [String: URL]()
@@ -160,6 +164,13 @@ package struct Options: Sendable {
             referenceCache: values["reference-cache"].map { URL(fileURLWithPath: $0) },
             referenceEncoderRevision: values["encoder-revision"] ?? (values["encoder"] == nil ? "v0.1.0" : "local"),
             tokenizer: values["tokenizer"].map { URL(fileURLWithPath: $0) }, dtype: dtype)
+        if let raw = values["gpu-decode"] {
+            guard let fraction = Double(raw), (0...1).contains(fraction),
+                  decoder == .standard || fraction == 0 else {
+                throw Usage("Use --gpu-decode 0...1 (e.g. 0.40 for 40%) with --decoder standard only")
+            }
+            engine.gpuDecodeFraction = fraction
+        }
         if let raw = values["micro-batch"] {
             guard let limit = Int(raw), (1...8).contains(limit) else { throw Usage("Use --micro-batch 1...8") }
             engine.microBatchSize = limit

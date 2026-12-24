@@ -54,6 +54,8 @@ A predicted duration can be trimmed at a detected silent tail when configured. T
 
 [CodecAssets](../../Sources/IrodoriKit/Codec/CodecAssets.swift) handles snapshots that share the two stage 2 weight files. Direct loading can materialize the wide graph in temporary storage on first use. Local preparation can instead copy the complete graph set ahead of time. Core ML chooses actual placement within the allowed devices. [Placement estimates](../Performance/Pipeline.md#what-could-explain-longer-stage-times) alone cannot prove ANE execution.
 
+With the [optimized graphs](../Models/Setup.md#optimize-the-standard-decoder-locally), a stride *s* transposed convolution with a 2*s* kernel becomes a two-tap ordinary convolution with *s* output phases per channel. Interleaving and cropping restores the original sample positions. Stage 3 runs 576-wide ANE windows. An optional GPU worker processes a suffix in parallel using its own model, provider and 1536-wide buffer. Both read the whole Stage 2 signal for 10 positions of context on each internal side. They join synchronously in sample order before the decoder actor can reuse either buffer. The GPU worker allows CPU and GPU. Other FP16 windows allow CPU and ANE.
+
 The decoder converts the 48 kHz target sample count to the output rate, checks finite PCM and removes excess samples. The resulting `Speech` carries complete audio, normalized text and stage timings. WAV encoding and file publication happen outside the sampler.
 
 [Architecture](Architecture.md) · [Scheduling](Scheduling.md) · [Performance](../Performance/README.md)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- [Optimize the local 48 kHz decoder](Docs/Models/Setup.md#optimize-the-standard-decoder-locally) for smaller ANE windows and polyphase convolutions. Optional `--gpu-decode` splits the final stage across devices. The default is zero. Keep the same graph folder and fraction for job recovery. Floating-point results can differ.
+
 - **Breaking** — Swift exposes `engine.profile` and optional `report.profile`. CLI and MCP inventory entries use `profile`, and detailed replies use `assets.profile`. These replace flat model version, generator and step fields. Removed `supportsVoiceDesign` / `supports_voice_design`. Check [capabilities for each input](Docs/MCP/Reference.md#inventory-fields) and `exclusive_inputs` before rendering. Omit unsupported fields, including empty strings.
 - Fix v4 forced splits that previously emitted unknown IDs for missing subwords.
 
