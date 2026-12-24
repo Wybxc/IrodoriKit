@@ -60,6 +60,7 @@ For local synthesis, inventory or service startup. `prepare` uses its own option
 | `--plans DIR` | Root for server-side or local named plans |
 | `--model-revision [ID=]REV`, `--tokenizer-revision ID`, `--decoder-revision ID`, `--encoder-revision ID` | [Asset labels](../Models/CustomModels.md#label-custom-assets-for-jobs) for recovery and cache identity |
 | `--output DIR` | Artifact root for synthesis, jobs, status and selection |
+| `--micro-batch N` | [Pipeline group limit](../Internals/Scheduling.md#which-lines-share-a-tensor), 1–8. Defaults to 2 for RF with the standard decoder and 1 otherwise. Set on the process that owns the engine |
 | `--mode auto\|serial\|pipeline` | Default `auto`. Pipeline for two or more standard items, serial otherwise |
 
 ### Environment

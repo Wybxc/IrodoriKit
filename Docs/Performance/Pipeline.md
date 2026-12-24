@@ -2,7 +2,7 @@
 
 [Performance overview](README.md) · [Scheduling internals](../Internals/Scheduling.md)
 
-**Two ready lines were enough to reduce total time on both Macs.** These are paired measurements of 40-step Irodori v5 Small. The two schedules use identical model code. Each item produces a full waveform. A batch is an ordered stream of independent requests. The sampler processes one utterance at a time.
+**Two ready lines were enough to reduce total time on both Macs.** These are paired measurements of 40-step Irodori v5 Small. The two schedules use identical model code. Each item produces a full waveform. A batch is an ordered stream of independent requests. These historical runs sampled one utterance at a time. See [current grouping](../Internals/Scheduling.md#which-lines-share-a-tensor) for the newer RF pipeline.
 
 - One request has no preceding decoder to overlap. Use the single-request API for interactive prompts.
 - Feed available lines to the same batch. Waiting for a full queue adds latency outside the timings below.
@@ -10,6 +10,41 @@
 - Power measurements cover the whole chip. The same Mac can give substantially different results under different workloads.
 
 [Per-pair times](../../Benchmarks/Results/paired-times.csv) · [Stage and power means](../../Benchmarks/Results/stage-means.csv) · [Decoder routing trials](../../Benchmarks/Results/decoder-routing.csv) · [Reproduction instructions](../../Benchmarks/README.md)
+
+## Sampling two RF lines together
+
+The [current scheduler](../Internals/Scheduling.md#which-lines-share-a-tensor) trades some time to first audio for script throughput. On one M5 Pro the six-line RF pipeline finished **34% sooner**, while the first waveform arrived **111 ms later**. For an interactive sequence where first audio matters, try `--micro-batch 1`. Single-line synthesis still starts immediately.
+
+| Build | RF serial | RF pipeline | RF first clip in pipeline | MF pipeline |
+|---|---:|---:|---:|---:|
+| [Base](https://github.com/Wybxc/IrodoriKit/commit/8d780dd) | 3.052 s | 2.584 s | 504 ms | 0.789 s |
+| [Group compatible rows](https://github.com/Wybxc/IrodoriKit/commit/7c577a6) | 3.088 s | 2.010 s | 699 ms | 0.826 s |
+| [Add MLX fusion](https://github.com/Wybxc/IrodoriKit/commit/77a1913) | 2.854 s | 1.789 s | 653 ms | 0.817 s |
+| [Final decoder](https://github.com/Wybxc/IrodoriKit/commit/04afddf) | 2.731 s | 1.702 s | 614 ms | 0.821 s |
+
+[Warm trials](../../Benchmarks/Results/micro-batch-m5-pro.csv) used the [same six lines](../../Benchmarks/workloads/lines.json), 26 seconds total, FP32 exports loaded as FP16, standard 48 kHz decoding, no adapters or captions. Run [the benchmark](../../Benchmarks/README.md) with `--model "bench=$MODEL" --dtype fp16 --codec "$CODEC" --pairs 3`. Each cell is a median. Serial and pipeline alternated within each build. Builds ran separately, so the differences also include system load. The intermediate builds correspond to the inference code at the linked commits. The base and final builds were measured in a second session.
+
+The script uses 100 and 125 latent frames. Neither length triggers the narrow tail path. The final MF pipeline was 4% slower than baseline here. There is no evidence of an MF throughput improvement on this script. MF keeps one sampler row by default.
+
+### Waveform checks
+
+A separate fixed-seed MCP run compared base and final FP16 builds on four lines per generator with standard decoding. The first two used fixed lengths. The other two included delivery cues, style captions and predicted durations. All 16 waveform lengths matched. The lowest per-generator PCM cosine similarities were 0.9987 for RF, 0.9995 for MF, 0.9854 for PDD4 and 0.9983 for PDD2. These comparisons can detect large output changes but cannot establish perceptual equivalence. The real-model tests also compare grouped and independent sampling on two different lengths and captions with an optional LoRA.
+
+### Standard decoder windows
+
+The second stage used to run a full 768-wide graph even for a short remainder. When at most 354 positions remain after a wide pass, up to three 128-wide predictions with context on both sides can finish the clip. The first use can pay for loading an extra graph. Subsequent predictions reuse input buffers and feature providers.
+
+We alternated old and new decoders in one process, warming each length once and measuring six pairs per length. The input was a flat sequence of 32-channel Float values, `sin(0.1 * index)`, reshaped to the indicated frame count. Timings cover the entire decoder. The percentage is the median of the paired reductions.
+
+| Frames | Original median | New median | Reduction |
+|---:|---:|---:|---:|
+| 65 | 101.4 ms | 83.3 ms | 17.0% |
+| 80 | 106.6 ms | 93.6 ms | 11.8% |
+| 128 | 162.1 ms | 147.9 ms | 8.5% |
+| 150 | 171.6 ms | 162.1 ms | 5.9% |
+| 200 | 230.0 ms | 216.4 ms | 6.3% |
+
+In [all 48 pairs](../../Benchmarks/Results/decoder-tail-m5-pro.csv), output lengths matched. Maximum absolute sample difference was 0.000367 or less. Control lengths 100, 125 and 300 gave identical samples and no consistent speedup. These synthetic checks cover tiling and timing. They do not measure listener preference.
 
 ## Release build check
 

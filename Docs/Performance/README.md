@@ -4,6 +4,8 @@ For PDD4, PDD2 and MeanFlow, see [timing and LoRA transfer on M5 Pro](Distilled.
 
 For interactive speech, look at time to one **complete clip**. For a script, look at time to the **last clip**. The following measurements describe specific historical builds of the original v5 Small 40-step sampler. Performance on current `main`, another Mac or a different script can vary.
 
+For newer builds, [sampling adjacent RF lines together](Pipeline.md#sampling-two-rf-lines-together) reduced median pipeline time from 2.584 to 1.702 seconds on the six-line M5 Pro test. The first clip arrived about 111 ms later. See the [decoder window measurements](Pipeline.md#standard-decoder-windows) for the lengths that benefit from narrower tiles.
+
 ## How long does one line take?
 
 A four-second line took **508 ms on M5 Pro** and **1.658 s on M4** on average with an already loaded engine. The [single-line trials](Pipeline.md#scaling-with-queue-depth) used revision `1416552`, FP16, the standard 48 kHz decoder and six serial runs per chip. Timing starts at text preparation and ends with a complete waveform in memory. No file writing or streaming playback is included.

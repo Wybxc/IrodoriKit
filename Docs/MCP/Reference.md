@@ -4,6 +4,8 @@ For connection instructions see [Connect an agent](GettingStarted.md). For examp
 
 Check for `irodori_register_model` in `tools/list` before sending `model_id` to an [older installation](../CLI/Installation.md#upgrade-from-031). [Register a local path](Models.md#register-a-path) or use a listed ID.
 
+The server can sample adjacent compatible RF lines together. To prioritize the first clip or keep a seeded take independent of its neighbours, launch the engine owner with [`--micro-batch 1`](../Internals/Scheduling.md#which-lines-share-a-tensor). Configure this at startup on the private server or shared listener. The tool arguments stay the same.
+
 ## Lifecycle
 
 1. Launch `irodori-mcp` on [stdio](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports), or launch a [local proxy](SharedService.md) with `--connect SOCKET`.

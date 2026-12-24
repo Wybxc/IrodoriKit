@@ -24,6 +24,8 @@ python3 Benchmarks/analyze.py artifacts/sizes.jsonl
 
 Use `--model-id fp32` or `--decoder fast` with the matching local assets. To measure FP32 storage with FP16 runtime weights, pass `--model-id fp32 --dtype fp16`. Record both choices. For order effects, pass `--input Benchmarks/workloads/short-long.json` and repeat with `long-short.json`. Keep each workload and decoder in its own log.
 
+To isolate tensor batching, compare the pipeline rows from `--micro-batch 1` and `--micro-batch 2` with the same workload. The serial rows always use one line. Shared rows have the same MLX stage timestamps. The analyzer counts those intervals once for total time and overlap. Check first complete clip latency alongside total time.
+
 ## Compare with upstream PyTorch on MPS
 
 For the [M5 Pro comparison](../Docs/Performance/Comparison.md#upstream-pytorch-on-apple-silicon), build `BENCH` above. Set `MODEL` to an absolute path to a [v5 Small RF or MF checkpoint](../Docs/Models/Compatibility.md#generators), `CODEC` to the standard Core ML decoder directory and `STEPS` to 40 for RF or 4 for MF. Start in the IrodoriKit checkout.

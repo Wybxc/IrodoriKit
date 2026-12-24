@@ -78,6 +78,8 @@ print(schedule.rawValue)
 
 The result is the selected schedule. With `.auto`, two or more standard-decoder requests use the pipeline. A single request and all Fast batches run serially. Use `.serial` or `.pipeline` to override. An empty array emits nothing.
 
+Set `options.microBatchSize` before constructing the engine to cap the number of lines sampled together (1–8). On the standard RF pipeline the default is two compatible lines. A value of 1 keeps the overlap with decoding and disables shared sampling. This can reduce time to the first clip. See [grouping and numerical differences](../Internals/Scheduling.md#which-lines-share-a-tensor).
+
 ## Concurrency and failure
 
 - The engine is `Sendable`. Separate calls can interleave. One batch delivers a complete `Speech` for each successful item in input order, with zero-based indices. There is no ordering guarantee across calls.

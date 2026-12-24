@@ -34,6 +34,8 @@ For the original RF checkpoint, the sampler runs classifier-free guidance.
 - Timestep modulation and rotary tables are built once for the utterance. When context caching is enabled, projected keys, values and masks are reused across steps. Packs depend on the active guidance branches. Crossing the speaker scaling threshold invalidates them.
 - MLX submits one step ahead, waits on prior work and evaluates the final latent before it leaves the sampler. This overlap within a request is separate from the [pipeline across requests](Scheduling.md).
 
+MLX compiles the pointwise operations for SwiGLU, gated residuals, attention gates and per-head normalization. The compiled functions receive all variable weights as arguments. One-dimensional RMS scales use MLX's fused normalization kernel. This keeps LoRA switching independent of graph compilation.
+
 The [distilled loop](../../Sources/IrodoriKit/Model/Sampling.swift) projects one full context per request. Both families already include guidance in their weights.
 
 - PDD retains RF metadata. The projection width selects two or four steps. At step `i` the sampler reads channels `32i ..< 32(i+1)`, then integrates in FP32 on a cosine grid.
@@ -45,7 +47,7 @@ A predicted duration can be trimmed at a detected silent tail when configured. T
 
 | Path | Execution |
 |---|---|
-| [Standard 48 kHz](../../Sources/IrodoriKit/Codec/StandardDecoder.swift) | The CPU runs stage 0. Later stages use Core ML with CPU and Neural Engine enabled. Overlapping windows are cropped before joining. The input length selects the stage 1 function and stage 2 width. |
+| [Standard 48 kHz](../../Sources/IrodoriKit/Codec/StandardDecoder.swift) | The CPU runs stage 0. Later stages use Core ML with CPU and Neural Engine enabled. Overlapping windows are cropped before joining. The decoder reuses each graph’s input buffer. Stage 2 can finish a wide pass with up to three 128-wide windows for a short tail. This may load the narrow graph on first use. |
 | [Fast 24 kHz](../../Sources/IrodoriKit/Codec/FastDecoder.swift) | The ANE128 graph predicts spectral windows. Accelerate reconstructs and combines the waveform on the CPU. |
 
 [CodecAssets](../../Sources/IrodoriKit/Codec/CodecAssets.swift) handles snapshots that share the two stage 2 weight files. Direct loading can materialize the wide graph in temporary storage on first use. Local preparation can instead copy the complete graph set ahead of time. Core ML chooses actual placement within the allowed devices. [Placement estimates](../Performance/Pipeline.md#what-could-explain-longer-stage-times) alone cannot prove ANE execution.

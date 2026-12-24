@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The standard RF pipeline can sample two compatible lines together. Set [`--micro-batch 1`](Docs/Internals/Scheduling.md#which-lines-share-a-tensor) to keep per-line sampling. MLX kernel fusion and Core ML window selection can change samples at a fixed seed.
+
 - [Run v5 Small PDD4, PDD2 and MeanFlow](Docs/Models/Setup.md#run-a-distilled-model) with either decoder. The engine, CLI and MCP report the detected generator and step count. MeanFlow rejects Voice Design and accepts style and reference audio.
 - Check [LoRA transfer results](Docs/Performance/Distilled.md#voice-transfer) before switching generators in a production script.
 
