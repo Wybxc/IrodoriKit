@@ -1,7 +1,9 @@
 import Foundation
 
 public enum GeneratorKind: String, Codable, Sendable {
-    case rf, pdd
+    case rf, pdd, meanflow
+
+    public var supportsVoiceDesign: Bool { self != .meanflow }
 }
 
 /// An explicit local inventory. No Core ML graphs or neural networks are instantiated.
@@ -110,16 +112,21 @@ extension EngineOptions {
         let metadata = header["__metadata__"] as? [String: String] ?? [:]
         var config = try IrodoriTTSModel.configuration(for: url, metadata: metadata)
         var input, output, bias: [String: Any]?
-        for (key, value) in header where key.hasSuffix("_proj.weight") || key.hasSuffix("out_proj.bias") {
+        var delta: [String: [Int]] = [:]
+        for (key, value) in header where key.hasSuffix("_proj.weight") || key.hasSuffix("out_proj.bias")
+            || key.contains("delta_cond_module.") {
             switch IrodoriTTSModel.unwrapped(key) {
             case "out_proj.bias": bias = value as? [String: Any]
             case "in_proj.weight": input = value as? [String: Any]
             case "out_proj.weight": output = value as? [String: Any]
+            case let name where name.hasPrefix("delta_cond_module."):
+                delta[IrodoriTTSModel.moduleKey(name)] = (value as? [String: Any])?["shape"] as? [Int] ?? []
             default: break
             }
         }
         try IrodoriTTSModel.resolveGenerator(&config, input: input?["shape"] as? [Int],
-                                             output: output?["shape"] as? [Int], bias: bias?["shape"] as? [Int])
+                                             output: output?["shape"] as? [Int], bias: bias?["shape"] as? [Int],
+                                             delta: delta)
         guard let dtype = input?["dtype"] as? String,
               let precision = ["F16": "fp16", "F32": "fp32", "BF16": "bf16"][dtype] else {
             throw IrodoriTTSError.weights("Expected a floating-point v5 Small input projection")

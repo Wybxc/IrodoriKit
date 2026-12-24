@@ -79,7 +79,7 @@ final class IrodoriTTSModel: Module {
 
     static func moduleKey(_ key: String) -> String {
         var parts = unwrapped(key).split(separator: ".").map(String.init)
-        if parts.first == "cond_module",
+        if parts.first == "cond_module" || parts.first == "delta_cond_module",
            parts.count > 1, Int(parts[1]) != nil {
             parts.insert("layers", at: 1)
         }
@@ -130,10 +130,21 @@ final class IrodoriTTSModel: Module {
     // DeNA PDD exports keep the original RF metadata. Each sampling step
     // owns a contiguous 32-channel slice of the final linear layer.
     static func resolveGenerator(_ config: inout IrodoriTTSConfig, input: [Int]?, output: [Int]?,
-                                 bias: [Int]?) throws {
+                                 bias: [Int]?, delta: [String: [Int]] = [:]) throws {
         guard input == [1280, 32], let output, output.count == 2, output[1] == 1280 else {
             throw IrodoriTTSError.weights("Expected v5 Small input and output projections")
         }
+        if config.dit.flowParameterization == "meanflow" {
+            guard output[0] == 32, bias == [32], delta == [
+                "model.deltaCondModule.layers.0.weight": [1280, 512],
+                "model.deltaCondModule.layers.2.weight": [1280, 1280],
+                "model.deltaCondModule.layers.4.weight": [3840, 1280],
+            ] else { throw IrodoriTTSError.weights("Invalid MeanFlow interval conditioning or output projection") }
+            config.generator = .meanflow
+            config.sampler.numSteps = 4
+            return
+        }
+        guard delta.isEmpty else { throw IrodoriTTSError.weights("Interval conditioning requires MeanFlow metadata") }
         switch output[0] {
         case 32:
             config.generator = .rf
@@ -174,7 +185,8 @@ final class IrodoriTTSModel: Module {
             }
         }
         try resolveGenerator(&config, input: mapped["model.inProj.weight"]?.shape,
-                             output: mapped["model.outProj.weight"]?.shape, bias: mapped["model.outProj.bias"]?.shape)
+                             output: mapped["model.outProj.weight"]?.shape, bias: mapped["model.outProj.bias"]?.shape,
+                             delta: mapped.filter { $0.key.hasPrefix("model.deltaCondModule.") }.mapValues(\.shape))
         let dtype = mapped["model.inProj.weight"]?.dtype
         let network = try IrodoriTTSModel(config: config,
                                         precision: dtype == .float16 ? "fp16" : "fp32")

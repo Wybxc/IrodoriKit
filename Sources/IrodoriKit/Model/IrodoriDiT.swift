@@ -340,6 +340,7 @@ final class IrodoriDiT: Module {
     @ModuleInfo var prefixNorm: EchoRMSNorm?
     @ModuleInfo var v5Duration: IrodoriV5Duration?
     @ModuleInfo(key: "cond_module") var condModule: EchoSequential
+    @ModuleInfo(key: "delta_cond_module") var deltaCondModule: EchoSequential?
     @ModuleInfo(key: "in_proj") var inProj: Linear
     @ModuleInfo(key: "blocks") var blocks: [IrodoriDiffusionBlock]
     @ModuleInfo(key: "out_norm") var outNorm: EchoRMSNorm
@@ -377,13 +378,17 @@ final class IrodoriDiT: Module {
         _prefixNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: width, eps: cfg.normEps))
         _v5Duration = ModuleInfo(wrappedValue: cfg.useDurationPredictor ? IrodoriV5Duration(cfg) : nil)
 
-        self._condModule = ModuleInfo(wrappedValue: EchoSequential([
-            Linear(cfg.timestepEmbedDim, cfg.modelDim, bias: false),
-            SiLU(),
-            Linear(cfg.modelDim, cfg.modelDim, bias: false),
-            SiLU(),
-            Linear(cfg.modelDim, cfg.modelDim * 3, bias: false),
-        ]))
+        func timeProjection() -> EchoSequential {
+            EchoSequential([
+                Linear(cfg.timestepEmbedDim, cfg.modelDim, bias: false),
+                SiLU(),
+                Linear(cfg.modelDim, cfg.modelDim, bias: false),
+                SiLU(),
+                Linear(cfg.modelDim, cfg.modelDim * 3, bias: false),
+            ])
+        }
+        _condModule = ModuleInfo(wrappedValue: timeProjection())
+        _deltaCondModule = ModuleInfo(wrappedValue: cfg.flowParameterization == "meanflow" ? timeProjection() : nil)
         self._inProj = ModuleInfo(wrappedValue: Linear(cfg.patchedLatentDim, cfg.modelDim, bias: true))
         let mlpHidden = Int(Float(cfg.modelDim) * cfg.mlpRatio)
         self._blocks = ModuleInfo(wrappedValue: try (0 ..< cfg.numLayers).map { _ in
@@ -405,9 +410,15 @@ final class IrodoriDiT: Module {
 
     /// Timestep conditioning is independent of the evolving latent. Batch
     /// these small projections once for the current adapter and schedule.
-    func modulation(_ times: MLXArray) -> [IrodoriDiffusionBlock.Modulation] {
+    func modulation(_ times: MLXArray, interval: Float? = nil) -> [IrodoriDiffusionBlock.Modulation] {
         let t = echoTtsTimestepEmbedding(times, embedSize: cfg.timestepEmbedDim)
-        let parts = condModule(t.asType(inProj.weight.dtype)).split(parts: 3, axis: -1)
+        var condition = condModule(t.asType(inProj.weight.dtype))
+        if let interval, let deltaCondModule {
+            // The uniform MeanFlow grid has one positive interval shared by all steps.
+            let delta = echoTtsTimestepEmbedding(MLXArray([interval]), embedSize: cfg.timestepEmbedDim)
+            condition = condition + deltaCondModule(delta.asType(inProj.weight.dtype))
+        }
+        let parts = condition.split(parts: 3, axis: -1)
         return blocks.map {
             .init(attention: $0.attentionAdaLN.modulation(parts), mlp: $0.mlpAdaLN.modulation(parts))
         }

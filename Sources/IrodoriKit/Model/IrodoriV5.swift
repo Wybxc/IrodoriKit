@@ -172,6 +172,9 @@ actor Frontend {
             guard let value = value?.irodoriPythonStripped(), !value.isEmpty else { return nil }
             return try ids(label + value, limit)
         }
+        if !config.generator.supportsVoiceDesign, let voice = request.voice, !voice.irodoriPythonStripped().isEmpty {
+            throw IrodoriTTSError.generation("MeanFlow does not support Voice Design. Omit voice or use reference audio.")
+        }
         let text = irodoriV5Normalize(request.text).irodoriPythonStripped()
         guard !text.isEmpty else { throw IrodoriTTSError.tokenizer("Empty v5 transcript") }
         let stripped = annotation.stringByReplacingMatches(

@@ -42,27 +42,30 @@ func pddSchedule(steps: Int) -> [Float] {
 
 extension IrodoriTTSModel {
     /// Guidance is distilled. Project the full context once and integrate
-    /// in FP32 without RF's branch expansion, speaker scaling or rescaling.
+    /// without RF's branch expansion, speaker scaling or rescaling.
     func sampleDistilled(_ c: IrodoriV5Conditions, noise: MLXArray, frames: Int,
                          freqs: EchoTTSRotaryCache) throws -> MLXArray {
         let steps = config.sampler.numSteps
-        let times = pddSchedule(steps: steps)
+        let mf = config.generator == .meanflow
+        let times = mf ? irodoriTSchedule(numSteps: steps, initScale: 1, mode: "linear", swayCoeff: 0)
+                       : pddSchedule(steps: steps)
         let dtype = model.inProj.weight.dtype
         // PDD rounds the conditioning times to checkpoint precision before
         // the sinusoidal embedding. The integrator uses the unrounded grid.
-        let modulation = model.modulation(MLXArray(Array(times.dropLast())).asType(dtype))
+        let t = MLXArray(Array(times.dropLast()))
+        let modulation = model.modulation(mf ? t : t.asType(dtype), interval: mf ? 1 / Float(steps) : nil)
         let mask = irodoriAttentionMask(c.mask(dropping: nil), frames: frames, dtype: dtype)
         let kv = try model.blocks.map {
             let pair = try c.project($0.attention, patchSize: config.dit.prefixPatchSize, speakerScale: nil)
             return (keys: pair.keys.asType(dtype), values: pair.values.asType(dtype))
         }
-        var x = noise.asType(.float32)
+        var x = noise.asType(mf ? dtype : .float32)
         for i in 0..<steps {
             try Task.checkCancellation()
             let output = model.forwardWithConditions(
                 xT: x.asType(dtype), step: i, modulation: modulation, freqs: freqs, mask: mask, kv: kv)
             let first = i * config.dit.latentDim
-            let velocity = output[0..., 0..., first..<(first + config.dit.latentDim)]
+            let velocity = mf ? output : output[0..., 0..., first..<(first + config.dit.latentDim)]
             x = x + (times[i + 1] - times[i]) * velocity
         }
         let latent = x.asType(dtype)

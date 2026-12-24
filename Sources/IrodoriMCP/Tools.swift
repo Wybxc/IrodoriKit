@@ -63,7 +63,7 @@ private enum Schema {
             "line_id": ["type": "string", "description": "Stable script position. Defaults to id or the input index."],
             "take_id": ["type": "string", "description": "Candidate at this line. Defaults to A."],
             "speaker": ["type": "string", "description": "Named defaults from irodori_info. Item settings take precedence."],
-            "voice": ["type": "string", "description": "Voice description, mutually exclusive with reference."],
+            "voice": ["type": "string", "description": "Voice description, mutually exclusive with reference. Omit when supports_voice_design is false."],
             "style": ["type": "string", "description": "Speaking style."],
             "adapter": ["type": "string", "description": "Registered LoRA alias."],
             "reference": ["type": "string", "description": "Registered reference alias. Use only with permission."],
@@ -180,7 +180,7 @@ func makeServer(_ service: InferenceService, connection: String) async -> Server
     let manager = TaskManager()
     await server.serveTasks(with: manager)
     await server.addTool(
-        Tool(name: "irodori_info", description: "With no arguments list models, default_model_id and service (voices, engine and queue). Pass model_id for its generator, sampling_steps, assets and delivery guide. \(guidance)",
+        Tool(name: "irodori_info", description: "With no arguments list models, default_model_id and service (voices, engine and queue). Pass model_id for its generator, sampling_steps, supports_voice_design, assets and delivery guide. \(guidance)",
              inputSchema: Schema.query, annotations: [.readOnly]),
         arguments: ByID<ModelQuery>.self, output: Inventory.self
     ) { request, _ in

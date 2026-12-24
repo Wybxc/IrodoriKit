@@ -14,6 +14,9 @@ func setupSummary(_ options: ServiceConfiguration, _ report: AssetReport) -> Str
         "Output       \(options.output.path)",
     ]
     if let root = engine.referenceEncoder { lines.append("Encoder      \(CodecAssets.reference.folder(in: root).path)") }
+    if let generator = report.generator, let steps = report.samplingSteps {
+        lines.append("Generator    \(generator.rawValue) (\(steps) steps)")
+    }
     if let stored = report.precision {
         lines.append("Weights      \(stored) on disk, \(engine.dtype?.rawValue ?? stored) in memory")
     }

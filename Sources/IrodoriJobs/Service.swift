@@ -23,6 +23,7 @@ public struct ModelInfo: Codable, Sendable {
     public let precision: String
     public let generator: GeneratorKind?
     public let samplingSteps: Int?
+    public let supportsVoiceDesign: Bool?
     public let assets: AssetReport
     public let loaded: Bool
 
@@ -30,6 +31,7 @@ public struct ModelInfo: Codable, Sendable {
         case modelID = "model_id", modelRevision = "model_revision", modelVersion = "model_version"
         case generator
         case samplingSteps = "sampling_steps"
+        case supportsVoiceDesign = "supports_voice_design"
         case label, precision, assets, loaded
     }
 }
@@ -156,6 +158,7 @@ public actor InferenceService {
         return ModelInfo(modelID: target.modelID, modelRevision: target.modelRevision,
                          label: models.labels[target.modelID], modelVersion: assets.modelVersion,
                          precision: precision, generator: assets.generator, samplingSteps: assets.samplingSteps,
+                         supportsVoiceDesign: assets.generator?.supportsVoiceDesign,
                          assets: assets, loaded: loaded)
     }
 

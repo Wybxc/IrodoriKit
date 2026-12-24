@@ -45,6 +45,11 @@ func localInference() async throws {
     #expect(engine.precision == (dtype?.rawValue ?? precision))
     #expect(report.generator == engine.generator && report.samplingSteps == engine.samplingSteps)
     let plain = SpeechRequest(text: "明日また会いましょう。", id: "base", seed: 101, seconds: 2.1)
+    if engine.generator == .meanflow {
+        var unsupported = plain
+        unsupported.voice = "落ち着いた声"
+        await #expect(throws: IrodoriTTSError.self) { try await engine.synthesize(unsupported) }
+    }
     var items = [plain]
     for alias in adapters.keys.sorted() {
         var item = plain

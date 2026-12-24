@@ -302,8 +302,9 @@ struct IrodoriTTSConfig: Codable, Sendable {
               minFrames > 0, maxClipFrames >= minFrames, maxClipFrames <= 1500 else {
             throw IrodoriTTSError.generation("Invalid Irodori v5 audio settings")
         }
-        guard dit.flowParameterization == "rf_velocity", sampler.numSteps == 40 else {
-            throw IrodoriTTSError.weights("Expected v5 Small rf_velocity metadata with default RF settings.")
+        guard (dit.flowParameterization == "rf_velocity" && sampler.numSteps == 40)
+                || (dit.flowParameterization == "meanflow" && [4, 40].contains(sampler.numSteps)) else {
+            throw IrodoriTTSError.weights("Unsupported v5 Small flow parameterization or step count.")
         }
         guard sampler.minSeconds > 0, sampler.maxSeconds >= sampler.minSeconds,
               sampler.durationScale > 0, (sampler.speakerKvScale ?? 1) > 0, (sampler.speakerKvMaxLayers ?? 0) >= 0,

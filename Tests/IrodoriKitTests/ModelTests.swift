@@ -30,6 +30,20 @@ import Testing
     }
 }
 
+@Test func meanFlowRequiresIntervalWeights() throws {
+    let delta = Dictionary(uniqueKeysWithValues: [[1280, 512], [1280, 1280], [3840, 1280]].enumerated().map {
+        (IrodoriTTSModel.moduleKey("delta_cond_module.\($0.offset * 2).weight"), $0.element)
+    })
+    var config = IrodoriTTSConfig()
+    config.dit.flowParameterization = "meanflow"
+    #expect(throws: IrodoriTTSError.self) {
+        try IrodoriTTSModel.resolveGenerator(&config, input: [1280, 32], output: [32, 1280], bias: [32])
+    }
+    try IrodoriTTSModel.resolveGenerator(&config, input: [1280, 32], output: [32, 1280], bias: [32], delta: delta)
+    #expect(config.generator == .meanflow && config.sampler.numSteps == 4)
+    #expect(!config.generator.supportsVoiceDesign)
+}
+
 @Test func peftValidationAndPrecision() throws {
     try Device.withDefaultDevice(.cpu) {
         let config = try JSONDecoder().decode(Adapter.Config.self, from:
