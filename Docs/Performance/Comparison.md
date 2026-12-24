@@ -2,10 +2,42 @@
 
 [Performance overview](README.md) · [Current model compatibility](../Models/Compatibility.md)
 
+## Upstream PyTorch on Apple Silicon
+
+On the original 40-step RF model, IrodoriKit rendered the six-line script **1.45× as fast** as upstream with FP32 generator weights. Loading the same checkpoint in FP16 increased the ratio to **3.33×**.
+
+Times are medians. Each speedup divides the PyTorch time by the IrodoriKit time for the same generator and workload. Script real-time factor (RTF) is elapsed time divided by 26 seconds. Lower is faster.
+
+| Generator | Runtime | 4 s line | Speedup | 26 s script | Speedup | Script RTF |
+|---|---|---:|---:|---:|---:|---:|
+| RF · 40 steps | PyTorch FP32 | 1.552 s | 1.00× | 7.994 s | 1.00× | 0.307 |
+| RF · 40 steps | IrodoriKit FP32 | 0.998 s | 1.55× | 5.502 s | 1.45× | 0.212 |
+| RF · 40 steps | IrodoriKit FP16 | 0.492 s | 3.16× | 2.400 s | 3.33× | 0.092 |
+| MF · 4 steps | PyTorch FP32 | 0.417 s | 1.00× | 2.276 s | 1.00× | 0.088 |
+| MF · 4 steps | IrodoriKit FP32 | 0.202 s | 2.07× | 0.835 s | 2.73× | 0.032 |
+| MF · 4 steps | IrodoriKit FP16 | 0.160 s | 2.61× | 0.867 s | 2.62× | 0.033 |
+
+**MeanFlow spends much of its time decoding.** For the single line, the median decode stage took 285 ms in PyTorch and 120 ms in IrodoriKit with FP32 generator weights. Switching IrodoriKit to FP16 reduced single-line latency, but the six-line runs overlapped in range (0.830–0.869 s for FP32 and 0.797–0.878 s for FP16). Three trials give little evidence of a consistent batch advantage for either precision.
+
+To isolate scheduling within IrodoriKit, compare serial and pipeline times at a fixed precision. For the FP32 six-line script, serial medians were 6.186 s for RF and 1.214 s for MF. The pipeline reduced these to 5.502 s and 0.835 s respectively.
+
+### What the comparison measures
+
+We rendered the [first Japanese line and the complete six-line script](../../Benchmarks/workloads/lines.json) on one M5 Pro running macOS 27.3. Both runtimes read the same original FP32 [RF and MeanFlow checkpoints](../Models/Compatibility.md#generators) with their matching tokenizer. We used fixed durations, the same seeds, one candidate per line, no reference, captions or LoRA, and no watermark or tail trimming. Different random number generators can produce different waveforms at the same seed.
+
+- [Upstream Irodori-TTS at 7f0f5ff](https://github.com/Aratako/Irodori-TTS/blob/7f0f5ff6230574677b7cdfe6152fce781a02e3f4/irodori_tts/inference_runtime.py#L579) ran unmodified on PyTorch 2.10.0 with both the model and DACVAE on MPS. We used one `synthesize_batch` call per workload, including all six lines together. The sampler batches requests and the [MPS path decodes them in order](https://github.com/Aratako/Irodori-TTS/blob/7f0f5ff6230574677b7cdfe6152fce781a02e3f4/irodori_tts/inference_runtime.py#L1344-L1357).
+- [IrodoriKit at 0b87f69](https://github.com/Wybxc/IrodoriKit/commit/0b87f69) used a Release build with MLX Swift 0.33.0 and the standard [Core ML FP16 decoder](../Models/Compatibility.md#decoders-and-reference-encoder). We report the schedules selected by auto, serial for a single line and pipelined for the script. Each line is sampled separately and decoding can overlap the next line.
+- Precision labels refer to the **generator**. The [upstream runtime limits precision on MPS to FP32](https://github.com/Aratako/Irodori-TTS/blob/7f0f5ff6230574677b7cdfe6152fce781a02e3f4/irodori_tts/devices.py#L80-L87). Even with matching FP32 generators the decoders differ, so these ratios cover the whole runtime. The FP16 rows also include the benefit of casting generator weights.
+
+Timing starts with requests in memory and ends with complete 48 kHz mono waveforms in CPU memory. We synchronized MPS before and after each call. We excluded the first run of each workload, model loading and WAV writes, then took the median of three trials. Runtimes ran separately, so background load and thermal conditions could vary. The results describe this Mac and these prompts. They do not measure speech quality or CUDA performance.
+
+[All measured trials](../../Benchmarks/Results/pytorch-m5-pro.csv) · [Reproduction instructions](../../Benchmarks/README.md#compare-with-upstream-pytorch-on-mps) · [PDD and fast decoder results](Distilled.md)
+
 ## Checkpoint choice matters
 
 | Project | Model and generation | Audio path |
 |---|---|---|
+| [Aratako PyTorch](#upstream-pytorch-on-apple-silicon) | Original RF and MeanFlow in this comparison | PyTorch MPS, 48 kHz DACVAE |
 | [Corvelis Core ML](https://github.com/Corvelis/irodori-tts-coreml/tree/f888fd0afcb7f0d46a9c585a9e35f7c4e0e03475) | Small MF in FP16 or INT8, four steps. DeNA PDD2, two steps. | Core ML, 48 kHz or a 24 kHz Fast Decoder |
 | [Wybxc's MLX port](https://github.com/Wybxc/mlx-audio-swift/blob/696723e70cf37f7f18c7cec796c6b05f6ccd03c9/Sources/MLXAudioTTS/Models/IrodoriTTS/README.md) | Original v5 Small or its FP16 conversion, 40 steps with classifier-free guidance. Also supports Small MF. | MLX DACVAE, 48 kHz |
 | IrodoriKit [original-model comparison](#m5-pro-comparison-on-the-original-model) | Original v5 Small or its FP16 conversion, 40 steps with classifier-free guidance. Optional PEFT LoRA. | MLX sampling, Core ML 48 kHz decoder or 24 kHz Fast Decoder |

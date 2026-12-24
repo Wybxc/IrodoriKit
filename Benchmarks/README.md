@@ -24,6 +24,54 @@ python3 Benchmarks/analyze.py artifacts/sizes.jsonl
 
 Use `--model-id fp32` or `--decoder fast` with the matching local assets. To measure FP32 storage with FP16 runtime weights, pass `--model-id fp32 --dtype fp16`. Record both choices. For order effects, pass `--input Benchmarks/workloads/short-long.json` and repeat with `long-short.json`. Keep each workload and decoder in its own log.
 
+## Compare with upstream PyTorch on MPS
+
+For the [M5 Pro comparison](../Docs/Performance/Comparison.md#upstream-pytorch-on-apple-silicon), build `BENCH` above. Set `MODEL` to an absolute path to a [v5 Small RF or MF checkpoint](../Docs/Models/Compatibility.md#generators), `CODEC` to the standard Core ML decoder directory and `STEPS` to 40 for RF or 4 for MF. Start in the IrodoriKit checkout.
+
+```sh
+export MODEL STEPS
+export LINES="$PWD/Benchmarks/workloads/lines.json"
+python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1]))[:1]))' "$LINES" > artifacts/one.json
+for dtype in fp32 fp16; do
+  for input in artifacts/one.json "$LINES"; do
+    "$BENCH" --model "bench=$MODEL" --dtype "$dtype" --codec "$CODEC" \
+      --decoder standard --pairs 3 --input "$input" \
+      > "artifacts/$STEPS-$dtype-$(basename "$input").jsonl"
+  done
+done
+```
+
+Discard pair −1. Take the median of the serial times for one line and the pipeline times for six. For the Python side, switch to the [upstream checkout](https://github.com/Aratako/Irodori-TTS/tree/7f0f5ff6230574677b7cdfe6152fce781a02e3f4) with its inference dependencies and [DACVAE weights](https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim/tree/2ad9673b0a5e8c81a387e50fe5a83b5d9af97444) available. Use the same exported environment variables and Python 3.12 with torch and torchaudio 2.10.0. Run each runtime separately.
+
+```python
+import json, os, time, torch
+from infer import InferenceRuntime, RuntimeKey, SamplingRequest
+
+lines = json.loads(open(os.environ["LINES"]).read())
+runtime = InferenceRuntime.from_key(RuntimeKey(
+    checkpoint=os.environ["MODEL"], model_device="mps", codec_device="mps",
+    model_precision="fp32", codec_precision="fp32",
+))
+for trial in range(-1, 3):
+    for n in (1, 6):
+        requests = [SamplingRequest(
+            **line, num_steps=int(os.environ["STEPS"]), trim_tail=False,
+            decode_mode="batch" if n == 6 else "sequential",
+        ) for line in lines[:n]]
+        torch.mps.synchronize()
+        start = time.perf_counter()
+        results = runtime.synthesize_batch(requests)
+        audio = [result.audio.cpu() for result in results]
+        torch.mps.synchronize()
+        elapsed = time.perf_counter() - start
+        assert len(audio) == n
+        for line, result, x in zip(lines, results, audio):
+            assert result.sample_rate == 48000 and x.numel() == 48000 * line["seconds"]
+            assert torch.isfinite(x).all() and x.abs().max() > 0.001
+        if trial >= 0:
+            print(n, trial, elapsed)
+```
+
 ## Measure a voice change
 
 For a workload like the [three-line recording](../Docs/Performance/Pipeline.md#three-line-dialogue-with-a-voice-change), supply a JSON array of three `SpeechRequest` values. Use the same voice description on each, set `adapter` to `low` on the middle request only, and omit `seconds` to enable duration prediction. Pass `--input path.json --adapter "low=$ROLE" --pairs 8` with `ROLE` pointing to your own compatible PEFT directory. The published measurements used a local single-layer adapter. Other adapters will differ in switching cost and output duration.

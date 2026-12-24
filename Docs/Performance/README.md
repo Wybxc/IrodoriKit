@@ -35,6 +35,10 @@ For a 1.5-second clip on **M5 Pro · FP16 · 48 kHz**, seven calls per setup gav
 
 Reuse one connection when possible. A [shared service](../MCP/SharedService.md) helps clients that restart frequently. Its first proxy call with an unloaded engine took 921 ms in this run. A fast job receipt measures acceptance. [Time to a ready file](Sessions.md#delivery-and-response-size) measures delivery.
 
+## How does it compare with upstream PyTorch?
+
+On one M5 Pro, the original 40-step model rendered six lines (26 seconds of 48 kHz audio) in a median **7.994 s with PyTorch MPS**, **5.502 s with IrodoriKit FP32** and **2.400 s with IrodoriKit FP16**. The generators used the same checkpoint. IrodoriKit used the standard Core ML decoder in both cases. See the [single-line and batch results for RF and MeanFlow](Comparison.md#upstream-pytorch-on-apple-silicon) for precision and timing details.
+
 ## How does it compare with the earlier MLX port?
 
 In a separate [M5 Pro comparison](Comparison.md#m5-pro-comparison-on-the-original-model), the MLX port at `696723e` averaged **13.380 s** for the same 26 seconds of FP16 speech. IrodoriKit at `aaf2da5` averaged **3.141 s** serial and **2.722 s** pipelined. Both used 40 steps, 48 kHz output and warm inference without file writes.
