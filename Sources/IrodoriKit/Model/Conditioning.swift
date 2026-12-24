@@ -13,7 +13,7 @@ func irodoriV5Normalize(_ input: String) -> String {
     for (i, m) in matches.enumerated().reversed() {
         protected = (protected as NSString).replacingCharacters(in: m.range, with: "\(marker)\(i)\(marker)")
     }
-    var result = irodoriNormalizeTextUpstream(protected)
+    var result = irodoriNormalizeTextUpstream(protected, family: .v5)
     for (i, m) in matches.enumerated() {
         result = result.replacingOccurrences(of: "\(marker)\(i)\(marker)", with: (input as NSString).substring(with: m.range))
     }
@@ -28,13 +28,14 @@ func irodoriV5Patch(_ x: MLXArray, size: Int) -> MLXArray {
     return padded.reshaped(1, -1, d * size)
 }
 
-struct IrodoriV5Conditions {
+struct IrodoriConditions {
     // Only the new transcript contributes to duration. The DiT attends to the
     // combined transcript when generating a continuation.
     let durationIDs: MLXArray
     let durationText: MLXArray
     let text: MLXArray
     let speaker: MLXArray?
+    /// Shared DiT slot for raw v4 captions and labelled v5 Voice prompts.
     let voice: MLXArray?
     let style: MLXArray?
     var prefix: MLXArray?
@@ -169,7 +170,7 @@ actor Frontend {
                 } else if let id = tokenizer.convertTokenToId(piece) ?? tokenizer.unknownTokenId {
                     tokens.append(Int32(id))
                 } else {
-                    throw IrodoriTTSError.tokenizer("Unknown v5 token")
+                    throw IrodoriTTSError.tokenizer("Unknown token")
                 }
             }
             guard !tokens.isEmpty, tokens.count <= limit else {
@@ -182,27 +183,37 @@ actor Frontend {
             return try ids(label + value, limit)
         }
         try config.capabilities.validate(request)
-        let text = irodoriV5Normalize(request.text).irodoriPythonStripped()
-        guard !text.isEmpty else { throw IrodoriTTSError.tokenizer("Empty v5 transcript") }
+        let v4 = config.family == .v4
+        let normalized = v4 ? irodoriNormalizeTextUpstream(request.text, family: .v4) : irodoriV5Normalize(request.text)
+        let text = normalized.irodoriPythonStripped()
+        guard !text.isEmpty else { throw IrodoriTTSError.tokenizer("Empty transcript") }
         let stripped = annotation.stringByReplacingMatches(
             in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
         let s = config.sampler
-        let guideTags = config.generator == .rf && (s.cfgScaleTag != s.cfgScaleText || s.cfgMinTTag > s.cfgMinT)
+        let guideTags = !v4 && config.generator == .rf && (s.cfgScaleTag != s.cfgScaleText || s.cfgMinTTag > s.cfgMinT)
         let plain = guideTags && stripped != text && !stripped.irodoriPythonStripped().isEmpty
             ? try ids(stripped, config.maxTextLength) : nil
+        var reference = try request.reference.map(reference)
+        if v4, let values = reference {
+            let patch = cfg.speakerPatchSize * cfg.latentDim
+            guard values.count >= patch else { throw IrodoriTTSError.generation("Reference shorter than one speaker patch") }
+            reference = Array(values.prefix(values.count - values.count % patch))
+        }
         return try Prepared(request: request, normalizedText: text, text: ids(text, config.maxTextLength), plain: plain,
-                            voice: caption("Voice: ", request.voice, config.maxVoiceLength),
+                            voice: v4 ? caption("", request.caption, config.maxCaptionLength)
+                                      : caption("Voice: ", request.voice, config.maxVoiceLength),
                             style: caption("Style: ", request.style, config.maxStyleLength),
-                            reference: request.reference.map(reference), interval: StageInterval(from: start))
+                            reference: reference, interval: StageInterval(from: start))
     }
 }
 
 extension IrodoriTTSModel {
-    func v5Conditions(_ input: Prepared) -> IrodoriV5Conditions {
+    func conditionsFor(_ input: Prepared) -> IrodoriConditions {
         let cfg = config.dit
         func caption(_ value: [Int32]?, _ proj: IrodoriPretrainedConditionProjector, _ norm: EchoRMSNorm) -> MLXArray? {
             guard let value else { return nil }
-            return norm(proj(model.pretrainedCaptionBackbone(MLXArray(value).reshaped(1, -1), mask: nil), mask: nil))
+            let backbone = model.pretrainedCaptionBackbone ?? model.pretrainedTextBackbone
+            return norm(proj(backbone(MLXArray(value).reshaped(1, -1), mask: nil), mask: nil))
         }
         func encode(_ ids: MLXArray) -> MLXArray {
             let state = model.pretrainedTextBackbone(ids, mask: nil)
@@ -216,119 +227,12 @@ extension IrodoriTTSModel {
             let x = model.speakerNorm(model.speakerEncoder(irodoriV5Patch($0, size: cfg.speakerPatchSize), mask: nil))
             return concatenated([x.mean(axis: 1, keepDims: true), x], axis: 1)
         }
-        return IrodoriV5Conditions(
+        return IrodoriConditions(
             durationIDs: tokens, durationText: transcript, text: transcript, speaker: speaker,
             voice: caption(input.voice, model.captionEncoder, model.captionNorm),
-            style: caption(input.style, model.styleEncoder, model.styleNorm),
+            style: model.styleEncoder.flatMap { encoder in
+                model.styleNorm.flatMap { caption(input.style, encoder, $0) }
+            },
             plain: plain)
-    }
-
-    func sampleV5(_ group: SamplingBatch, seeds: [Int], execution: inout SamplingExecution) throws -> MLXArray {
-        typealias Branch = IrodoriV5Conditions.Branch
-        let c = group.rows[0]
-        let frames = group.frames
-        let count = group.rows.count
-        let s = config.sampler
-        let noise = group.noise(seeds: seeds, channels: config.dit.latentDim)
-        let positions = c.start..<(c.start + frames)
-        let table = echoTtsPrecomputeFreqsCis(dim: model.headDim, end: positions.upperBound)
-        let freqs = (cos: table.cos[positions], sin: table.sin[positions])
-        if config.generator != .rf {
-            return try sampleDistilled(group, noise: noise, freqs: freqs, execution: &execution)
-        }
-        let times = irodoriTSchedule(
-            numSteps: s.numSteps, initScale: 0.999,
-            mode: s.tScheduleMode, swayCoeff: s.swayCoeff)
-        guard zip(times, times.dropFirst()).allSatisfy({ $0 > $1 }) else {
-            throw IrodoriTTSError.generation("Expected a strictly decreasing flow schedule")
-        }
-        var scale = c.speaker == nil ? nil : s.speakerKvScale
-        let useCache = s.contextKvCache || scale != nil
-        var cache = [IrodoriKVCache]()
-        var x = noise
-        if let factor = s.truncationFactor { x = x * factor }
-        var packs: [[Branch]: (MLXArray, [IrodoriKVCache])] = [:]
-        // Keep the integrator and CFG in FP32. Only the DiT inputs follow
-        // the checkpoint so matmul never promotes a full FP16 weight per step.
-        let dtype = model.inProj.weight.dtype
-        let modulation = model.modulation(MLXArray(Array(times.dropLast())))
-        var previous: MLXArray?
-        for i in 0..<s.numSteps {
-            try Task.checkCancellation()
-            let t = times[i], dt = times[i + 1] - t
-            var guidance: [(Branch, Float)] = []
-            if t <= s.cfgMaxT {
-                let text: Float = t >= s.cfgMinT ? max(0, s.cfgScaleText) : 0
-                if text > 0 { guidance.append((.text, text)) }
-                if c.speaker != nil && t >= s.cfgMinT { guidance.append((.speaker, s.cfgScaleSpeaker)) }
-                if c.voice != nil && t >= s.cfgMinTVoice { guidance.append((.voice, s.cfgScaleVoice)) }
-                if c.style != nil && t >= s.cfgMinTStyle { guidance.append((.style, s.cfgScaleStyle)) }
-                if c.plain != nil {
-                    let tag: Float = t >= max(s.cfgMinT, s.cfgMinTTag) ? s.cfgScaleTag : 0
-                    if tag != text { guidance.append((.plain, tag - text)) }
-                }
-            }
-            guidance.removeAll { $0.1 == 0 }
-            if s.cfgGuidanceMode == "alternating" && !guidance.isEmpty {
-                // The tag correction shares the text turn.
-                let turns = [Branch.text, .speaker, .voice, .style].filter { branch in
-                    guidance.contains { $0.0 == branch || (branch == .text && $0.0 == .plain) }
-                }
-                let active = turns[i % turns.count]
-                guidance.removeAll { $0.0 != active && !(active == .text && $0.0 == .plain) }
-            }
-            let branches = guidance.map { $0.0 }
-            let batch = branches.count + 1
-            func repeatBatch(_ a: MLXArray) -> MLXArray {
-                if batch == 1 { return a }
-                if count == 1 { return broadcast(a, to: [batch] + Array(a.shape.dropFirst())) }
-                return concatenated(Array(repeating: a, count: batch), axis: 0)
-            }
-            let mask: MLXArray
-            let kv: [IrodoriKVCache]
-            // Scale only the speaker projections in the requested early layers.
-            // Rebuild once when guidance crosses the scale threshold.
-            if scale != nil && t < (s.speakerKvMinT ?? 0.9) {
-                scale = nil
-                cache.removeAll()
-                packs.removeAll()
-            }
-            if let pack = packs[branches] {
-                (mask, kv) = pack
-            } else {
-                if cache.isEmpty || !useCache {
-                    cache = try model.blocks.enumerated().map { layer, block in
-                        try group.project(block.attention, patchSize: config.dit.prefixPatchSize,
-                                      speakerScale: layer < (s.speakerKvMaxLayers ?? Int.max) ? scale : nil)
-                    }
-                }
-                mask = group.mask(branches: branches, dtype: dtype)
-                kv = cache.map { (repeatBatch($0.keys.asType(dtype)), repeatBatch($0.values.asType(dtype))) }
-                if useCache { packs[branches] = (mask, kv) }
-            }
-            let velocity = model.forwardWithConditions(
-                xT: repeatBatch(x.asType(dtype)), step: i, modulation: modulation,
-                freqs: freqs, mask: mask, kv: kv)
-            execution.recordForward(rows: velocity.dim(0))
-            let full = velocity[0..<count]
-            var guided = full
-            for (j, pair) in guidance.enumerated() {
-                guided = guided + pair.1 * (full - velocity[((j + 1) * count)..<((j + 2) * count)])
-            }
-            if let k = s.rescaleK, let sigma = s.rescaleSigma {
-                guided = irodoriTemporalScoreRescale(vPred: guided, xT: x, t: t, rescaleK: k, rescaleSigma: sigma)
-            }
-            x = x + guided * dt
-            // Submit one step ahead so graph construction can overlap the
-            // previous GPU pass. Never enqueue all 40 steps before waiting.
-            if i + 1 == s.numSteps {
-                eval(x)
-            } else {
-                asyncEval(x)
-                if let previous { eval(previous) }
-                previous = x
-            }
-        }
-        return x
     }
 }

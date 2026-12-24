@@ -4,14 +4,14 @@ import MLXNN
 
 extension IrodoriTTSConfig {
     /// The upstream config is stored as JSON. Its encoder metadata is optional.
-    static func fromV5Metadata(_ metadata: [String: String], sidecar: URL? = nil) throws -> Self {
+    static func fromMetadata(_ metadata: [String: String], sidecar: URL? = nil) throws -> Self {
         guard let raw = metadata["config_json"],
-              var dit = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
-              dit["prefix_dim"] != nil else {
-            throw IrodoriTTSError.generation("Expected config.json or Irodori v5 safetensors metadata")
+              var dit = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else {
+            throw IrodoriTTSError.generation("Expected config.json or Irodori safetensors metadata")
         }
-        if let declared = dit["model_version"], String(describing: declared) != "5" {
-            throw IrodoriTTSError.weights("Unsupported model_version. Expected Irodori v5 Small.")
+        let version = dit["prefix_dim"] == nil ? 4 : 5
+        if let declared = dit["model_version"], String(describing: declared) != String(version) {
+            throw IrodoriTTSError.weights("Unsupported model_version. Expected Irodori v4 or v5 Small.")
         }
         if let encoder = metadata["text_encoder_config_json"] {
             dit["text_encoder_config"] = try JSONSerialization.jsonObject(with: Data(encoder.utf8))
@@ -22,8 +22,10 @@ extension IrodoriTTSConfig {
         guard dit["text_encoder_config"] is [String: Any] else {
             throw IrodoriTTSError.weights("Missing text_encoder_config_json. Put the matching text_encoder_config.json beside the checkpoint.")
         }
-        var root = dit["sampling"] as? [String: Any] ?? [:]
-        root["model_version"] = 5
+        var root = [String: Any]()
+        root["sampler"] = dit["sampling"]
+        root["model_version"] = version
+        root["max_caption_length"] = dit["max_caption_len"]
         root["dit"] = dit
         root["max_text_length"] = dit["max_text_len"]
         root["max_voice_length"] = dit["max_voice_len"]
@@ -87,7 +89,6 @@ final class IrodoriTTSModel: Module {
             switch component {
             case "wk_voice": return "wkCaption"
             case "wv_voice": return "wvCaption"
-            case "duration_predictor": return "v5Duration"
             case "attention_adaln": return "attentionAdaLN"
             case "mlp_adaln": return "mlpAdaLN"
             default:
@@ -102,17 +103,14 @@ final class IrodoriTTSModel: Module {
     }
 
     static func configuration(for file: URL, metadata: [String: String]) throws -> IrodoriTTSConfig {
-        if let version = metadata["model_version"], version != "5" {
-            throw IrodoriTTSError.weights("Unsupported model_version. Expected Irodori v5 Small.")
-        }
         guard metadata["irodori_quantization_json"] == nil else {
-            throw IrodoriTTSError.weights("Quantized checkpoints are unsupported. Use a floating-point v5 Small export.")
+            throw IrodoriTTSError.weights("Quantized checkpoints are unsupported. Use a floating-point v4 or v5 Small export.")
         }
         let config: IrodoriTTSConfig
         if metadata["config_json"] != nil {
             // An upstream export is self-describing even beside an unrelated config.json.
             let encoder = file.deletingLastPathComponent().appending(path: "text_encoder_config.json")
-            config = try IrodoriTTSConfig.fromV5Metadata(metadata, sidecar: encoder)
+            config = try IrodoriTTSConfig.fromMetadata(metadata, sidecar: encoder)
         } else {
             let sidecar = file.deletingLastPathComponent().appending(path: "config.json")
             guard FileManager.default.isReadableFile(atPath: sidecar.path) else {
@@ -120,9 +118,10 @@ final class IrodoriTTSModel: Module {
             }
             config = try JSONDecoder().decode(IrodoriTTSConfig.self, from: Data(contentsOf: sidecar))
         }
-        guard config.modelVersion == 5, config.dit.latentDim == 32,
+        guard metadata["model_version"].map({ $0 == String(config.family.rawValue) }) ?? true,
+              config.dit.latentDim == 32,
               config.dit.modelDim == 1280, config.dit.numLayers == 12 else {
-            throw IrodoriTTSError.weights("Expected Irodori v5 Small")
+            throw IrodoriTTSError.weights("Expected Irodori v4 or v5 Small")
         }
         return config
     }
@@ -132,7 +131,7 @@ final class IrodoriTTSModel: Module {
     static func resolveGenerator(_ config: inout IrodoriTTSConfig, input: [Int]?, output: [Int]?,
                                  bias: [Int]?, delta: [String: [Int]] = [:]) throws {
         guard input == [1280, 32], let output, output.count == 2, output[1] == 1280 else {
-            throw IrodoriTTSError.weights("Expected v5 Small input and output projections")
+            throw IrodoriTTSError.weights("Expected v4 or v5 Small input and output projections")
         }
         if config.dit.flowParameterization == "meanflow" {
             guard output[0] == 32, bias == [32], delta == [
@@ -168,7 +167,7 @@ final class IrodoriTTSModel: Module {
         for (name, weight) in raw {
             let key = moduleKey(name)
             let value: MLXArray
-            if key == "model.v5Duration.bracketCodes" {
+            if key == "model.durationPredictor.bracketCodes" {
                 guard weight.dtype == .int8 else { throw IrodoriTTSError.weights("Expected Int8 for \(name)") }
                 value = weight
             } else {

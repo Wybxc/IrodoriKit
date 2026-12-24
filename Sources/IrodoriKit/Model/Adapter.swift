@@ -110,7 +110,7 @@ struct Adapter {
             throw IrodoriTTSError.weights("Empty adapter, orphaned B matrix or unsupported PEFT tensor")
         }
         if includeDuration {
-            let duration = base.keys.filter { $0.hasPrefix("model.v5Duration.") }
+            let duration = base.keys.filter { $0.hasPrefix("model.durationPredictor.") }
             guard !duration.isEmpty, duration.allSatisfy({ patch[$0] != nil }) else {
                 throw IrodoriTTSError.weights("Incomplete saved duration predictor")
             }

@@ -4,14 +4,32 @@ import Testing
 @testable import IrodoriKit
 
 @Test func normalization() {
+    #expect(irodoriNormalizeTextUpstream("「👂朝　だ;よ—！」", family: .v4) == "👂朝だよ!")
     #expect(irodoriV5Normalize("ｷﾞ...<slow>ＡＢＣ</slow>") == "ギ…<slow>ABC</slow>")
     #expect(irodoriV5Normalize("[ＡＢＣ]こんにちは！") == "[ＡＢＣ]こんにちは!")
     #expect("　\t朝　".irodoriPythonStripped() == "朝")
 }
 
+@Test func v4FamilyIsIndependentOfSampler() throws {
+    let dit = #"{"duration_architecture":"token_sum_dual_adarn_zero_no_aux","speaker_patch_size":4,"max_text_len":256}"#
+    var config = try IrodoriTTSConfig.fromMetadata(["config_json": dit, "text_encoder_config_json": "{}"])
+    #expect(config.family == .v4 && config.maxTextLength == 256 && config.maxCaptionLength == 512)
+    #expect(config.sampler.cfgMinTVoice == 0.5 && config.sampler.maxSeconds == 30)
+    for generator in [GeneratorKind.rf, .pdd, .meanflow] {
+        config.generator = generator
+        try config.capabilities.validate(.init(text: "朝", caption: "穏やかに", reference: "host"))
+        #expect(throws: IrodoriTTSError.self) {
+            try config.capabilities.validate(.init(text: "朝", style: "穏やかに"))
+        }
+    }
+    #expect(throws: IrodoriTTSError.self) {
+        try IrodoriTTSConfig().capabilities.validate(.init(text: "朝", caption: "穏やかに"))
+    }
+}
+
 @Test func weightKeys() {
     #expect(IrodoriTTSModel.moduleKey("blocks.3.attention.wk_voice.weight") == "model.blocks.3.attention.wkCaption.weight")
-    #expect(IrodoriTTSModel.moduleKey("duration_predictor.null_speaker") == "model.v5Duration.nullSpeaker")
+    #expect(IrodoriTTSModel.moduleKey("duration_predictor.null_speaker") == "model.durationPredictor.nullSpeaker")
     #expect(IrodoriTTSModel.moduleKey("module._orig_mod.model.in_proj.weight") == "model.inProj.weight")
 }
 
@@ -103,7 +121,7 @@ import Testing
         ]
         let headConfig = try JSONDecoder().decode(Adapter.Config.self, from:
             Data(#"{"r":1,"lora_alpha":2,"peft_type":"LORA","modules_to_save":["duration_predictor"]}"#.utf8))
-        let head = "model.v5Duration.nullSpeaker"
+        let head = "model.durationPredictor.nullSpeaker"
         let saved = try Adapter.merge(named, config: headConfig, base: [key: base[key]!, head: MLXArray.zeros([1])])
         #expect(saved[key]?.asArray(Float.self) == patch[key]?.asArray(Float.self))
         #expect(saved[head]?.asArray(Float.self) == [3])
@@ -117,18 +135,18 @@ import Testing
         {"prefix_dim":768,"text_vocab_size":102400,"text_special_tokens":["<soft>","</soft>"]}
         """
     for count in [102400, 102402] {
-        let parsed = try IrodoriTTSConfig.fromV5Metadata([
+        let parsed = try IrodoriTTSConfig.fromMetadata([
             "config_json": config, "text_encoder_config_json": #"{"vocab_size":\#(count)}"#,
         ])
         #expect(parsed.modelVersion == 5 && parsed.dit.textEncoderConfig?.vocabSize == 102402)
     }
     #expect(throws: IrodoriTTSError.self) {
-        try IrodoriTTSConfig.fromV5Metadata([
+        try IrodoriTTSConfig.fromMetadata([
             "config_json": #"{"prefix_dim":768,"model_version":"4.1"}"#,
             "text_encoder_config_json": #"{"vocab_size":102400}"#,
         ])
     }
-    #expect(throws: IrodoriTTSError.self) { try IrodoriTTSConfig.fromV5Metadata(["config_json": config]) }
+    #expect(throws: IrodoriTTSError.self) { try IrodoriTTSConfig.fromMetadata(["config_json": config]) }
 }
 
 @Test func rejectUnsupportedLoRA() throws {

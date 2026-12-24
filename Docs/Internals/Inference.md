@@ -14,7 +14,7 @@ The model repository and training revision are unnecessary for this process. The
 
 ## Prepare text and references on the CPU
 
-[Frontend](../../Sources/IrodoriKit/Model/IrodoriV5.swift) protects scoped tags during normalization, applies the tokenizer and inserts tag IDs from the model configuration. The prepared value carries token IDs, normalized text, the request and optional reference features.
+[Frontend](../../Sources/IrodoriKit/Model/Conditioning.swift) protects scoped tags during normalization, applies the tokenizer and inserts tag IDs from the model configuration. The prepared value carries token IDs, normalized text, the request and optional reference features.
 
 For reference audio the frontend looks up a content digest, then checks its in-memory features and optional disk cache. On a miss it loads the reference encoder lazily. The [disk key](../../Sources/IrodoriKit/Model/VoiceIdentity.swift) includes the recording digest, normalization settings and encoder revision or local path. A missing or unreadable feature entry can be recomputed. Only normalized codec latents are reusable across adapters. The speaker network still runs with the current parameters.
 
@@ -30,7 +30,7 @@ The sampler encodes text, voice and style conditions after selecting the adapter
 
 For the original RF checkpoint, the sampler runs classifier-free guidance.
 
-- The [flow loop](../../Sources/IrodoriKit/Model/IrodoriV5.swift) follows a decreasing [time schedule](../../Sources/IrodoriKit/Model/Sampling.swift). The standard configuration has 40 steps. The integrator and classifier-free guidance use FP32. DiT inputs follow the projection dtype to avoid promoting FP16 weights at every step.
+- The [flow loop](../../Sources/IrodoriKit/Model/Sampling.swift) follows a decreasing [time schedule](../../Sources/IrodoriKit/Model/Sampling.swift). The standard configuration has 40 steps. The integrator and classifier-free guidance use FP32. DiT inputs follow the projection dtype to avoid promoting FP16 weights at every step.
 - Timestep modulation and rotary tables are built once for the utterance. When context caching is enabled, projected keys, values and masks are reused across steps. Packs depend on the active guidance branches. Crossing the speaker scaling threshold invalidates them.
 - MLX submits one step ahead, waits on prior work and evaluates the final latent before it leaves the sampler. This overlap within a request is separate from the [pipeline across requests](Scheduling.md).
 

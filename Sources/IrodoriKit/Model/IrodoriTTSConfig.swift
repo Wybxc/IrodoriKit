@@ -10,6 +10,7 @@ struct IrodoriDiTConfig: Codable, Sendable {
     var prefixMlpRatio: Float = 2.6
     var prefixLayers: Int = 8
     var prefixHeads: Int = 12
+    var durationArchitecture: String?
     var prefixDim: Int? = nil
     var flowParameterization: String = "rf_velocity"
 
@@ -67,6 +68,7 @@ struct IrodoriDiTConfig: Codable, Sendable {
         case prefixMlpRatio = "prefix_mlp_ratio"
         case prefixLayers = "prefix_layers"
         case prefixHeads = "prefix_heads"
+        case durationArchitecture = "duration_architecture"
         case prefixDim = "prefix_dim"
         case flowParameterization = "flow_parameterization"
         case latentDim = "latent_dim"
@@ -101,6 +103,7 @@ struct IrodoriDiTConfig: Codable, Sendable {
         prefixMlpRatio = try c.decodeIfPresent(Float.self, forKey: .prefixMlpRatio) ?? 2.6
         prefixLayers = try c.decodeIfPresent(Int.self, forKey: .prefixLayers) ?? 8
         prefixHeads = try c.decodeIfPresent(Int.self, forKey: .prefixHeads) ?? 12
+        durationArchitecture = try c.decodeIfPresent(String.self, forKey: .durationArchitecture)
         prefixDim = try c.decodeIfPresent(Int.self, forKey: .prefixDim)
         flowParameterization = try c.decodeIfPresent(String.self, forKey: .flowParameterization) ?? "rf_velocity"
         latentDim = try c.decodeIfPresent(Int.self, forKey: .latentDim) ?? 32
@@ -144,6 +147,7 @@ struct IrodoriSamplerConfig: Codable, Sendable {
     var cfgMinTVoice: Float = 0.7
     var cfgScaleTag: Float = 5
     var cfgScaleStyle: Float = 5
+    var cfgScaleCaption: Float = 3
     var cfgScaleVoice: Float = 3
     var numSteps: Int = 40
     var cfgScaleText: Float = 3.0
@@ -181,6 +185,7 @@ struct IrodoriSamplerConfig: Codable, Sendable {
         case cfgMinTVoice = "cfg_min_t_voice"
         case cfgScaleTag = "cfg_scale_tag"
         case cfgScaleStyle = "cfg_scale_style"
+        case cfgScaleCaption = "cfg_scale_caption"
         case cfgScaleVoice = "cfg_scale_voice"
         case numSteps = "num_steps"
         case cfgScaleText = "cfg_scale_text"
@@ -217,6 +222,7 @@ struct IrodoriSamplerConfig: Codable, Sendable {
         cfgMinTVoice = try c.decodeIfPresent(Float.self, forKey: .cfgMinTVoice) ?? 0.7
         cfgScaleTag = try c.decodeIfPresent(Float.self, forKey: .cfgScaleTag) ?? 5
         cfgScaleStyle = try c.decodeIfPresent(Float.self, forKey: .cfgScaleStyle) ?? 5
+        cfgScaleCaption = try c.decodeIfPresent(Float.self, forKey: .cfgScaleCaption) ?? 3
         cfgScaleVoice = try c.decodeIfPresent(Float.self, forKey: .cfgScaleVoice) ?? 3
         numSteps = try c.decodeIfPresent(Int.self, forKey: .numSteps) ?? 40
         cfgScaleText = try c.decodeIfPresent(Float.self, forKey: .cfgScaleText) ?? 3.0
@@ -239,12 +245,19 @@ struct IrodoriSamplerConfig: Codable, Sendable {
     }
 }
 
+/// Architecture generation. v4.0 and v4.1 have the same tensor layout.
+public enum ModelFamily: Int, Codable, Sendable {
+    case v4 = 4, v5 = 5
+}
+
 struct IrodoriTTSConfig: Codable, Sendable {
     var minFrames: Int = 25
     var maxClipFrames: Int = 1500
     var maxStyleLength: Int = 256
     var maxVoiceLength: Int = 256
+    var maxCaptionLength: Int = 512
     var modelVersion: Int? = nil
+    var family: ModelFamily { modelVersion == 4 ? .v4 : .v5 }
     var sampleRate: Int = 48_000
     var maxTextLength: Int = 256
     /// DACVAE hop_length = 2*8*10*12 = 1920 (48 kHz)
@@ -253,13 +266,14 @@ struct IrodoriTTSConfig: Codable, Sendable {
     var sampler: IrodoriSamplerConfig = IrodoriSamplerConfig()
     // Assigned from the actual projections, never from repository or file names.
     var generator: GeneratorKind = .rf
-    var capabilities: ModelCapabilities { .v5Small(generator) }
+    var capabilities: ModelCapabilities { .small(family: family, generator: generator) }
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
         case minFrames = "min_frames"
         case maxClipFrames = "max_clip_frames"
+        case maxCaptionLength = "max_caption_length"
         case maxStyleLength = "max_style_length"
         case maxVoiceLength = "max_voice_length"
         case modelVersion = "model_version"
@@ -276,7 +290,8 @@ struct IrodoriTTSConfig: Codable, Sendable {
         maxClipFrames = try c.decodeIfPresent(Int.self, forKey: .maxClipFrames) ?? 1500
         maxStyleLength = try c.decodeIfPresent(Int.self, forKey: .maxStyleLength) ?? 256
         maxVoiceLength = try c.decodeIfPresent(Int.self, forKey: .maxVoiceLength) ?? 256
-        modelVersion = try? c.decode(Int.self, forKey: .modelVersion)
+        maxCaptionLength = try c.decodeIfPresent(Int.self, forKey: .maxCaptionLength) ?? 512
+        modelVersion = try c.decodeIfPresent(Int.self, forKey: .modelVersion)
         sampleRate = try c.decodeIfPresent(Int.self, forKey: .sampleRate) ?? 48_000
         audioDownsampleFactor = try c.decodeIfPresent(Int.self, forKey: .audioDownsampleFactor) ?? 1920
         dit = try c.decodeIfPresent(IrodoriDiTConfig.self, forKey: .dit) ?? IrodoriDiTConfig()
@@ -286,7 +301,19 @@ struct IrodoriTTSConfig: Codable, Sendable {
         if try sc?.decodeIfPresent(Float.self, forKey: .maxSeconds) == nil {
             sampler.maxSeconds = Float(maxClipFrames) / 25
         }
-        try validateV5()
+        if dit.prefixDim == nil && dit.durationArchitecture == "token_sum_dual_adarn_zero_no_aux" {
+            guard modelVersion == nil || modelVersion == 4, dit.speakerPatchSize == 4,
+                  dit.textSpecialTokens.isEmpty, maxCaptionLength > 0 else {
+                throw IrodoriTTSError.weights("Incompatible Irodori v4 Small configuration")
+            }
+            modelVersion = 4
+            sampler.cfgMinTVoice = sampler.cfgMinT
+            sampler.cfgScaleVoice = sampler.cfgScaleCaption
+            if try sc?.decodeIfPresent(Float.self, forKey: .maxSeconds) == nil { sampler.maxSeconds = 30 }
+        } else if modelVersion != 5 || dit.prefixDim == nil {
+            throw IrodoriTTSError.weights("Expected Irodori v4.1 or v4 or v5 Small metadata")
+        }
+        try validate()
         // Upstream may save the encoder configuration before or after adding the control tokens.
         if var encoder = dit.textEncoderConfig, !dit.textSpecialTokens.isEmpty {
             let (size, overflow) = dit.textVocabSize.addingReportingOverflow(dit.textSpecialTokens.count)
@@ -298,21 +325,21 @@ struct IrodoriTTSConfig: Codable, Sendable {
         }
     }
 
-    private func validateV5() throws {
+    private func validate() throws {
         guard sampleRate == 48_000, audioDownsampleFactor == 1920,
               minFrames > 0, maxClipFrames >= minFrames, maxClipFrames <= 1500 else {
-            throw IrodoriTTSError.generation("Invalid Irodori v5 audio settings")
+            throw IrodoriTTSError.generation("Invalid Irodori audio settings")
         }
         guard (dit.flowParameterization == "rf_velocity" && sampler.numSteps == 40)
                 || (dit.flowParameterization == "meanflow" && [4, 40].contains(sampler.numSteps)) else {
-            throw IrodoriTTSError.weights("Unsupported v5 Small flow parameterization or step count.")
+            throw IrodoriTTSError.weights("Unsupported v4 or v5 Small flow parameterization or step count.")
         }
         guard sampler.minSeconds > 0, sampler.maxSeconds >= sampler.minSeconds,
               sampler.durationScale > 0, (sampler.speakerKvScale ?? 1) > 0, (sampler.speakerKvMaxLayers ?? 0) >= 0,
               (0...1).contains(sampler.speakerKvMinT ?? 0.9), sampler.tailWindowSize > 0,
               ["independent", "alternating"].contains(sampler.cfgGuidanceMode),
               ["linear", "sway"].contains(sampler.tScheduleMode) else {
-            throw IrodoriTTSError.generation("Invalid Irodori v5 sampler settings")
+            throw IrodoriTTSError.generation("Invalid Irodori sampler settings")
         }
         func validHeads(_ width: Int, _ heads: Int) -> Bool {
             width > 0 && heads > 0 && width % heads == 0 && (width / heads).isMultiple(of: 2)
@@ -320,12 +347,12 @@ struct IrodoriTTSConfig: Codable, Sendable {
         guard let text = dit.textEncoderConfig, text.modelType == "modernbert",
               validHeads(text.hiddenSize, text.numAttentionHeads), text.numHiddenLayers > 0,
               validHeads(dit.modelDim, dit.numHeads), validHeads(dit.speakerDim, dit.speakerHeads),
-              let prefixDim = dit.prefixDim, validHeads(prefixDim, dit.prefixHeads),
+              dit.prefixDim.map({ validHeads($0, dit.prefixHeads) }) ?? (family == .v4),
               maxVoiceLength > 0, maxStyleLength > 0, maxTextLength > 0, dit.textVocabSize > 0,
               dit.prefixPatchSize > 0, dit.speakerPatchSize > 0, dit.latentDim > 0, dit.latentPatchSize == 1,
               dit.prefixLayers >= 0, dit.numLayers > 0, dit.speakerLayers >= 0, dit.durationLayers >= 0,
               dit.timestepEmbedDim > 0, dit.timestepEmbedDim.isMultiple(of: 2) else {
-            throw IrodoriTTSError.generation("Invalid Irodori v5 encoder or DiT configuration")
+            throw IrodoriTTSError.generation("Invalid Irodori encoder or DiT configuration")
         }
     }
 }

@@ -333,7 +333,7 @@ final class IrodoriDiT: Module {
     let cfg: IrodoriDiTConfig
     let headDim: Int
 
-    /// Separate ModernBERT backbones encode the transcript and captions.
+    /// v4 shares the transcript backbone with captions. Only v5 has a second backbone.
     @ModuleInfo(key: "pretrained_text_backbone") var pretrainedTextBackbone: IrodoriPretrainedTextBackbone
     @ModuleInfo(key: "text_encoder") var textEncoder: IrodoriPretrainedConditionProjector
     @ModuleInfo(key: "text_norm") var textNorm: EchoRMSNorm
@@ -341,12 +341,12 @@ final class IrodoriDiT: Module {
     @ModuleInfo(key: "speaker_norm") var speakerNorm: EchoRMSNorm
     @ModuleInfo(key: "caption_encoder") var captionEncoder: IrodoriPretrainedConditionProjector
     @ModuleInfo(key: "caption_norm") var captionNorm: EchoRMSNorm
-    @ModuleInfo var pretrainedCaptionBackbone: IrodoriPretrainedTextBackbone
-    @ModuleInfo var styleEncoder: IrodoriPretrainedConditionProjector
-    @ModuleInfo var styleNorm: EchoRMSNorm
+    @ModuleInfo var pretrainedCaptionBackbone: IrodoriPretrainedTextBackbone?
+    @ModuleInfo var styleEncoder: IrodoriPretrainedConditionProjector?
+    @ModuleInfo var styleNorm: EchoRMSNorm?
     @ModuleInfo var prefixEncoder: IrodoriReferenceLatentEncoder?
     @ModuleInfo var prefixNorm: EchoRMSNorm?
-    @ModuleInfo var v5Duration: IrodoriV5Duration?
+    @ModuleInfo var durationPredictor: Module?
     @ModuleInfo(key: "cond_module") var condModule: EchoSequential
     @ModuleInfo(key: "delta_cond_module") var deltaCondModule: EchoSequential?
     @ModuleInfo(key: "in_proj") var inProj: Linear
@@ -358,8 +358,8 @@ final class IrodoriDiT: Module {
         self.cfg = cfg
         self.headDim = cfg.modelDim / cfg.numHeads
 
-        guard let encoder = cfg.textEncoderConfig, let width = cfg.prefixDim else {
-            throw IrodoriTTSError.weights("Expected v5 text and prefix encoders")
+        guard let encoder = cfg.textEncoderConfig else {
+            throw IrodoriTTSError.weights("Missing text encoder configuration")
         }
         func projector(_ dim: Int) -> IrodoriPretrainedConditionProjector {
             IrodoriPretrainedConditionProjector(
@@ -377,14 +377,19 @@ final class IrodoriDiT: Module {
         _speakerNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: cfg.speakerDim, eps: cfg.normEps))
         _captionEncoder = ModuleInfo(wrappedValue: projector(cfg.captionDimResolved))
         _captionNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: cfg.captionDimResolved, eps: cfg.normEps))
-        _pretrainedCaptionBackbone = ModuleInfo(wrappedValue: try IrodoriPretrainedTextBackbone(config: encoder))
-        _styleEncoder = ModuleInfo(wrappedValue: projector(cfg.captionDimResolved))
-        _styleNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: cfg.captionDimResolved, eps: cfg.normEps))
-        _prefixEncoder = ModuleInfo(wrappedValue: IrodoriReferenceLatentEncoder(
-            inDim: cfg.latentDim * cfg.prefixPatchSize, dim: width, heads: cfg.prefixHeads,
-            numLayers: cfg.prefixLayers, mlpRatio: cfg.prefixMlpRatio, normEps: cfg.normEps))
-        _prefixNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: width, eps: cfg.normEps))
-        _v5Duration = ModuleInfo(wrappedValue: cfg.useDurationPredictor ? IrodoriV5Duration(cfg) : nil)
+        if let width = cfg.prefixDim {
+            _pretrainedCaptionBackbone = ModuleInfo(wrappedValue: try IrodoriPretrainedTextBackbone(config: encoder))
+            _styleEncoder = ModuleInfo(wrappedValue: projector(cfg.captionDimResolved))
+            _styleNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: cfg.captionDimResolved, eps: cfg.normEps))
+            _prefixEncoder = ModuleInfo(wrappedValue: IrodoriReferenceLatentEncoder(
+                inDim: cfg.latentDim * cfg.prefixPatchSize, dim: width, heads: cfg.prefixHeads,
+                numLayers: cfg.prefixLayers, mlpRatio: cfg.prefixMlpRatio, normEps: cfg.normEps))
+            _prefixNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: width, eps: cfg.normEps))
+            _durationPredictor = ModuleInfo(wrappedValue: cfg.useDurationPredictor ? IrodoriV5Duration(cfg) : nil)
+        } else {
+            _durationPredictor = ModuleInfo(wrappedValue: cfg.useDurationPredictor ? IrodoriV4Duration(cfg) : nil)
+        }
+
 
         func timeProjection() -> EchoSequential {
             EchoSequential([

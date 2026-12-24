@@ -13,6 +13,13 @@ private let irodoriUpstreamSimpleReplacements: [(String, String)] = [
     ("〇", "○"),
 ]
 
+private let irodoriV4RegexReplacements: [(NSRegularExpression, String)] = [
+    ("[;▼♀♂《》≪≫\u{e63e}①②③④⑤⑥]", ""),
+    ("[\u{02d7}\u{2010}-\u{2015}\u{2043}\u{2212}\u{23af}\u{23e4}\u{2500}\u{2501}\u{2e3a}\u{2e3b}]", ""),
+    ("[\u{ff5e}\u{301C}]", "ー"),
+    ("…{3,}", "……"),
+].map { (try! NSRegularExpression(pattern: $0.0), $0.1) }
+
 private let irodoriV5RegexReplacements: [(NSRegularExpression, String)] = [
     ("[▼♀♂《》≪≫\u{e63e}①②③④⑤⑥]", ""),
     ("[\u{02d7}\u{2010}-\u{2012}\u{2043}\u{2212}]", "-"),
@@ -50,14 +57,14 @@ func irodoriStripOuterBrackets(_ input: String) -> String {
     return String(view)
 }
 
-/// Normalise Japanese text for v4 TTS input (callers strip the result, as upstream does).
-func irodoriNormalizeTextUpstream(_ input: String) -> String {
+/// Normalise Japanese text for TTS input (callers strip the result, as upstream does).
+func irodoriNormalizeTextUpstream(_ input: String, family: ModelFamily) -> String {
     var text = input
     for (old, new) in irodoriUpstreamSimpleReplacements {
-        let replacement = (old == "\t" || old == "\u{3000}") ? " " : new
+        let replacement = family == .v5 && (old == "\t" || old == "\u{3000}") ? " " : new
         text = text.replacingOccurrences(of: old, with: replacement, options: .literal)
     }
-    let replacements = irodoriV5RegexReplacements
+    let replacements = family == .v4 ? irodoriV4RegexReplacements : irodoriV5RegexReplacements
     for (regex, replacement) in replacements {
         let range = NSRange(text.startIndex..., in: text)
         text = regex.stringByReplacingMatches(in: text, range: range, withTemplate: replacement)

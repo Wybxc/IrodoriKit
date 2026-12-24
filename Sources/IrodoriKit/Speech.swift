@@ -1,13 +1,14 @@
 import Foundation
 
 public enum IrodoriRuntime {
-    public static let version = "0.5.0"
+    public static let version = "0.6.0-dev"
 }
 
 /// An alias is resolved against the engine's startup configuration, never as a client path.
 public struct SpeechRequest: Codable, Sendable {
     public var text: String
     public var id: String?
+    public var caption: String?
     public var voice: String?
     public var style: String?
     public var adapter: String?
@@ -15,10 +16,11 @@ public struct SpeechRequest: Codable, Sendable {
     public var seed: Int?
     public var seconds: Float?
 
-    public init(text: String, id: String? = nil, voice: String? = nil, style: String? = nil,
+    public init(text: String, id: String? = nil, caption: String? = nil, voice: String? = nil, style: String? = nil,
                 adapter: String? = nil, reference: String? = nil, seed: Int? = nil, seconds: Float? = nil) {
         self.text = text
         self.id = id
+        self.caption = caption
         self.voice = voice
         self.style = style
         self.adapter = adapter
@@ -29,7 +31,7 @@ public struct SpeechRequest: Codable, Sendable {
 
     package func validate(_ options: EngineOptions) throws {
         guard !text.irodoriPythonStripped().isEmpty, text.utf8.count <= 16384,
-              (voice?.utf8.count ?? 0) <= 4096, (style?.utf8.count ?? 0) <= 4096,
+              (caption?.utf8.count ?? 0) <= 4096, (voice?.utf8.count ?? 0) <= 4096, (style?.utf8.count ?? 0) <= 4096,
               (id?.utf8.count ?? 0) <= 128 else {
             throw IrodoriTTSError.generation("Provide a nonblank transcript up to 16384 bytes, captions up to 4096 bytes and id up to 128 bytes")
         }

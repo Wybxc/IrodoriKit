@@ -7,24 +7,33 @@ public enum GeneratorKind: String, Codable, Sendable {
 /// Conditioning supported by a verified model family in this runtime.
 /// Availability of a particular reference recording is checked separately.
 public struct ModelCapabilities: Codable, Equatable, Sendable {
+    public let supportsCaption: Bool
     public let supportsVoiceCaption: Bool
     public let supportsStyleCaption: Bool
     public let supportsReferenceAudio: Bool
     public let supportsContinuation: Bool
 
     private enum CodingKeys: String, CodingKey {
+        case supportsCaption = "caption"
         case supportsVoiceCaption = "voice_caption"
         case supportsStyleCaption = "style_caption"
         case supportsReferenceAudio = "reference_audio"
         case supportsContinuation = "continuation"
     }
 
-    static func v5Small(_ generator: GeneratorKind) -> Self {
-        Self(supportsVoiceCaption: generator != .meanflow, supportsStyleCaption: true,
+    static func small(family: ModelFamily, generator: GeneratorKind) -> Self {
+        Self(supportsCaption: family == .v4, supportsVoiceCaption: family == .v5 && generator != .meanflow,
+             supportsStyleCaption: family == .v5,
              supportsReferenceAudio: true, supportsContinuation: false)
     }
 
     package func validate(_ request: SpeechRequest) throws {
+        if supportsCaption, request.voice != nil || request.style != nil {
+            throw IrodoriTTSError.generation("Use caption instead of voice or style for v4 models.")
+        }
+        if !supportsCaption, request.caption != nil {
+            throw IrodoriTTSError.generation("Use voice or style where supported instead of caption for v5 models.")
+        }
         if !supportsVoiceCaption, let voice = request.voice, !voice.irodoriPythonStripped().isEmpty {
             throw IrodoriTTSError.generation("This model does not support Voice Design. Omit voice or use reference audio.")
         }
@@ -161,7 +170,7 @@ extension EngineOptions {
                                              delta: delta)
         guard let dtype = input?["dtype"] as? String,
               let precision = ["F16": "fp16", "F32": "fp32", "BF16": "bf16"][dtype] else {
-            throw IrodoriTTSError.weights("Expected a floating-point v5 Small input projection")
+            throw IrodoriTTSError.weights("Expected a floating-point v4 or v5 Small input projection")
         }
         return (precision, metadata["config_json"] == nil ? "config.json" : "safetensors", config)
     }

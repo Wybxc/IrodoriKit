@@ -36,11 +36,11 @@ private actor Sampler {
         let start = ProcessInfo.processInfo.systemUptime
         try network.select(inputs[0].request.adapter.flatMap { options.adapters[$0] })
         let adapter = StageInterval(from: start)
-        let conditions = inputs.map(network.v5Conditions)
+        let conditions = inputs.map(network.conditionsFor)
         eval(conditions.flatMap { c in [c.text, c.speaker, c.voice, c.style, c.plain].compactMap { $0 } })
         let encode = StageInterval(from: adapter.end)
         let lengths = try zip(conditions, inputs).map { c, input in
-            try network.v5TargetLength(c, seconds: input.request.seconds, continuing: false)
+            try network.targetLength(c, seconds: input.request.seconds, continuing: false)
         }
         let duration = StageInterval(from: encode.end)
         let frames = lengths.map(\.frames)
@@ -49,7 +49,7 @@ private actor Sampler {
         let group = SamplingBatch(conditions, lengths: frames)
         func sample(_ batch: SamplingBatch, seeds: [Int]) throws -> (MLXArray, SamplingExecution) {
             var execution = SamplingExecution(requestedRows: requestedRows, actualRows: batch.rows.count)
-            let result = try network.sampleV5(batch, seeds: seeds, execution: &execution)
+            let result = try network.sampleLatents(batch, seeds: seeds, execution: &execution)
             return (result, execution)
         }
         if canPack(frames, request: inputs[0].request, context: group.contextWidth) {
@@ -133,6 +133,7 @@ public final class IrodoriEngine: Sendable {
     public let options: EngineOptions
     public let precision: String
     public let capabilities: ModelCapabilities
+    public let family: ModelFamily
     public let generator: GeneratorKind
     public let samplingSteps: Int
     private let frontend: Frontend
@@ -154,6 +155,7 @@ public final class IrodoriEngine: Sendable {
         let worker = try Sampler(options)
         precision = worker.precision
         capabilities = worker.config.capabilities
+        family = worker.config.family
         generator = worker.config.generator
         samplingSteps = worker.config.sampler.numSteps
         sampler = worker
@@ -289,7 +291,7 @@ func sampleWithFallback<Input: Sendable, Output: Sendable>(
 /// Bound padded work and memory including text, speaker, style and tag CFG replicas.
 func canPack(_ frames: [Int], request: SpeechRequest, context: Int = 0) -> Bool {
     guard frames.count > 1 else { return true }
-    let branches = 3 + (request.reference == nil && request.voice == nil ? 0 : 1) + (request.style == nil ? 0 : 1)
+    let branches = 3 + (request.reference == nil && request.caption == nil && request.voice == nil ? 0 : 1) + (request.style == nil ? 0 : 1)
     let longest = frames.max()!
     let rows = frames.count * branches
     // Before encoding we only know latent lengths. Afterwards also cap padded
