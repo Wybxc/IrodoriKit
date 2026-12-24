@@ -56,9 +56,11 @@ The [CLI](../CLI/Reference.md#model-selection) uses `--model-id` to select a nam
 | [Fast Decoder](https://huggingface.co/AILogDev/Semantic-DACVAE-Japanese-32dim-Fast-Decoder-CoreML/tree/v0.1.0/ane) | 24 kHz mono output | Snapshot root, `ane/` or a directory containing `ANE64.mlmodelc` and `ANE128.mlmodelc` |
 | [Reference encoder](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/v0.1.0/fp16/dacvae_encode_stats.mlmodelc) | 48 kHz mono or stereo input | Snapshot root, `fp16/`, prepared directory or `dacvae_encode_stats.mlmodelc` |
 
-The standard decoder uses the compiled graphs `decoder_stage_0`, `decoder-stage1`, `decoder_stage_2_2d_fixed_w128`, `decoder_stage_2_2d_fixed_w768` and `decoder_stage_3_2d_fixed_w1536`. The upstream 768-wide graph can share weights with the 128-wide graph. Both direct loading and local preparation handle this layout. Keep the entire selected graph folders, including their weights.
+[Official DACVAE 1.0.0](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/tree/v1.0.0) includes the graphs below and a 576-wide window. The manifest records FP16 stages after the FP32 input stage. Verified on M4 (26.7.3), M5 Pro (27.3) and a [macOS 15.8.3 VM](https://github.com/Wybxc/IrodoriKit/actions/runs/51611411382). The target is macOS 15, with no separate 15.0 result.
 
-On main, the [optimized directory](Setup.md#optimize-the-standard-decoder-locally) adds `decoder_stage_3_2d_fixed_w576.mlmodelc`. The standard decoder automatically uses it for the Neural Engine path when present. Keep the 1536 graph for the optional GPU path. The five-graph layout still works and uses width 1536 on both paths.
+The upstream standard decoder uses the compiled graphs `decoder_stage_0`, `decoder-stage1`, `decoder_stage_2_2d_fixed_w128`, `decoder_stage_2_2d_fixed_w768` and `decoder_stage_3_2d_fixed_w1536`. The upstream 768-wide graph can share weights with the 128-wide graph. Both direct loading and local preparation handle this layout. Keep the entire selected graph folders, including their weights.
+
+On main, the [optimized directory](Setup.md#get-the-standard-decoder) adds `decoder_stage_3_2d_fixed_w576.mlmodelc`. The standard decoder automatically uses it for the Neural Engine path when present. Keep the 1536 graph for the optional GPU path. The five-graph layout still works and uses width 1536 on both paths.
 
 Fast decoding includes an inverse FFT. On tested M4 and M5 Pro systems Core ML returned complete audio while reporting an ANE compilation error. [Actual placement remains unconfirmed](../Performance/Pipeline.md). Check output frames and the process exit status.
 

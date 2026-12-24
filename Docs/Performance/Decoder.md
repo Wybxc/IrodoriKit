@@ -1,6 +1,6 @@
 # How much GPU work should the standard decoder use?
 
-On main, [optimize a local 48 kHz decoder](../Models/Setup.md#optimize-the-standard-decoder-locally) first. The smaller ANE window works automatically. GPU decoding is **off by default**. A positive `--gpu-decode` shares Stage 3 with the GPU that also runs the MLX sampler.
+On main, [locate the optimized 48 kHz decoder](../Models/Setup.md#get-the-standard-decoder) first. The smaller ANE window works automatically. GPU decoding is **off by default**. A positive `--gpu-decode` shares Stage 3 with the GPU that also runs the MLX sampler.
 
 ## Choose a starting fraction
 

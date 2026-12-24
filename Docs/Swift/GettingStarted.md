@@ -65,6 +65,28 @@ try speech.wav().write(to: output, options: .withoutOverwriting)
 print(output.path, speech.sampleRate, speech.duration)
 ```
 
+## Get the standard decoder
+
+SwiftPM resolves code only. The host supplies the assets. Download [DACVAE v1.0.0](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/resolve/0ed67ce21be674eafa3cc05812bfc2d24c05b090/archives/standard-macos.tar.gz) into a new app directory, or reuse a verified copy.
+
+```sh
+mkdir -p Assets/decoder
+curl -fL --retry 3 https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/resolve/0ed67ce21be674eafa3cc05812bfc2d24c05b090/archives/standard-macos.tar.gz -o Assets/decoder.tar.gz
+echo "c4b53a2507c6b91896abad684957558c41be47bbb721e9b4bc4b06340b30bf4d  Assets/decoder.tar.gz" | shasum -a 256 -c - &&
+  tar -xzf Assets/decoder.tar.gz -C Assets/decoder
+```
+
+The 0.5.0 manifest above reads the five upstream-compatible graphs under `Assets/decoder/standard`. On main use the **package root** `Assets/decoder` with `EngineOptions` to enable the smaller window and manifest verification. You can also inspect it before creating the engine.
+
+```swift
+let assets = try DecoderAssets(directory: codec)
+print(assets.kind, assets.profile.sampleRate, assets.profile.stage3Windows)
+print(assets.revision ?? "local", assets.fingerprint ?? "unversioned")
+let settings = EngineOptions(model: model, codec: assets.directory, decoder: assets.kind)
+```
+
+See [bundle deployment](Deployment.md#bundle-a-local-decoder) for an offline app. There is no build plugin or automatic download.
+
 ## Run the example
 
 Use an existing v5 Small checkpoint with its tokenizer and a standard Core ML decoder. If you need files, [prepare the two app directories](../Models/Setup.md#use-an-application-folder) in this project. The decoder can be an unmodified upstream snapshot.
@@ -78,7 +100,7 @@ xcodebuild build -scheme Narration -configuration Release \
 Adjust the arguments for your own files. Run from a directory where `hello.wav` does not already exist.
 
 ```sh
-.build/xcode/Build/Products/Release/Narration "$PWD/Assets/model" "$PWD/Assets/codec"
+.build/xcode/Build/Products/Release/Narration "$PWD/Assets/model" "$PWD/Assets/decoder/standard"
 afinfo hello.wav
 ```
 

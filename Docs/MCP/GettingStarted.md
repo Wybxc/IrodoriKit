@@ -81,6 +81,6 @@ To make a named model available on every launch, set the server's `args` in `mcp
 
 This makes `studio` the default. To offer several models, [register additional names](SharedService.md#register-models).
 
-For an existing directory containing `fp16/` and `standard/` use `["--models", "/absolute/path/to/models"]`. Add `--output` and the absolute recording root when reusing a previous job directory.
+To reuse a directory containing `fp16/` and `standard/`, use `["--models", "/absolute/path/to/models", "--codec", "/absolute/path/to/models/standard"]`. Add `--output` and the absolute recording root when reusing a previous job directory.
 
 [Plan a recording round](Workflows.md) · [Tool arguments](Reference.md) · [Documentation](../README.md)

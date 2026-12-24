@@ -3,14 +3,23 @@ import IrodoriKit
 import IrodoriJobs
 
 let args = CommandLine.arguments
-guard args.count == 4, ["speak", "job"].contains(args[1]) else {
-    print("Usage: IrodoriExample speak|job MODELS OUTPUT")
+guard (4...5).contains(args.count), ["speak", "job"].contains(args[1]) else {
+    print("Usage: IrodoriExample speak|job MODEL OUTPUT [DECODER]")
     exit(1)
 }
 
-let models = URL(fileURLWithPath: args[2])
+let model = URL(fileURLWithPath: args[2])
 let output = URL(fileURLWithPath: args[3])
-let options = EngineOptions(model: models.appending(path: "fp16"), codec: models.appending(path: "standard"))
+let directory: URL
+if args.count == 5 {
+    directory = URL(fileURLWithPath: args[4], isDirectory: true)
+} else if let bundled = Bundle.main.url(forResource: "Decoder", withExtension: nil) {
+    directory = bundled
+} else {
+    throw CocoaError(.fileNoSuchFile)
+}
+let decoder = try DecoderAssets(directory: directory)
+let options = EngineOptions(model: model, codec: decoder.directory, decoder: decoder.kind)
 
 if args[1] == "speak" {
     let engine = try await IrodoriEngine(options)

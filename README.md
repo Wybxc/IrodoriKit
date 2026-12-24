@@ -22,19 +22,17 @@ Install both commands and their Metal resources with [Homebrew](https://github.c
 brew install wybxc/tap/irodorikit
 ```
 
-For a first installation, allow about 3 GB and run this block once. The external [Hugging Face CLI](https://huggingface.co/docs/huggingface_hub/guides/cli) downloads the FP16 checkpoint and 48 kHz decoder. If you already have [local files](Docs/Models/Setup.md#i-have-local-files), you can reuse them directly.
+**Decoder availability.** The 0.6 Homebrew formula and full archive include the [standard 48 kHz decoder](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML). The currently published 0.5.0 requires [one extra setup step](Docs/Models/Setup.md#get-the-standard-decoder). Source builds and runtime-only downloads can use the same standalone asset.
+
+Choose a [checkpoint and tokenizer](Docs/Models/Setup.md#get-the-fp16-model-and-tokenizer). The following downloads the FP16 speech model without Python or the Hugging Face CLI. Review the [upstream terms](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) before use.
 
 ```sh
-brew install hf
-MODELS="${IRODORI_HOME:-$HOME/Library/Application Support/IrodoriKit}/models"
-hf download mlx-community/Irodori-TTS-v5-Small-fp16 \
-  --revision 9979d5f4ee39f402815b32dd55e334a848c206bb \
-  config.json model.safetensors tokenizer/tokenizer.json tokenizer/tokenizer_config.json \
-  --local-dir "$MODELS/fp16"
-
-CODEC_SOURCE="$(hf download AILogDev/Irodori-TTS-v5-Small-MF-CoreML \
-  --revision v0.1.0 --include 'fp16/decoder*.mlmodelc/*' --quiet)"
-irodori prepare decoder --input "$CODEC_SOURCE"
+MODEL="${IRODORI_HOME:-$HOME/Library/Application Support/IrodoriKit}/models/fp16"
+BASE=https://huggingface.co/mlx-community/Irodori-TTS-v5-Small-fp16/resolve/9979d5f4ee39f402815b32dd55e334a848c206bb
+mkdir -p "$MODEL/tokenizer"
+for file in config.json model.safetensors tokenizer/tokenizer.json tokenizer/tokenizer_config.json; do
+  curl -fL --retry 3 "$BASE/$file" -o "$MODEL/$file" || break
+done
 ```
 
 Listen to the greeting. The command saves a WAV and prints its path in `files[0].path`.

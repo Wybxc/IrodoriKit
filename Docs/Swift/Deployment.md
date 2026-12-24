@@ -29,6 +29,27 @@ The SDK takes explicit URLs. It leaves downloading, updates, retention and delet
 
 Specify `EngineOptions.dtype` when casting at load time. Compare stored and runtime precision, especially when profiling memory. For reproducibility with the commands' FP32 path, set `MLX_ENABLE_TF32=0` in the process environment before initializing MLX. The libraries leave host settings alone. Record your lockfile and target hardware when comparing builds.
 
+## Bundle a local decoder
+
+Extract the [verified archive](GettingStarted.md#get-the-standard-decoder) into the **host target** at `Resources/Decoder/`. Preserve `manifest.json`, `standard/`, `NOTICE` and `LICENSES/`. Keep each compiled directory intact. In a Swift package host, add this argument to the target.
+
+```swift
+resources: [.copy("Resources/Decoder")]
+```
+
+Resolve it in the host target, which owns `Bundle.module`. In an Xcode app, copy the Decoder folder as a directory resource and use `Bundle.main` instead.
+
+```swift
+guard let url = Bundle.module.url(forResource: "Decoder", withExtension: nil) else {
+    throw CocoaError(.fileNoSuchFile)
+}
+let assets = try DecoderAssets(directory: url)
+let options = EngineOptions(model: modelURL, codec: assets.directory, decoder: assets.kind)
+let engine = try await IrodoriEngine(options)
+```
+
+The SDK does not use Homebrew or CLI search paths. If the host fetches assets at first launch, pin the [archive revision and SHA-256](../../Config/Decoder.json), check the archive before unpacking, then validate the staged directory with `DecoderAssets` before moving it into Application Support. The file manifest alone cannot authenticate an untrusted archive. Leave an installed package immutable while a job is active.
+
 ## Verify the exported build
 
 - Run the exported Release product from a different directory, away from the checkout and Xcode products. For an offline app, disconnect from the network for this test.

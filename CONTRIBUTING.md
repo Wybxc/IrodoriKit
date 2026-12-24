@@ -75,18 +75,37 @@ xcodebuild build -scheme IrodoriExample -configuration Release \
   -xcconfig ../../Config/MLX.xcconfig CODE_SIGNING_ALLOWED=NO
 ```
 
-From `Examples/SwiftClient`, run both modes with the default FP16 and standard model layout. For another installation, set `IRODORI_HOME` to an absolute directory containing `models/fp16` and `models/standard` first.
+From `Examples/SwiftClient`, pass a local model and a [standalone decoder](Docs/Models/Setup.md#get-the-standard-decoder). Omit the last argument only when the host app bundles the Decoder folder.
 
 ```sh
 EXAMPLE=.build/xcode/Build/Products/Release/IrodoriExample
 DATA_ROOT="${IRODORI_HOME:-$HOME/Library/Application Support/IrodoriKit}"
-"$EXAMPLE" speak "$DATA_ROOT/models" "$DATA_ROOT/auditions"
-"$EXAMPLE" job "$DATA_ROOT/models" "$DATA_ROOT/recordings"
+"$EXAMPLE" speak "$DATA_ROOT/models/fp16" "$DATA_ROOT/auditions" "$DATA_ROOT/assets/decoder"
+"$EXAMPLE" job "$DATA_ROOT/models/fp16" "$DATA_ROOT/recordings" "$DATA_ROOT/assets/decoder"
 ```
 
 Check the printed WAV paths for a 48 kHz greeting and two distinct takes. The recording directory also contains a schema 1 manifest. Return to the repository root for other checks.
 
 For a published version, build [the standalone Swift tutorial](Docs/Swift/GettingStarted.md) in a fresh directory. Confirm that the dependency resolved to the intended release and try [the recording example](Docs/Swift/RecordingJobs.md) after adding the second library product. The [app deployment checks](Docs/Swift/Deployment.md#verify-the-exported-build) also apply when testing without a checkout.
+
+## Publish an independent decoder
+
+Only maintainers need Xcode, uv and coremltools for conversion. Start with the [pinned upstream snapshot](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/4dfcd5888e17ae8158e746dd6441a4103da42e63). Stage in a new directory outside this checkout. Copy the approved model card, modified-file NOTICE and licenses from the [asset repository](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/tree/v1.0.0) and review each against the source revision.
+
+```sh
+SOURCE="$(hf download AILogDev/Irodori-TTS-v5-Small-MF-CoreML \
+  --revision 4dfcd5888e17ae8158e746dd6441a4103da42e63 --include 'fp16/decoder*.mlmodelc/*' --quiet)"
+uv run Examples/optimize_decoder.py --input "$SOURCE" --output "$STAGE/standard"
+swiftc -O -package-name IrodoriKit Sources/IrodoriKit/{Error,Codec/{CodecAssets,CoreML,StandardDecoder}}.swift \
+  Tests/EndToEnd/DecoderProbe.swift -o "$STAGE/../decoder-probe"
+"$STAGE/../decoder-probe" "$STAGE"
+uv run --python 3.12 Examples/archive_decoder.py "$STAGE" --version "$VERSION" \
+  --converter "$(git log -1 --format=%H -- Examples/optimize_decoder.py)" --tested "$DEVICE_AND_OS"
+```
+
+Set `STAGE`, an independent semantic `VERSION` without a leading v, and `DEVICE_AND_OS` before running. Repeat `--tested` for verified targets. Run on the compilation host. The package command creates the file hashes, manifest, archive and sidecar from one graph tree. Compare output against the source over short, long and multi-window inputs, then review the [benchmark](Docs/Performance/Decoder.md). Never commit graphs to GitHub.
+
+Upload the reviewed tree as a Hugging Face candidate. Run [the macOS 15 check](.github/workflows/decoder.yml) with the complete candidate commit and archive digest, and verify physical devices. Update the tested environments, repackage and confirm the graph fingerprint is unchanged. Verify the public download, then tag the final Hugging Face commit `v$VERSION`. Never move an existing tag. Update [the software pin](Config/Decoder.json) and [tap resource](https://github.com/Wybxc/homebrew-tap) together. The package workflow accepts a tap commit for a temporary install, formula revision upgrade and removal test. Publish the software and switch the stable tap only after both archives pass.
 
 ## Compatibility
 
@@ -112,7 +131,7 @@ These milestones can change. Revisit the abstractions as each model or feature l
 
 Use [Package macOS arm64](.github/workflows/package.yml) on a reviewed commit. It runs on demand and on version tags. The tag must match `v` followed by the runtime version. The workflow produces a tarball and SHA-256 file. It has read-only repository access and leaves publication to a maintainer.
 
-Verify the extracted archive on an Apple Silicon Mac, including the public Swift package dependency, local synthesis and MCP clients. Synthesize through a symlink outside the extraction directory as well. This exercises the archive's relative `mlx.metallib` link. Publish the tested artifact with the source tag, signature status and release notes. Model files stay outside the command archive. After publication, update the [Homebrew formula](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb) with the release URL and SHA-256 of the published archive. Verify both linked commands and a real render from a fresh installation.
+Verify the extracted archive on an Apple Silicon Mac, including the public Swift package dependency, local synthesis and MCP clients. Synthesize through a symlink outside the extraction directory as well. This exercises the archive's relative `mlx.metallib` link. Publish the tested artifact with the source tag, signature status and release notes. Keep generation checkpoints out of both archives. Verify the full archive has the pinned decoder and the runtime-only archive works with an explicit decoder. After publication, update the [Homebrew formula](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb) with the release URL and SHA-256 of the published archive. Verify both linked commands and a real render from a fresh installation.
 
 ## Submit a change
 

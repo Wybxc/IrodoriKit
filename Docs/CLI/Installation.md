@@ -2,6 +2,13 @@
 
 Both commands require Apple Silicon and macOS 15 or later. [Homebrew quick start](GettingStarted.md) is the shortest route. The [formula](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb) and the archive below ship the same executables.
 
+## Choose a package
+
+- **Homebrew** — `brew install wybxc/tap/irodorikit`. The 0.6 formula installs the [pinned standard decoder](../Models/Setup.md#get-the-standard-decoder) under `libexec/assets/decoder`. Upgrades and uninstall manage it with the keg. No files are copied to your home directory.
+- **Manual** — choose the full arm64 archive for the same decoder, or the smaller runtime archive for your own graphs. Both include the two commands and MLX resources.
+
+The 0.6 packages are in development. For [0.5.0](#release-archive) follow the [extra decoder step](../Models/Setup.md#get-the-standard-decoder). All versions need a separate speech checkpoint and tokenizer.
+
 ## Upgrade the commands
 
 Finish pending recording jobs with their original version first. Completed WAVs and manifests stay readable. See [job recovery](../Reference/RecordingJobs.md#versioning-and-recovery).
@@ -15,13 +22,17 @@ irodori --version
 
 Restart any MCP clients and shared services so they use the new binary. Keep the same data directory, model files and voice registrations. Confirm `irodori --version` and `irodori-mcp --version` both print `0.5.0`.
 
+### Upgrade from 0.5.0
+
+Keep your checkpoint folders. `--models` now controls checkpoint discovery only. Pass `--codec /old/models/standard` to keep using old graphs or use the bundled decoder. For existing optional components, pass `--encoder /old/models/reference` or `--decoder fast --codec /old/models/fast`. Run `irodori info` and `irodori doctor` after the switch.
+
 ### Upgrade from 0.4.0
 
 Existing RF checkpoints and decoders work unchanged. To try a faster generator, [set up a distilled checkpoint](../Models/Setup.md#run-a-distilled-model). The standard RF pipeline now groups compatible pairs. Use `--micro-batch 1` for [independent sampling](../Internals/Scheduling.md#what-survives-a-restart). Fixed seeds can sound different across versions.
 
 ### Upgrade from 0.3.1
 
-The standard `models/fp16` and `models/standard` layout still works without flags. Keep your checkpoints, tokenizers and Core ML graphs. For custom models, update scripts and MCP launch arguments before restarting.
+Through 0.5.0 the standard `models/fp16` and `models/standard` layout works without flags. Keep your checkpoints, tokenizers and Core ML graphs. For custom models, update scripts and MCP launch arguments before restarting.
 
 | On 0.3.1 | On 0.4.0 |
 |---|---|
@@ -59,6 +70,17 @@ Use the same absolute root in future shells. For an [MCP host](../MCP/GettingSta
 If you pass model flags, also review the [0.4.0 changes](#upgrade-from-031).
 
 ## Release archive
+
+For 0.6 candidates, use the full archive and its matching SHA-256 sidecar. Substitute the downloaded version. Move the entire folder together. Symlinks to either command work from other directories.
+
+```sh
+VERSION=0.6.0-dev
+FILE="IrodoriKit-$VERSION-macos-arm64-full.tar.gz"
+shasum -a 256 -c "$FILE.sha256" && tar -xzf "$FILE"
+"./IrodoriKit-$VERSION/bin/irodori" info
+```
+
+For a runtime-only package, omit `-full` and [install or supply a decoder](../Models/Setup.md#get-the-standard-decoder).
 
 Download the arm64 archive and matching SHA-256 file from [IrodoriKit 0.5.0](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.5.0). From the download directory, verify the checksum before extracting.
 

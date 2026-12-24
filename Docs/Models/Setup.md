@@ -32,7 +32,7 @@ The CLI and MCP server share this installation. Skip any component you already h
 
 ### Get the FP16 model and tokenizer
 
-This downloads about 2.4 GB. The shell variable `MODELS` is only for the download.
+This downloads about 2.4 GB. For a curl-only alternative, see the [CLI walkthrough](../CLI/GettingStarted.md#prepare-the-default-assets). The shell variable `MODELS` is only for the download.
 
 ```sh
 MODELS="${IRODORI_HOME:-$HOME/Library/Application Support/IrodoriKit}/models"
@@ -44,30 +44,19 @@ hf download mlx-community/Irodori-TTS-v5-Small-fp16 \
 
 ### Get the standard decoder
 
-Run the whole block in one shell. The first command returns a local snapshot path. The second prepares an independent copy of the five required graphs. The download is about 153 MB.
+For **0.6 Homebrew and full archives**, skip this step. For a source build, a standalone app or a runtime-only archive, use the [independently versioned DACVAE package](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/tree/v1.0.0). It includes six compiled graphs. No conversion tools are needed.
+
+Download the [1.0.0 archive](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/resolve/0ed67ce21be674eafa3cc05812bfc2d24c05b090/archives/standard-macos.tar.gz) in a browser or use the following commands in a new directory. Keep the extracted tree intact. Set `DECODER` to another new directory to manage the files yourself.
 
 ```sh
-CODEC_SOURCE="$(hf download AILogDev/Irodori-TTS-v5-Small-MF-CoreML \
-  --revision v0.1.0 --include 'fp16/decoder*.mlmodelc/*' --quiet)"
-irodori prepare decoder --input "$CODEC_SOURCE"
+DECODER="${IRODORI_HOME:-$HOME/Library/Application Support/IrodoriKit}/assets/decoder"
+curl -fL --retry 3 https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/resolve/0ed67ce21be674eafa3cc05812bfc2d24c05b090/archives/standard-macos.tar.gz -o standard-macos.tar.gz
+echo "c4b53a2507c6b91896abad684957558c41be47bbb721e9b4bc4b06340b30bf4d  standard-macos.tar.gz" | shasum -a 256 -c - &&
+  mkdir -p "$(dirname "$DECODER")" && mkdir "$DECODER" &&
+  tar -xzf standard-macos.tar.gz -C "$DECODER"
 ```
 
-If you already have the snapshot, you can run just `irodori prepare decoder --input /path/to/snapshot`. For a custom destination, pass `--models DIR` to replace the model root or `--output DIR` to name the exact new directory.
-
-### Optimize the standard decoder locally
-
-On main, the upstream snapshot works directly. For faster 48 kHz decoding, run this optional conversion once from the IrodoriKit source checkout on a Mac with Xcode and uv. Use the snapshot above or an existing prepared standard folder as input. Choose a **new** destination.
-
-```sh
-MODELS="${IRODORI_HOME:-$HOME/Library/Application Support/IrodoriKit}/models"
-OPT="$MODELS/standard-optimized"
-uv run Examples/optimize_decoder.py --input "$CODEC_SOURCE" --output "$OPT"
-irodori doctor --model "studio=$MODELS/fp16" --codec "$OPT"
-```
-
-Pass `--codec "$OPT"` to synthesis commands or the MCP server. Swift callers set `EngineOptions.codec` to the output URL. To use this as the default on a fresh install, set the output to `"$MODELS/standard"` **instead of** running the standard prepare command. Reusing `prepare decoder` on the optimized folder preserves all six graphs.
-
-The converter reads the local v0.1.0 FP16 layouts, rewrites Stages 1 and 2 as polyphase convolutions and adds a 576-wide Stage 3 graph. It keeps the original Stage 0 and 1536-wide Stage 3. The original snapshot stays untouched. uv may fetch Python and conversion dependencies once. Inference only needs the compiled directory. Other layouts can still use the regular preparation path. See [when to enable GPU decoding](../Performance/Decoder.md) before changing the default.
+**Still on 0.5.0?** Use `irodori prepare decoder --input "$DECODER/standard"` once with that release, or pass `--codec "$DECODER/standard"`. Its default is `models/standard`. On main, point `--codec` at the package root. For the original [upstream graphs](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/v0.1.0), pass a snapshot or its `fp16/` folder directly. Use `prepare decoder --input DIR --output NEW_DIR` only when copying an unpackaged upstream snapshot. [GPU sharing](../Performance/Decoder.md) defaults to zero.
 
 Continue to [check the installation](#check-the-installation) or [connect an agent](../MCP/GettingStarted.md#configure-your-client).
 
@@ -95,20 +84,7 @@ Check the generator and step count in `doctor`. The name `studio` is arbitrary. 
 
 ## Use an application folder
 
-A Swift app can supply its own two directories. If you need example files, run these commands in the app project with `hf` available. They put the checkpoint and the upstream decoder snapshot under `Assets/` without installing either IrodoriKit command.
-
-```sh
-ASSETS="$PWD/Assets"
-hf download mlx-community/Irodori-TTS-v5-Small-fp16 \
-  --revision 9979d5f4ee39f402815b32dd55e334a848c206bb \
-  config.json model.safetensors tokenizer/tokenizer.json tokenizer/tokenizer_config.json \
-  --local-dir "$ASSETS/model"
-hf download AILogDev/Irodori-TTS-v5-Small-MF-CoreML \
-  --revision v0.1.0 --include 'fp16/decoder*.mlmodelc/*' \
-  --local-dir "$ASSETS/codec"
-```
-
-Use `Assets/model` and `Assets/codec` in the [Swift starter](../Swift/GettingStarted.md#run-the-example). Keep downloaded files out of source control. The SDK also reads existing local folders.
+Use the [checkpoint files](#get-the-fp16-model-and-tokenizer) under `Assets/model/` and extract the [official decoder](#get-the-standard-decoder) under `Assets/decoder/`. Pass the two URLs to the [Swift starter](../Swift/GettingStarted.md#run-the-example). Keep downloaded files out of source control.
 
 ## Where the commands look
 
@@ -119,13 +95,18 @@ IrodoriKit/
   models/
     fp16/       model.safetensors, config.json, tokenizer/
     fp32/       model.safetensors, tokenizer/
-    standard/   five .mlmodelc directories
-    fast/       ANE64.mlmodelc, ANE128.mlmodelc
+  assets/
+    decoder/
+      manifest.json, LICENSES/, NOTICE
+      standard/   six .mlmodelc directories
+      fast/       optional ANE64.mlmodelc, ANE128.mlmodelc
     reference/  dacvae_encode_stats.mlmodelc
   artifacts/    generated WAVs and jobs/
 ```
 
-`--models DIR` changes the model root and discovers checkpoint folders. `--model ID=PATH` registers a directory or export by name. Use `--tokenizer DIR`, `--codec DIR` and `--encoder DIR` to set individual paths. `--output DIR` on synthesis commands changes where recordings go. A shared service owns these settings for its clients.
+On main, CLI and MCP use `--codec DIR` first, then `assets/decoder` beside the real executable’s `bin/` directory, then the user assets above. A broken explicit path fails without fallback. Use `irodori info` to see `service.decoder_source`, version and any issue. A shared server owns the selection.
+
+`--models DIR` only changes the model root and discovers checkpoint folders. `--model ID=PATH` registers a directory or export by name. Use `--tokenizer DIR`, `--codec DIR` and `--encoder DIR` to set individual paths. `--output DIR` on synthesis commands changes where recordings go. A shared service owns these settings for its clients.
 
 ## Check the installation
 

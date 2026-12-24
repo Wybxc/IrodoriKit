@@ -94,6 +94,8 @@ A [recording plan](../Reference/RecordingJobs.md#versioning-and-recovery) uses r
 
 Set `--model-revision studio=step-12000` for a named target. Repeat with a distinct ID per revision, or use a bare label for the default model. For a path registration, pass `revision` in `irodori_register_model` or `--revision` in `irodori register-model`. The result identifies this revision as `model_revision`. Use `label` or `--label` for a separate human-readable display name. A display name can change without affecting IDs or recording jobs.
 
+Packaged decoders are bound to their verified version and graph fingerprint. Moving the complete package preserves that identity. `--decoder-revision` only labels unpackaged graphs.
+
 Pass `--model-revision`, `--tokenizer-revision`, `--decoder-revision` and `--encoder-revision` for the assets you replace, including replacements under the default paths. Use stable labels such as a release or training step. They are recorded locally. They never trigger a download or a weight scan. The service also checks file identity, size and modification time to catch common replacements. Preserve the original file for any pending jobs.
 
 ## Diagnose a failed load

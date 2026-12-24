@@ -30,7 +30,7 @@ Connected commands take `--connect SOCKET`. The [listener](../MCP/SharedService.
 ## Model selection
 
 - Register a local checkpoint with `--model ID=PATH`. Repeat for more names. A single explicit name becomes the default. For multiple names, select a default with `--default-model ID` or pass a target per request.
-- `--models DIR` discovers immediate child directories containing `model.safetensors` and supplies the root for default codec paths. It also works alongside named bindings. An explicit name wins over a discovered folder. With no registration flags, the standard models directory is used. With only `--models DIR`, `fp16` is the default if present.
+- `--models DIR` discovers immediate child directories containing `model.safetensors`. Decoder and encoder paths are independent. It also works alongside named bindings. An explicit name wins over a discovered folder. With no registration flags, the standard models directory is used. With only `--models DIR`, `fp16` is the default if present.
 - IDs supplied at startup contain letters, numbers, `-`, `_` or `.`, up to 128 UTF-8 bytes, and cannot start with a dot. Treat IDs returned by path registration as opaque strings.
 - Use `--model-id ID` on `info`, `doctor`, `speak`, `batch`, `run` and `submit`. One batch or job uses one target. Omitting the ID on synthesis selects the configured default. An unqualified `info` lists the catalog. A retry always reuses its original target.
 - On a [shared service](../MCP/SharedService.md#register-another-checkpoint-from-terminal), `register-model --path PATH` accepts `--revision REV` and `--label NAME`. The revision identifies the weights. A display name can repeat across models. Supplying a new name updates it for all clients of the running service. Omit the flag to preserve it. The CLI expands a relative path before calling MCP. Registration works while the engine is busy. Use the returned `model_id` on `submit` to join the queue.
@@ -47,12 +47,12 @@ For local synthesis, inventory or service startup. `prepare` uses its own option
 | Option | Meaning and default |
 |---|---|
 | `--model ID=PATH` | Register a directory or `.safetensors` file. Repeat with distinct names. |
-| `--models DIR` | Discover model directories and locate [local codecs](../Models/Setup.md#where-the-commands-look) |
+| `--models DIR` | Discover checkpoint directories only |
 | `--default-model ID` | Select the fallback target for requests with no ID |
 | `--tokenizer DIR` | Override [tokenizer lookup](../Models/CustomModels.md#choose-a-tokenizer) |
 | `--dtype fp16\|fp32` | Cast [runtime weights](../Models/Compatibility.md#precision) |
 | `--decoder standard\|fast` | Default `standard` (48 kHz). `fast` returns 24 kHz |
-| `--gpu-decode FRACTION` | On main, opt into GPU work in the final 48 kHz stage. Use a fraction from `0` (default) to `1`. For [optimized graphs](../Models/Setup.md#optimize-the-standard-decoder-locally) and 4–5 s lines, try `0.17` on M4 or `0.40` on M5 Pro for serial work. In a pipeline start at `0` for RF and M4, `0.30` for MF/PDD4 or `0.40` for PDD2 on M5 Pro. Set on the server when shared. [Results and rounding](../Performance/Decoder.md). |
+| `--gpu-decode FRACTION` | On main, opt into GPU work in the final 48 kHz stage. Use a fraction from `0` (default) to `1`. For [optimized graphs](../Models/Setup.md#get-the-standard-decoder) and 4–5 s lines, try `0.17` on M4 or `0.40` on M5 Pro for serial work. In a pipeline start at `0` for RF and M4, `0.30` for MF/PDD4 or `0.40` for PDD2 on M5 Pro. Set on the server when shared. [Results and rounding](../Performance/Decoder.md). |
 | `--codec DIR` | Decoder directory or upstream snapshot |
 | `--encoder DIR` | Reference encoder directory or snapshot |
 | `--reference-cache DIR` | Opt into a private [feature cache](../Reference/Voices.md#reference-cache) |
@@ -73,7 +73,7 @@ For local synthesis, inventory or service startup. `prepare` uses its own option
 
 ## Preparation
 
-Use `--input DIR` with a local graph folder or snapshot. `prepare decoder` accepts `--type standard` (the default) or `--type fast`. `prepare encoder` has no type flag. Choose at most one of `--models DIR` (parent root) and `--output DIR` (exact new directory). Existing destinations are preserved. [Source layouts](../Models/Setup.md) · [Graph requirements](../Models/Compatibility.md#decoders-and-reference-encoder).
+Use `--input DIR` with a local graph folder or snapshot. `prepare decoder` accepts `--type standard` (the default) or `--type fast`. `prepare encoder` has no type flag. Use `--output DIR` for an exact new directory. Defaults are under [user assets](../Models/Setup.md#where-the-commands-look). Extract a packaged decoder directly. Existing destinations are preserved. [Source layouts](../Models/Setup.md) · [Graph requirements](../Models/Compatibility.md#decoders-and-reference-encoder).
 
 ## Synthesis options
 
