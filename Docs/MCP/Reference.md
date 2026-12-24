@@ -38,7 +38,7 @@ Pass line fields directly to `irodori_speak`. For example, use `{"text":"また�
 
 ### Inventory fields
 
-**Overview.** `irodori_info({})` always returns three top-level fields. `default_model_id` is a string or `null`. `models` is an array of summaries with `model_id`, optional `label`, `revision`, recognized `version` and runtime `precision`. A missing or incompatible checkpoint can have an `issue` and omit unknown fields. Listing uses cached headers and never reads the weight tensors. A newly discovered file can change until first use. Global state is under `service`.
+**Overview.** `irodori_info({})` always returns three top-level fields. `default_model_id` is a string or `null`. `models` is an array of summaries with `model_id`, optional `label`, `revision`, recognized `version`, `generator`, `sampling_steps` and runtime `precision`. A missing or incompatible checkpoint can have an `issue` and omit unknown fields. Listing uses cached headers and never reads the weight tensors. A newly discovered file can change until first use. Global state is under `service`.
 
 | Within `service` | Fields |
 |---|---|
@@ -57,6 +57,8 @@ Pass line fields directly to `irodori_speak`. For example, use `{"text":"また�
 | `label` | Optional, non-unique display name shared for the lifetime of this server |
 | `model_version` | Recognized checkpoint family, independent of `serverInfo.version` |
 | `loaded` | Whether this specific ID is resident at the time of the call |
+| `generator`, `sampling_steps` | Recognized sampler and fixed count. RF uses 40, PDD uses 4 or 2, MeanFlow uses 4 |
+| `supports_voice_design` | False for MeanFlow. Omit `voice` and any preset that supplies it |
 | `precision`, `assets.precision` | Runtime precision and checkpoint storage precision, respectively |
 | `assets.missing`, optional `assets.issue` | Current dependency check and any checkpoint inspection error |
 | `delivery` | For recognized models, `profile`, `guide_url` and offline `guide`. See [guide selection](Models.md#choose-the-right-delivery-rules). |

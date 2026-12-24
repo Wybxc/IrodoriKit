@@ -56,6 +56,8 @@ python3 Tests/EndToEnd/smoke.py .build/tests/Build/Products/Release \
   --models "$MODELS" --decoder standard
 ```
 
+Set `TEST_RUNNER_IRODORI_CHECKPOINT` to an absolute directory or safetensors path to exercise a particular RF, PDD or MF export. Keep `TEST_RUNNER_IRODORI_PRECISION` equal to its storage dtype.
+
 Repeat with `fp32` and `fast` as appropriate. To exercise loading FP32 weights as FP16, use `TEST_RUNNER_IRODORI_PRECISION=fp32` and `TEST_RUNNER_IRODORI_DTYPE=fp16`. The real tests compare PCM and order across schedules, voice restoration, callback failure and reuse after cancellation. The end-to-end client covers actual WAV output and the difference between MCP task cancellation and a shared proxy disconnect.
 
 Before a release, run both Swift example modes. From a clean directory outside the checkout, follow the [first installation](Docs/CLI/GettingStarted.md), inspect the resolved paths and test both playback and named WAV export. Verify a long enough clip to exercise the 768-wide graph (at least 2.56 seconds). Compare a direct snapshot with a prepared installation at the same seed. For scheduling or numerical changes, include the relevant [paired benchmark](Benchmarks/README.md) and distinguish timing, waveform agreement and perceived quality. Keep latency thresholds and power assertions out of tests.

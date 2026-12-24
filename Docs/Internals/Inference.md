@@ -1,6 +1,6 @@
 # How an utterance becomes audio
 
-This guide follows [IrodoriEngine](../../Sources/IrodoriKit/Engine.swift) through a v5 Small RF request. For accepted files see [model compatibility](../Models/Compatibility.md). For caller behavior see [Swift inference](../Swift/Inference.md).
+This guide follows [IrodoriEngine](../../Sources/IrodoriKit/Engine.swift) through a v5 Small request. For accepted files see [model compatibility](../Models/Compatibility.md). For caller behavior see [Swift inference](../Swift/Inference.md).
 
 ## Load an export
 
@@ -28,9 +28,16 @@ Switching from A to B computes B from the base, then restores keys unique to A. 
 
 The sampler encodes text, voice and style conditions after selecting the adapter. It predicts duration or uses the supplied target and constructs seeded noise for the requested frames.
 
+For the original RF checkpoint, the sampler runs classifier-free guidance.
+
 - The [flow loop](../../Sources/IrodoriKit/Model/IrodoriV5.swift) follows a decreasing [time schedule](../../Sources/IrodoriKit/Model/Sampling.swift). The standard configuration has 40 steps. The integrator and classifier-free guidance use FP32. DiT inputs follow the projection dtype to avoid promoting FP16 weights at every step.
 - Timestep modulation and rotary tables are built once for the utterance. When context caching is enabled, projected keys, values and masks are reused across steps. Packs depend on the active guidance branches. Crossing the speaker scaling threshold invalidates them.
 - MLX submits one step ahead, waits on prior work and evaluates the final latent before it leaves the sampler. This overlap within a request is separate from the [pipeline across requests](Scheduling.md).
+
+The [distilled loop](../../Sources/IrodoriKit/Model/Sampling.swift) projects one full context per request. Both families already include guidance in their weights.
+
+- PDD retains RF metadata. The projection width selects two or four steps. At step `i` the sampler reads channels `32i ..< 32(i+1)`, then integrates in FP32 on a cosine grid.
+- MeanFlow carries a second time projection. Add its embedding of the positive interval (0.25) to each time condition before splitting modulation. The update uses a negative step (−0.25) and keeps the model dtype.
 
 A predicted duration can be trimmed at a detected silent tail when configured. The sampler checks for finite values and exports a contiguous `[frames, 32]` array of Float values. At 25 frames per second, four seconds require 12,800 bytes at this boundary.
 

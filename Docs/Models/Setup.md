@@ -4,6 +4,7 @@ For ordinary speech you need a **checkpoint**, its **tokenizer** and a **decoder
 
 | What do you have? | Next step |
 |---|---|
+| PDD4, PDD2 or MeanFlow | [Use the matching sampler](#run-a-distilled-model) |
 | A model and a decoder | [Pass the paths directly](#i-have-local-files) |
 | A folder with `models/` and `artifacts/` | [Reuse your installation](../CLI/Installation.md#upgrade-from-02) |
 | Neither, or just one part | [Prepare the default assets](#prepare-the-default-assets) |
@@ -12,7 +13,7 @@ For ordinary speech you need a **checkpoint**, its **tokenizer** and a **decoder
 
 ## I have local files
 
-Point at an original v5 Small RF directory, an individual `.safetensors` export or an MLX FP16 directory. For the standard decoder, a prepared directory, a snapshot root or its `fp16/` directory all work. There is no prerequisite conversion.
+Point at an [Irodori v5 Small directory](Compatibility.md#generators), an individual `.safetensors` export or an MLX FP16 directory. For the standard decoder, a prepared directory, a snapshot root or its `fp16/` directory all work. There is no prerequisite conversion.
 
 For **Terminal**, substitute your two paths. You can use these outside the data directory. Give the checkpoint a [name](../CLI/Reference.md#model-selection) after `--model`. A single explicit name becomes the default.
 
@@ -54,6 +55,28 @@ irodori prepare decoder --input "$CODEC_SOURCE"
 If you already have the snapshot, you can run just `irodori prepare decoder --input /path/to/snapshot`. For a custom destination, pass `--models DIR` to replace the model root or `--output DIR` to name the exact new directory.
 
 Continue to [check the installation](#check-the-installation) or [connect an agent](../MCP/GettingStarted.md#configure-your-client).
+
+## Run a distilled model
+
+Use the [commands built from main](../../CONTRIBUTING.md#build) with an existing decoder. If you already have a checkpoint, skip the download. Otherwise choose one repository from the [compatibility matrix](Compatibility.md#generators). Each FP32 checkpoint takes about 4.8 GB on disk.
+
+```sh
+MODEL="$HOME/Models/pdd4"
+hf download dena-ai/Irodori-TTS-v5-Small-PDD-4step \
+  --revision a18e2a2f21398e3b870af86110804d551a6d216c \
+  model.safetensors tokenizer/tokenizer.json tokenizer/tokenizer_config.json \
+  --local-dir "$MODEL"
+```
+
+For PDD2 or MeanFlow, change the repository, revision and destination together. With the standard decoder installed in the default location, run from the checkout.
+
+```sh
+BIN=.build/xcode/Build/Products/Release
+"$BIN/irodori" doctor --model "studio=$MODEL" --dtype fp16
+"$BIN/irodori" speak --model "studio=$MODEL" --dtype fp16 --text '明日また会いましょう。'
+```
+
+Check the generator and step count in `doctor`. The name `studio` is arbitrary. Omitting `--dtype fp16` retains upstream FP32. Choose the checkpoint to change the step count. For MeanFlow, use a reference recording or an adapter instead of a voice description.
 
 ## Use an application folder
 

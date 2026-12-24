@@ -4,7 +4,7 @@ Choose the voice identity first, then the delivery for this line. A description,
 
 | Control | Example | Provided by |
 |---|---|---|
-| Voice description | `"voice":"柔らかい低めの声。"` | v5 Small voice conditioning |
+| Voice description | `"voice":"柔らかい低めの声。"` | RF and PDD only. MeanFlow rejects this field even when inherited from a speaker |
 | Reference audio | `"reference":"studio"` | v5 Small speaker conditioning from encoded audio |
 | Delivery | `"style":"少し急いで。"` or [scoped tags](SpeechRequests.md#inline-tags) | Model style and text controls |
 | PEFT weights | `"adapter":"lead"` | IrodoriKit registration and switching of compatible external weights |

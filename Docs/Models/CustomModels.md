@@ -102,7 +102,7 @@ Pass `--model-revision`, `--tokenizer-revision`, `--decoder-revision` and `--enc
 |---|---|
 | Missing configuration | Check the [file layout](Compatibility.md#checkpoint-layout). Restore the encoder config from the export or training setup. |
 | Missing tokenizer or unexpected pronunciation | Check the resolved tokenizer with `doctor`. Verify that the vocabulary and special tokens match. |
-| Wrong projection or sampler | Confirm v5 Small RF. A dtype change cannot convert MF or PDD into RF. |
+| Wrong projection or sampler | Check the [supported projections](Compatibility.md#generators) and metadata. Upgrade from 0.4.0 for distilled models. |
 | Inspection succeeds but loading fails | Inspection checks the header. Try one line without an adapter and verify a complete set of compatible weights. |
 | Unmatched pair, slot or duration error | Export one [supported PEFT adapter](Compatibility.md#adapters) with all pairs and the full saved duration head when configured. |
 | Only longer clips fail | Check the 768-wide graph, the shared weight source and any links into the download cache. Try an [independent copy](Setup.md#keep-an-independent-copy). |

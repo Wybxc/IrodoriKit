@@ -6,6 +6,8 @@ For neutral speech, start with the script. For dialogue or a wordless reaction, 
 
 Use this guide for **Irodori-TTS v5 Small**. Each JSON block contains the arguments for the named MCP tool. You can use the same line in `irodori_speak`, in `irodori_batch.items` or in a recording submitted with `irodori_submit`.
 
+Check `supports_voice_design` before using a voice description from an example or speaker preset. For MeanFlow, leave out `voice`. Use a reference or adapter for identity and keep `style` for delivery. Audition cues again after a model switch.
+
 ### Direct a spoken line
 
 #### When should I add direction?

@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Check the **speech generator**, **audio decoder** and any **adapter** separately. IrodoriKit targets Apple Silicon on macOS 15 or later. The supported generator is Irodori-TTS v5 Small with the 40-step rectified-flow (RF) sampler.
+Check the **speech generator**, **audio decoder** and any **adapter** separately. IrodoriKit targets Apple Silicon on macOS 15 or later. The 0.4.0 release runs v5 Small rectified flow (RF, 40 steps). [Build main](../../CONTRIBUTING.md#build) for the additional samplers below.
 
 ## Generators
 
@@ -10,8 +10,9 @@ Check the **speech generator**, **audio decoder** and any **adapter** separately
 | [MLX FP16](https://huggingface.co/mlx-community/Irodori-TTS-v5-Small-fp16/tree/9979d5f4ee39f402815b32dd55e334a848c206bb) | Supported | `model.safetensors`, adjacent `config.json` and tokenizer |
 | Compatible v5 Small RF fine-tune | Supported | Complete inference export with matching settings and vocabulary |
 | BF16 floating-point export | Conditional | Choose FP16 or FP32 at load time. Tested with a locally generated BF16 variant |
-| [MeanFlow](https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF) generator | Unsupported | Requires a different sampler |
-| [PDD](https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-2step) generator | Unsupported | Its multi-head output and sampling algorithm differ from RF |
+| [DeNA PDD4](https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-4step/tree/a18e2a2f21398e3b870af86110804d551a6d216c) | 4 steps | Full export with 128 output channels and tokenizer |
+| [DeNA PDD2](https://huggingface.co/dena-ai/Irodori-TTS-v5-Small-PDD-2step/tree/13233a00063cfd5fd7b8252fcc9a489771fba70e) | 2 steps | Full export with 64 output channels and tokenizer |
+| [Aratako MeanFlow](https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF/tree/c11b228953b63bd2d6eaaa214045988ed954c42e) | 4 steps | Export with interval conditioning and tokenizer. Omit `voice`, including in presets |
 | Quantized checkpoint | Unsupported | Requires a quantization-aware runtime |
 | Training state, optimizer, PyTorch pickle or adapter alone | Unsupported as a generator | Supply a complete floating-point inference checkpoint |
 
@@ -55,6 +56,8 @@ Fast decoding includes an inverse FFT. On tested M4 and M5 Pro systems Core ML r
 | Full saved `duration_predictor` through `modules_to_save` | Supported with all matching tensors, including wrapped exports |
 | Multiple named slots in one export, missing partners, duplicate targets or shape mismatches | Unsupported |
 | DoRA, rsLoRA, layer-specific rank or alpha, trained biases or fan-in/fan-out layout | Unsupported |
+
+An RF adapter can transfer if all targets and shapes match. An RF `out_proj` update has 32 output rows and cannot be applied to PDD's larger projection. The loader rejects mismatched pairs. A successful merge does not guarantee the same voice. See [six-adapter measurements](../Performance/Distilled.md#voice-transfer).
 
 A registered adapter directory must contain `adapter_config.json` and `adapter_model.safetensors`. [Try an adapter](CustomModels.md#load-a-peft-adapter) or see [how voices combine](../Reference/Voices.md).
 

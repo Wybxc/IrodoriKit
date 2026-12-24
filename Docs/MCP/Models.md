@@ -33,7 +33,7 @@ It is safe to check the catalog during a training export. A file that is still b
 
 ## Register a path
 
-Call `irodori_register_model` with an **absolute path on the server's Mac** to a trusted [v5 Small RF export](../Models/Compatibility.md#checkpoint-layout). The examples below show tool arguments.
+Call `irodori_register_model` with an **absolute path on the server's Mac** to a trusted [v5 Small export](../Models/Compatibility.md#checkpoint-layout). The examples below show tool arguments.
 
 ```json
 {
@@ -104,7 +104,9 @@ For neutral speech, start with plain text. Before directing dialogue or a wordle
 | `model_revision` | Revision of the weights, such as `step-12000` |
 | `label` | Optional display name. It has no effect on model selection, delivery or replay. |
 
-For `delivery.profile` equal to `irodori-v5`, read [the v5 guide](Delivery.md#irodori-tts-v5) at `delivery.guide_url` once per revision. Offline, use `delivery.guide`. Keep scripts, audio and local paths private when opening public documentation. If the profile is absent, check `assets.issue` before using cues. Only v5 Small RF is supported.
+For `delivery.profile` equal to `irodori-v5`, read [the v5 guide](Delivery.md#irodori-tts-v5) at `delivery.guide_url` once per revision. Offline, use `delivery.guide`. Keep scripts, audio and local paths private when opening public documentation. If the profile is absent, check `assets.issue` before using cues. On main, read `generator` and `sampling_steps` together. RF reports `rf` and 40, PDD reports `pdd` and 4 or 2, and MF reports `meanflow` and 4. A shared v5 delivery profile describes text syntax.
+
+When `supports_voice_design` is false, omit `voice` and avoid presets that set it. Use a registered reference, a compatible LoRA or neither. You can still set `style`. Recheck capabilities when switching models. The tool list stays fixed. The 0.4.0 server only supports RF and omits these fields.
 
 ## What survives a switch
 

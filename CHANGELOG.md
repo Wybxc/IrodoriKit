@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- [Run v5 Small PDD4, PDD2 and MeanFlow](Docs/Models/Setup.md#run-a-distilled-model) with either decoder. The engine, CLI and MCP report the detected generator and step count. MeanFlow rejects Voice Design and accepts style and reference audio.
+- Check [LoRA transfer results](Docs/Performance/Distilled.md#voice-transfer) before switching generators in a production script.
+
 ## 0.4.0
 
 - [Register a local checkpoint](Docs/MCP/Models.md) while another client records. Use `irodori_register_model`, the connected CLI's `register-model` or [Swift](Docs/Swift/RecordingJobs.md#use-multiple-checkpoints). Choose a model per line, batch or job. One shared engine loads weights on demand. An optional display label helps distinguish checkpoints.

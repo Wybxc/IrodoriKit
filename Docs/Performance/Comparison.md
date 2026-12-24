@@ -8,7 +8,9 @@
 |---|---|---|
 | [Corvelis Core ML](https://github.com/Corvelis/irodori-tts-coreml/tree/f888fd0afcb7f0d46a9c585a9e35f7c4e0e03475) | Small MF in FP16 or INT8, four steps. DeNA PDD2, two steps. | Core ML, 48 kHz or a 24 kHz Fast Decoder |
 | [Wybxc's MLX port](https://github.com/Wybxc/mlx-audio-swift/blob/696723e70cf37f7f18c7cec796c6b05f6ccd03c9/Sources/MLXAudioTTS/Models/IrodoriTTS/README.md) | Original v5 Small or its FP16 conversion, 40 steps with classifier-free guidance. Also supports Small MF. | MLX DACVAE, 48 kHz |
-| IrodoriKit | Original v5 Small or its FP16 conversion, 40 steps with classifier-free guidance. Optional PEFT LoRA. | MLX sampling, Core ML 48 kHz decoder or 24 kHz Fast Decoder |
+| IrodoriKit [original-model comparison](#m5-pro-comparison-on-the-original-model) | Original v5 Small or its FP16 conversion, 40 steps with classifier-free guidance. Optional PEFT LoRA. | MLX sampling, Core ML 48 kHz decoder or 24 kHz Fast Decoder |
+
+See [distilled measurements](Distilled.md) for newer IrodoriKit builds that also run PDD4, PDD2 and MeanFlow.
 
 A four-step [Small MF](https://huggingface.co/Aratako/Irodori-TTS-v5-Small-MF) checkpoint has a different sampler from the [original Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small). The FP16 label alone does not establish equivalent workloads. The original supports voice descriptions in addition to references and style. The MLX port also exposes continuation. IrodoriKit's first release focuses on complete, independent utterances and adapter switching.
 
