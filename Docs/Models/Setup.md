@@ -56,7 +56,7 @@ echo "c4b53a2507c6b91896abad684957558c41be47bbb721e9b4bc4b06340b30bf4d  standard
   tar -xzf standard-macos.tar.gz -C "$DECODER"
 ```
 
-**Still on 0.5.0?** Use `irodori prepare decoder --input "$DECODER/standard"` once with that release, or pass `--codec "$DECODER/standard"`. Its default is `models/standard`. On main, point `--codec` at the package root. For the original [upstream graphs](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/v0.1.0), pass a snapshot or its `fp16/` folder directly. Use `prepare decoder --input DIR --output NEW_DIR` only when copying an unpackaged upstream snapshot. [GPU sharing](../Performance/Decoder.md) defaults to zero.
+**Still on 0.5.0?** Use `irodori prepare decoder --input "$DECODER/standard"` once with that release, or pass `--codec "$DECODER/standard"`. Its default is `models/standard`. Point `--codec` at the package root. For the original [upstream graphs](https://huggingface.co/AILogDev/Irodori-TTS-v5-Small-MF-CoreML/tree/v0.1.0), pass a snapshot or its `fp16/` folder directly. Use `prepare decoder --input DIR --output NEW_DIR` only when copying an unpackaged upstream snapshot. [GPU sharing](../Performance/Decoder.md) defaults to zero.
 
 Continue to [check the installation](#check-the-installation) or [connect an agent](../MCP/GettingStarted.md#configure-your-client).
 
@@ -104,7 +104,7 @@ IrodoriKit/
   artifacts/    generated WAVs and jobs/
 ```
 
-On main, CLI and MCP use `--codec DIR` first, then `assets/decoder` beside the real executable’s `bin/` directory, then the user assets above. A broken explicit path fails without fallback. Use `irodori info` to see `service.decoder_source`, version and any issue. A shared server owns the selection.
+CLI and MCP use `--codec DIR` first, then `assets/decoder` beside the real executable’s `bin/` directory, then the user assets above. A broken explicit path fails without fallback. Use `irodori info` to see `service.decoder_source`, version and any issue. A shared server owns the selection.
 
 `--models DIR` only changes the model root and discovers checkpoint folders. `--model ID=PATH` registers a directory or export by name. Use `--tokenizer DIR`, `--codec DIR` and `--encoder DIR` to set individual paths. `--output DIR` on synthesis commands changes where recordings go. A shared service owns these settings for its clients.
 
@@ -151,16 +151,15 @@ If `hf download --quiet` does not return one path, check `hf version` and the qu
 
 ## Run v4.1 Small
 
-[Build main](../../CONTRIBUTING.md#build) and use the existing [standard decoder](#prepare-the-default-assets). With the decoder in its default location, run this from the repository root. The external Hugging Face CLI is only needed if you lack local files.
+Use the installed commands with the [standard decoder](#get-the-standard-decoder). The external Hugging Face CLI is only needed if you lack local files.
 
 ```sh
-BIN=.build/xcode/Build/Products/Release
 MODEL="$HOME/Models/Irodori-TTS-v4.1-Small"
 hf download Aratako/Irodori-TTS-v4.1-Small \
   --revision 2b28324dc263ed5e6638b3cf3dd94c82ead07b4b \
   model.safetensors tokenizer/tokenizer.json tokenizer/tokenizer_config.json \
   --local-dir "$MODEL"
-"$BIN/irodori" speak --model "legacy=$MODEL" --dtype fp16 \
+irodori speak --model "legacy=$MODEL" --dtype fp16 \
   --text '🤭こんにちは。' --caption '落ち着いた女性。' --out hello-v41.wav
 ```
 

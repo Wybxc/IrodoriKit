@@ -1,6 +1,6 @@
 # How much GPU work should the standard decoder use?
 
-On main, [locate the optimized 48 kHz decoder](../Models/Setup.md#get-the-standard-decoder) first. The smaller ANE window works automatically. GPU decoding is **off by default**. A positive `--gpu-decode` shares Stage 3 with the GPU that also runs the MLX sampler.
+[Locate the optimized 48 kHz decoder](../Models/Setup.md#get-the-standard-decoder) first. The smaller ANE window works automatically. GPU decoding is **off by default**. A positive `--gpu-decode` shares Stage 3 with the GPU that also runs the MLX sampler.
 
 ## Choose a starting fraction
 
@@ -77,3 +77,19 @@ done
 - FP16 inference, standard 48 kHz output, v5 Small RF (40 steps) and [v4.1 Small MF, PDD4 and PDD2](../Models/Compatibility.md#v41-small). No adapters or reference recordings. Warm each process once, alternate serial and pipeline for three pairs and keep pipeline rows with `pair >= 0`. Pool repeats before taking medians. Exclude loading and WAV writes.
 - In the pipeline CSV, `orig` means upstream graphs, `base` means polyphase only, and numeric settings give the requested GPU percentage with both optimizations. Generation counts each distinct encode-to-sample interval once. Decode sums clip intervals. First measures time through the first completed decode. Each column has its own median.
 - FP16 operations and device placement can change samples. On M5 Pro, 12 synthetic input lengths from 13 to 769 frames produced finite values and exactly 1920 samples per frame. At 100 and 125 frames, the 40% waveform had a signal-to-error ratio of about 30 dB relative to the optimized single-device result. This does not establish perceptual equivalence. The tests do not quantify whole-pipeline energy use.
+
+## Decoder regression check
+
+[Four paired timings per length](../../Benchmarks/Results/dacvae-regression-m5-pro.csv) on M5 Pro, macOS 27.3, DACVAE v1.0.0. The [probe](../../Tests/EndToEnd/DecoderProbe.swift) uses a deterministic sinusoidal latent, warms all paths and rotates execution order. Median decoder time in milliseconds follows. These measurements exclude MLX sampling and loading.
+
+| Frames | Upstream | Polyphase 1536 | Polyphase 576 | 576 with 40% GPU target |
+|---:|---:|---:|---:|---:|
+| 25 | 33.25 | 22.02 | 21.71 | 21.74 |
+| 26 | 40.83 | 29.59 | 22.58 | 23.19 |
+| 100 | 111.59 | 77.41 | 72.24 | 57.27 |
+| 125 | 134.34 | 95.01 | 86.38 | 65.50 |
+| 769 | 799.60 | 584.72 | 531.02 | 378.87 |
+
+For each length we compare PCM once before timing. The minimum signal-to-error ratios between adjacent columns were 42.20, 60.16 and 28.67 dB respectively (regression limits 32, 45 and 20 dB). Below 26 frames the split path stayed on one device and matched exactly (`inf`). Across split cases, peak absolute error within 128 samples either side of the join was 0.00654 or less. The change in the sample step across the join was below 0.00313 (limits 0.025 and 0.015). These checks detect numerical regressions. Audibility requires listening tests.
+
+In Swift, read `metrics.stage3` for each standard decode. A target of 1% assigned 11.74% of frames in a six-line PDD2 run because each eligible line needs at least one GPU window. The assigned share describes valid output coverage. Path times can overlap and Core ML can choose device placement. Neither metric measures hardware utilization.

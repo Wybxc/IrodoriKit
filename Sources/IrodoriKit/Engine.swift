@@ -103,14 +103,28 @@ private actor Decoder {
         }
     }
 
-    func render(_ latent: Latent) throws -> Speech {
+    func render(_ latent: Latent) async throws -> Speech {
+        let cancellation = DecoderCancellation()
+        return try await withTaskCancellationHandler {
+            try renderSynchronously(latent, cancellation: cancellation)
+        } onCancel: {
+            cancellation.cancel()
+        }
+    }
+
+    private func renderSynchronously(_ latent: Latent, cancellation: DecoderCancellation) throws -> Speech {
         try Task.checkCancellation()
         let start = ProcessInfo.processInfo.systemUptime
         var pcm: [Float]
+        var stage3: DecoderExecution?
         switch graph {
-        case .standard(let decoder): pcm = try decoder.render(latent.values)
+        case .standard(let decoder):
+            let result = try decoder.render(latent.values, cancellation: cancellation)
+            pcm = result.samples
+            stage3 = result.execution
         case .fast(let decoder): pcm = try decoder.render(latent.values)
         }
+        try Task.checkCancellation()
         let count = (latent.samples48k * sampleRate + 24000) / 48000
         guard count > 0, count <= pcm.count, pcm.allSatisfy(\.isFinite) else {
             throw IrodoriTTSError.generation("Invalid waveform from Core ML")
@@ -119,7 +133,7 @@ private actor Decoder {
         let metrics = InferenceMetrics(prepare: latent.prepare, adapter: latent.adapter, encode: latent.encode,
                                        duration: latent.duration, sample: latent.sample, decode: StageInterval(from: start),
                                        frames: latent.values.count / 32, precision: latent.precision,
-                                       sampling: latent.sampling)
+                                       sampling: latent.sampling, stage3: stage3)
         return Speech(id: latent.id, normalizedText: latent.normalizedText, samples: pcm,
                       sampleRate: sampleRate, metrics: metrics)
     }

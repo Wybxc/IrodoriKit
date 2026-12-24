@@ -7,7 +7,7 @@ Both commands require Apple Silicon and macOS 15 or later. [Homebrew quick start
 - **Homebrew** — `brew install wybxc/tap/irodorikit`. The 0.6 formula installs the [pinned standard decoder](../Models/Setup.md#get-the-standard-decoder) under `libexec/assets/decoder`. Upgrades and uninstall manage it with the keg. No files are copied to your home directory.
 - **Manual** — choose the full arm64 archive for the same decoder, or the smaller runtime archive for your own graphs. Both include the two commands and MLX resources.
 
-The 0.6 packages are in development. For [0.5.0](#release-archive) follow the [extra decoder step](../Models/Setup.md#get-the-standard-decoder). All versions need a separate speech checkpoint and tokenizer.
+All versions need a separate speech checkpoint and tokenizer.
 
 ## Upgrade the commands
 
@@ -20,7 +20,7 @@ irodori-mcp --version
 irodori --version
 ```
 
-Restart any MCP clients and shared services so they use the new binary. Keep the same data directory, model files and voice registrations. Confirm `irodori --version` and `irodori-mcp --version` both print `0.5.0`.
+Restart any MCP clients and shared services so they use the new binary. Keep the same data directory, model files and voice registrations. Confirm `irodori --version` and `irodori-mcp --version` both print `0.6.0`.
 
 ### Upgrade from 0.5.0
 
@@ -71,10 +71,10 @@ If you pass model flags, also review the [0.4.0 changes](#upgrade-from-031).
 
 ## Release archive
 
-For 0.6 candidates, use the full archive and its matching SHA-256 sidecar. Substitute the downloaded version. Move the entire folder together. Symlinks to either command work from other directories.
+From [v0.6.0](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.6.0), download the full archive and its matching SHA-256 sidecar. Substitute the downloaded version. Move the entire folder together. Symlinks to either command work from other directories.
 
 ```sh
-VERSION=0.6.0-dev
+VERSION=0.6.0
 FILE="IrodoriKit-$VERSION-macos-arm64-full.tar.gz"
 shasum -a 256 -c "$FILE.sha256" && tar -xzf "$FILE"
 "./IrodoriKit-$VERSION/bin/irodori" info
@@ -82,16 +82,7 @@ shasum -a 256 -c "$FILE.sha256" && tar -xzf "$FILE"
 
 For a runtime-only package, omit `-full` and [install or supply a decoder](../Models/Setup.md#get-the-standard-decoder).
 
-Download the arm64 archive and matching SHA-256 file from [IrodoriKit 0.5.0](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.5.0). From the download directory, verify the checksum before extracting.
-
-```sh
-shasum -a 256 -c IrodoriKit-0.5.0-macos-arm64.tar.gz.sha256
-tar -xzf IrodoriKit-0.5.0-macos-arm64.tar.gz
-export PATH="$PWD/IrodoriKit-0.5.0/bin:$PATH"
-irodori --version
-```
-
-Keep the complete `bin` folder, including the bundles and relative `mlx.metallib` link. The `PATH` change lasts for this shell. Add that directory to your usual path or configure the full executable path in your client.
+To use both commands in this shell, run `export PATH="$PWD/IrodoriKit-$VERSION/bin:$PATH"`. Keep the complete `bin` folder, including the bundles and relative `mlx.metallib` link. The `PATH` change lasts for this shell. Add that directory to your usual path or configure the full executable path in your client.
 
 The binaries are ad hoc signed and have no Apple notarization. If your Mac restricts downloaded executables, [build the commands from source](../../CONTRIBUTING.md#build) under your local policy.
 

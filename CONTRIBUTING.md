@@ -138,3 +138,5 @@ Verify the extracted archive on an Apple Silicon Mac, including the public Swift
 When a user-visible option or protocol field changes, update the relevant [guide](Docs/README.md) and its example. Keep the shared behavior in the reference pages. The [end-to-end check](Tests/EndToEnd/smoke.py) uses the same [cast](Examples/speakers.json), [round](Examples/round.jsonl) and [batch](Examples/batch.json) as the guides. Use these inputs when checking an adapter change.
 
 Describe the user-visible change and the verification performed. Include macOS, chip, Xcode, model revision, decoder and precision where relevant. Use a minimal original transcript and redact local paths. Keep private recordings, voice adapters, checkpoints and raw logs out of Git. Retain upstream notices when adapting inherited code. See [NOTICE](NOTICE) and [LICENSE](LICENSE).
+
+For changes to standard decoder graphs or GPU splitting, run the [optional numerical regression check](Benchmarks/README.md#check-decoder-changes) with local assets.

@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Check the **speech generator**, **audio decoder** and any **adapter** separately. IrodoriKit targets Apple Silicon on macOS 15 or later. Version 0.5.0 supports v5 Small rectified flow (RF, 40 steps), PDD4, PDD2 and MeanFlow.
+Check the **speech generator**, **audio decoder** and any **adapter** separately. IrodoriKit targets Apple Silicon on macOS 15 or later. Version 0.6.0 supports v5 Small rectified flow (RF, 40 steps), PDD4, PDD2 and MeanFlow.
 
 ## Generators
 
@@ -20,7 +20,7 @@ Check the **speech generator**, **audio decoder** and any **adapter** separately
 
 ### v4.1 Small
 
-Available on **main**. [Run a v4.1 checkpoint](Setup.md#run-v41-small) with the same decoder as v5. All four upstream exports support FP32 and in-memory FP16. An FP16 file with matching metadata also loads directly.
+[Run a v4.1 checkpoint](Setup.md#run-v41-small) with the same decoder as v5. All four upstream exports support FP32 and in-memory FP16. An FP16 file with matching metadata also loads directly.
 
 | Upstream checkpoint | Default steps | FP16 option |
 |---|---:|---|
@@ -60,7 +60,7 @@ The [CLI](../CLI/Reference.md#model-selection) uses `--model-id` to select a nam
 
 The upstream standard decoder uses the compiled graphs `decoder_stage_0`, `decoder-stage1`, `decoder_stage_2_2d_fixed_w128`, `decoder_stage_2_2d_fixed_w768` and `decoder_stage_3_2d_fixed_w1536`. The upstream 768-wide graph can share weights with the 128-wide graph. Both direct loading and local preparation handle this layout. Keep the entire selected graph folders, including their weights.
 
-On main, the [optimized directory](Setup.md#get-the-standard-decoder) adds `decoder_stage_3_2d_fixed_w576.mlmodelc`. The standard decoder automatically uses it for the Neural Engine path when present. Keep the 1536 graph for the optional GPU path. The five-graph layout still works and uses width 1536 on both paths.
+The [optimized directory](Setup.md#get-the-standard-decoder) adds `decoder_stage_3_2d_fixed_w576.mlmodelc`. The standard decoder automatically uses it for the Neural Engine path when present. Keep the 1536 graph for the optional GPU path. The five-graph layout still works and uses width 1536 on both paths.
 
 Fast decoding includes an inverse FFT. On tested M4 and M5 Pro systems Core ML returned complete audio while reporting an ANE compilation error. [Actual placement remains unconfirmed](../Performance/Pipeline.md). Check output frames and the process exit status.
 

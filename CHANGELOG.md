@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+Finish pending jobs with their original runtime before upgrading. See the [upgrade guide](Docs/CLI/Installation.md#upgrade-from-050).
+
+- Standard decoder workers check cancellation between windows. Stage 3 reports requested and assigned GPU shares, window counts and elapsed times per path. [Regression results](Docs/Performance/Decoder.md#decoder-regression-check) cover window changes and split boundaries.
 
 - **Breaking** — `--models` now selects checkpoints only. [Decoder lookup](Docs/Models/Setup.md#where-the-commands-look) checks `--codec`, then the installation and then user assets. Select existing graphs explicitly. `prepare` uses `--output` for custom locations. The default reference encoder moved to `assets/reference`.
 - Homebrew and full arm64 packages use a pinned [standard decoder](Docs/Models/Setup.md#get-the-standard-decoder). Swift callers can inspect local files with `DecoderAssets`. Official decoder identity follows version and verified file contents across moves.

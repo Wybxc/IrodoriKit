@@ -3,7 +3,13 @@ import Foundation
 import IrodoriCommand
 import IrodoriKit
 
+private let runID = UUID()
+
 struct Trial: Encodable {
+    let run: UUID
+    let family: ModelFamily
+    let generator: GeneratorKind
+    let steps: Int
     let pair: Int
     let mode: BatchMode
     let decoder: AudioDecoder
@@ -28,7 +34,8 @@ func trial(_ engine: IrodoriEngine, _ items: [SpeechRequest], _ pair: Int, _ mod
     let start = ProcessInfo.processInfo.systemUptime
     let schedule = try await engine.batch(items, mode: mode) { _, clip in await metrics.record(clip) }
     let elapsed = ProcessInfo.processInfo.systemUptime - start
-    let result = await Trial(pair: pair, mode: schedule, decoder: engine.options.decoder,
+    let result = await Trial(run: runID, family: engine.profile.family, generator: engine.profile.generator,
+                             steps: engine.profile.samplingSteps, pair: pair, mode: schedule, decoder: engine.options.decoder,
                              gpuDecodeFraction: engine.options.gpuDecodeFraction,
                              startEpoch: epoch, uptime: start, elapsed: elapsed,
                              audioSeconds: metrics.seconds, stages: metrics.stages)

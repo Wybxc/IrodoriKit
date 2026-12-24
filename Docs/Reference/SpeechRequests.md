@@ -18,7 +18,7 @@ The JSON column applies to CLI batch files, MCP tool arguments and encoded `Line
 |---|---|---|---|
 | `text` | `--text` | `text` | Required nonblank script, up to 16,384 bytes |
 | `reading` | `--reading` | `Line.reading` | Optional nonblank spoken form, up to 16,384 bytes |
-| `caption` | `--caption` | `caption` | v4 on main. Combined voice and delivery description, up to 4,096 bytes. May accompany a reference |
+| `caption` | `--caption` | `caption` | v4.1. Combined voice and delivery description, up to 4,096 bytes. May accompany a reference |
 | `voice` | `--voice` | `voice` | v5 RF and PDD. Describe the voice, up to 4,096 bytes |
 | `style` | `--style` | `style` | v5. Describe the delivery, up to 4,096 bytes |
 | `adapter` | `--lora` | `adapter` | Registered LoRA name |

@@ -2,6 +2,24 @@
 // Modified for IrodoriKit: isolated decoder state, model selection and validation.
 import CoreML
 import Foundation
+import Synchronization
+
+/// Stage 3 path assignments. Core ML decides where each prediction executes.
+public struct DecoderExecution: Codable, Sendable {
+    public let requestedGPUFraction, assignedGPUFraction: Double
+    public let aneWidth, aneWindows, gpuWindows: Int
+    public let aneSeconds, gpuSeconds: Double
+}
+
+/// GCD workers may have no current Swift task. The decoder actor bridges
+/// cancellation to a fresh flag for each utterance.
+final class DecoderCancellation: Sendable {
+    private let stopped = Atomic<Bool>(false)
+    func cancel() { stopped.store(true, ordering: .relaxed) }
+    func check() throws {
+        if stopped.load(ordering: .relaxed) { throw CancellationError() }
+    }
+}
 
 private struct DecoderSignal {
     let width: Int
@@ -9,6 +27,7 @@ private struct DecoderSignal {
     // The ANE decoder takes and returns Float16. Narrow the CPU output once,
     // then copy overlapping windows without round-tripping through Float32.
     var data: [Float16]
+    var windows = 0
 
     init(width: Int, channels: Int) {
         self.width = width
@@ -126,7 +145,8 @@ final class StandardDecoder {
         return tile
     }
 
-    func render(_ latent: [Float]) throws -> [Float] {
+    func render(_ latent: [Float], cancellation: DecoderCancellation = DecoderCancellation()) throws
+        -> (samples: [Float], execution: DecoderExecution) {
         let frames = latent.count / 32
         guard frames >= 13, frames * 32 == latent.count else {
             throw IrodoriTTSError.generation("Standard decoder requires at least 13 complete frames")
@@ -158,7 +178,7 @@ final class StandardDecoder {
         let stage2 = try Self.decode(stage1, with: m2, halo: 5, scale: 10, outputChannels: 384) {
             try self.tile("decoder_stage_2_2d_fixed_w128", channels: 768, width: 128)
         }
-        return try finish(stage2)
+        return try finish(stage2, cancellation: cancellation)
     }
 
     // The last GPU tile has one external edge. Other tiles discard both halos.
@@ -176,6 +196,7 @@ final class StandardDecoder {
         let tile: Tile
         let range: Range<Int>
         var result: Result<DecoderSignal, Error>?
+        var seconds = 0.0
 
         init(_ tile: Tile, _ range: Range<Int>) {
             self.tile = tile
@@ -183,33 +204,48 @@ final class StandardDecoder {
         }
     }
 
-    private func finish(_ source: DecoderSignal) throws -> [Float] {
+    private func finish(_ source: DecoderSignal, cancellation: DecoderCancellation) throws
+        -> ([Float], DecoderExecution) {
         let ane = try tile("decoder_stage_3_2d_fixed_w\(aneWidth)", channels: 384, width: aneWidth)
         guard let split = Self.split(width: source.width, aneWidth: aneWidth, fraction: gpuFraction) else {
-            return try Self.decode(source, with: ane, halo: 10, scale: 16, outputChannels: 1).data.map(Float.init)
+            let start = ProcessInfo.processInfo.systemUptime
+            let decoded = try Self.decode(source, with: ane, halo: 10, scale: 16, outputChannels: 1)
+            let stats = DecoderExecution(requestedGPUFraction: gpuFraction, assignedGPUFraction: 0,
+                                         aneWidth: aneWidth, aneWindows: decoded.windows, gpuWindows: 0,
+                                         aneSeconds: ProcessInfo.processInfo.systemUptime - start, gpuSeconds: 0)
+            return (decoded.data.map(Float.init), stats)
         }
         let gpu = try tile("decoder_stage_3_2d_fixed_w1536", channels: 384, width: 1536, gpu: true)
         let segments = [Segment(ane, 0..<split), Segment(gpu, split..<source.width)]
         try Task.checkCancellation()
         DispatchQueue.concurrentPerform(iterations: segments.count) { index in
             let segment = segments[index]
+            let start = ProcessInfo.processInfo.systemUptime
             segment.result = Result {
                 try Self.decode(source, with: segment.tile, halo: 10, scale: 16,
-                                outputChannels: 1, range: segment.range)
+                                outputChannels: 1, range: segment.range, cancellation: cancellation)
             }
+            segment.seconds = ProcessInfo.processInfo.systemUptime - start
         }
         try Task.checkCancellation()
+        try cancellation.check()
+        guard let prefix = try segments[0].result?.get(), let suffix = try segments[1].result?.get() else {
+            throw IrodoriTTSError.generation("Missing DACVAE segment")
+        }
+        let share = Double(source.width - split) / Double(source.width)
+        let stats = DecoderExecution(requestedGPUFraction: gpuFraction, assignedGPUFraction: share,
+                                     aneWidth: aneWidth, aneWindows: prefix.windows, gpuWindows: suffix.windows,
+                                     aneSeconds: segments[0].seconds, gpuSeconds: segments[1].seconds)
         var samples = [Float]()
         samples.reserveCapacity(source.width * 16)
-        for segment in segments {
-            guard let result = segment.result else { throw IrodoriTTSError.generation("Missing DACVAE segment") }
-            samples.append(contentsOf: try result.get().data.lazy.map(Float.init))
-        }
-        return samples
+        samples.append(contentsOf: prefix.data.lazy.map(Float.init))
+        samples.append(contentsOf: suffix.data.lazy.map(Float.init))
+        return (samples, stats)
     }
 
     private static func decode(_ source: DecoderSignal, with primary: Tile, halo: Int,
                                scale: Int, outputChannels: Int, range: Range<Int>? = nil,
+                               cancellation: DecoderCancellation? = nil,
                                narrow: (() throws -> Tile)? = nil) throws -> DecoderSignal {
         // Keep the entire source visible for context across the device split.
         let region = range ?? 0..<source.width
@@ -218,6 +254,7 @@ final class StandardDecoder {
         var current = primary
         while start < region.upperBound {
             try Task.checkCancellation()
+            try cancellation?.check()
             // Stage 2 can finish a short remainder with the same weights
             // in up to three narrow windows. Keep the full overlap on both sides.
             if let narrow, current.width == 768, source.width - start <= 3 * (128 - 2 * halo) {
@@ -247,6 +284,7 @@ final class StandardDecoder {
                 try output.copy(from: tensor(prediction, "stage_output"), crop: crop,
                                 length: count, offset: (start - region.lowerBound) * scale)
             }
+            output.windows += 1
             start = end
         }
         return output

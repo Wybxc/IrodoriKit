@@ -4,7 +4,7 @@ For neutral speech, start with the script. For dialogue or a wordless reaction, 
 
 ## Irodori-TTS v4
 
-On main, follow this section for `delivery.profile` equal to `irodori-v4`, including v4.1 Small RF, MF, PDD4 and PDD2. For neutral narration start with plain text. Use one Japanese `caption` for an overall voice or performance. With a reference recording, describe delivery without contradicting the speaker. Omit `voice` and `style`, including in speaker defaults.
+Follow this section for `delivery.profile` equal to `irodori-v4`, including v4.1 Small RF, MF, PDD4 and PDD2. For neutral narration start with plain text. Use one Japanese `caption` for an overall voice or performance. With a reference recording, describe delivery without contradicting the speaker. Omit `voice` and `style`, including in speaker defaults.
 
 For a local reaction or change of delivery, insert an emoji at the intended position. When supplying `reading`, include the entire spoken line and its emoji there. Avoid v5 tags. For example, pass these arguments to `irodori_speak` after substituting your registered model ID.
 

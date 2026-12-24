@@ -1,7 +1,7 @@
 import Foundation
 
 public enum IrodoriRuntime {
-    public static let version = "0.6.0-dev"
+    public static let version = "0.6.0"
 }
 
 /// An alias is resolved against the engine's startup configuration, never as a client path.
@@ -153,6 +153,8 @@ public struct InferenceMetrics: Codable, Sendable {
     public let frames: Int
     public let precision: String
     public internal(set) var sampling: SamplingExecution?
+    /// Absent for Fast Decoder and older recordings.
+    public internal(set) var stage3: DecoderExecution?
 }
 
 public struct Speech: Sendable {

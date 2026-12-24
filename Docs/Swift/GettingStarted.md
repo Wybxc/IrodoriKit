@@ -21,7 +21,7 @@ let package = Package(
     name: "Narration",
     platforms: [.macOS(.v15)],
     dependencies: [
-        .package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.5.0")),
+        .package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.6.0")),
     ],
     targets: [
         .executableTarget(name: "Narration", dependencies: [
@@ -36,7 +36,7 @@ let package = Package(
 Save [MLX.xcconfig](../../Config/MLX.xcconfig) beside `Package.swift`. For the published version you can fetch the file directly.
 
 ```sh
-curl -fL https://raw.githubusercontent.com/Wybxc/IrodoriKit/v0.5.0/Config/MLX.xcconfig \
+curl -fL https://raw.githubusercontent.com/Wybxc/IrodoriKit/v0.6.0/Config/MLX.xcconfig \
   -o MLX.xcconfig
 ```
 
@@ -76,7 +76,7 @@ echo "c4b53a2507c6b91896abad684957558c41be47bbb721e9b4bc4b06340b30bf4d  Assets/d
   tar -xzf Assets/decoder.tar.gz -C Assets/decoder
 ```
 
-The 0.5.0 manifest above reads the five upstream-compatible graphs under `Assets/decoder/standard`. On main use the **package root** `Assets/decoder` with `EngineOptions` to enable the smaller window and manifest verification. You can also inspect it before creating the engine.
+Use the **package root** `Assets/decoder` with `EngineOptions` to enable the smaller window and manifest verification. You can also inspect it before creating the engine.
 
 ```swift
 let assets = try DecoderAssets(directory: codec)
@@ -100,7 +100,7 @@ xcodebuild build -scheme Narration -configuration Release \
 Adjust the arguments for your own files. Run from a directory where `hello.wav` does not already exist.
 
 ```sh
-.build/xcode/Build/Products/Release/Narration "$PWD/Assets/model" "$PWD/Assets/decoder/standard"
+.build/xcode/Build/Products/Release/Narration "$PWD/Assets/model" "$PWD/Assets/decoder"
 afinfo hello.wav
 ```
 

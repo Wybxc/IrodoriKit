@@ -2,7 +2,7 @@
 
 This guide follows [IrodoriEngine](../../Sources/IrodoriKit/Engine.swift) through a v5 Small request. For accepted files see [model compatibility](../Models/Compatibility.md). For caller behavior see [Swift inference](../Swift/Inference.md).
 
-On main, v4.1 shares the sampler loop, scheduling and codecs. Its frontend splits rare tokens and handles emoji, with a separate caption sequence. Reference encoding drops an incomplete final patch. The [v4 duration predictor](../../Sources/IrodoriKit/Model/IrodoriV4Duration.swift) uses encoded text, speaker and caption states. The v5 text controls and duration features below apply only to v5.
+V4.1 shares the sampler loop, scheduling and codecs. Its frontend splits rare tokens and handles emoji, with a separate caption sequence. Reference encoding drops an incomplete final patch. The [v4 duration predictor](../../Sources/IrodoriKit/Model/IrodoriV4Duration.swift) uses encoded text, speaker and caption states. The v5 text controls and duration features below apply only to v5.
 
 ## Load an export
 

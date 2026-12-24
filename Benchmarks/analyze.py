@@ -2,6 +2,7 @@
 """Pair benchmark trials with macmon JSONL. No third-party Python dependencies."""
 import argparse
 import csv
+from collections import defaultdict
 from datetime import datetime
 import json
 from pathlib import Path
@@ -47,6 +48,22 @@ def summarize(trial, power):
                mlx_last_ms=1000*mlx[-1], last_decode_ms=1000*decode[-1],
                prior_decode_ms=1000*sum(decode[:-1]),
                other_ms=1000*(elapsed-sum(mlx)-decode[-1]))
+    # Path assignment counts useful Stage 3 positions, excluding both halos.
+    paths = [s["stage3"] for s in stages if s.get("stage3")]
+    row.update(run=trial.get("run"), family=trial.get("family"), generator=trial.get("generator"),
+               steps=trial.get("steps"), gpu_target=trial.get("gpuDecodeFraction"),
+               ane_width=paths[0]["aneWidth"] if paths else None,
+               gpu_assigned=None, ane_windows=None, gpu_windows=None, ane_path_ms=None, gpu_path_ms=None)
+    if paths:
+        if len(paths) != len(stages):
+            raise ValueError("Incomplete Stage 3 metrics")
+        total = sum(s["frames"] for s in stages)
+        assigned = sum(s["frames"] * d["assignedGPUFraction"] for s, d in zip(stages, paths))
+        row.update(gpu_assigned=assigned / total,
+                   ane_windows=sum(d["aneWindows"] for d in paths),
+                   gpu_windows=sum(d["gpuWindows"] for d in paths),
+                   ane_path_ms=1000*sum(d["aneSeconds"] for d in paths),
+                   gpu_path_ms=1000*sum(d["gpuSeconds"] for d in paths))
     if not power:
         return row
 
@@ -103,20 +120,33 @@ def main():
             writer = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
             writer.writeheader()
             writer.writerows(rows)
-    for size in sorted({r["count"] for r in rows}):
-        report(size, [r for r in rows if r["count"] == size])
+    keys = ("precision", "decoder", "family", "generator", "steps", "count", "gpu_target", "ane_width")
+    groups = defaultdict(list)
+    for row in rows:
+        groups[tuple(row[key] for key in keys)].append(row)
+    for group, trials in groups.items():
+        print(", ".join(f"{key}={value}" for key, value in zip(keys, group) if value is not None))
+        report(keys, trials)
 
 
-def report(size, rows):
-    by_mode = {mode: {r["pair"]: r for r in rows if r["mode"] == mode}
-               for mode in ("serial", "pipeline")}
-    pairs = sorted(by_mode["serial"].keys() & by_mode["pipeline"].keys())
-    if not pairs:
-        return
+def report(keys, rows):
+    # Repeated runs restart pair numbering. Never overwrite a previous pair.
+    grouped = defaultdict(lambda: {"serial": [], "pipeline": []})
+    for row in rows:
+        grouped[row["run"], row["pair"]][row["mode"]].append(row)
+    pairs = []
+    for modes in grouped.values():
+        if len(modes["serial"]) != len(modes["pipeline"]):
+            raise ValueError("Incomplete pair within a run and decoder configuration")
+        pairs.extend(zip(modes["serial"], modes["pipeline"]))
+
     def values(mode, key):
-        return [by_mode[mode][p][key] for p in pairs]
-    print(f"Batch size {size}, {len(pairs)} measured pairs. Means for serial and pipeline.")
-    for key in list(rows[0])[5:]:
+        index = 0 if mode == "serial" else 1
+        return [pair[index][key] for pair in pairs]
+    print(f"{len(pairs)} measured pairs. Means for serial and pipeline.")
+    for key in rows[0]:
+        if key in keys or key in ("run", "pair", "mode") or rows[0][key] is None:
+            continue
         a, b = values("serial", key), values("pipeline", key)
         print(f"{key:<20} {mean(a):>10.4f} {mean(b):>10.4f}")
     def delta(key):

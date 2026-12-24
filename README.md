@@ -4,7 +4,7 @@
 
 Run [Irodori-TTS v5 Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) locally on macOS 15 or later. MLX samples speech on the GPU and Core ML decodes the audio. Inference works offline without Python.
 
-**On main** · [Irodori v4.1 Small](Docs/Models/Setup.md#run-v41-small) also runs locally with RF, MeanFlow, PDD4 or PDD2, in original precision or FP16. Build from source for this feature. Homebrew 0.5.0 supports v5.
+[Irodori v4.1 Small](Docs/Models/Setup.md#run-v41-small) also runs locally with RF, MeanFlow, PDD4 or PDD2, in original precision or FP16.
 
 | Start here | What you can do |
 |---|---|
@@ -22,7 +22,7 @@ Install both commands and their Metal resources with [Homebrew](https://github.c
 brew install wybxc/tap/irodorikit
 ```
 
-**Decoder availability.** The 0.6 Homebrew formula and full archive include the [standard 48 kHz decoder](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML). The currently published 0.5.0 requires [one extra setup step](Docs/Models/Setup.md#get-the-standard-decoder). Source builds and runtime-only downloads can use the same standalone asset.
+**Decoder availability.** The 0.6 Homebrew formula and full archive include the [standard 48 kHz decoder](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML). Source builds and runtime-only downloads can use the same standalone asset.
 
 Choose a [checkpoint and tokenizer](Docs/Models/Setup.md#get-the-fp16-model-and-tokenizer). The following downloads the FP16 speech model without Python or the Hugging Face CLI. Review the [upstream terms](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) before use.
 
@@ -70,7 +70,7 @@ Ask the agent to audition one line with `irodori_speak`. For a script, `irodori_
 Add the library with Swift Package Manager. Your app supplies the model and decoder URLs.
 
 ```swift
-.package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.5.0"))
+.package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.6.0"))
 ```
 
 ```swift
@@ -88,11 +88,11 @@ Use `speech.samples` in your app or export `speech.wav()`. Add [IrodoriJobs](Doc
 
 Load the original FP32 checkpoint, the MLX FP16 version or a compatible [v5 Small fine-tune](Docs/Models/CustomModels.md) directly. Use a voice description or a reference recording and switch [PEFT LoRA adapters](Docs/Reference/Voices.md) between lines. Choose a 48 kHz standard or 24 kHz fast decoder.
 
-With 0.5.0 you can also [run PDD4, PDD2 or MeanFlow](Docs/Models/Setup.md#run-a-distilled-model). IrodoriKit detects the sampler from the weights. For existing LoRAs, start with PDD4 and [compare the voice](Docs/Performance/Distilled.md) on your own lines. MeanFlow accepts reference audio and style but rejects voice descriptions.
+You can also [run PDD4, PDD2 or MeanFlow](Docs/Models/Setup.md#run-a-distilled-model). IrodoriKit detects the sampler from the weights. For existing LoRAs, start with PDD4 and [compare the voice](Docs/Performance/Distilled.md) on your own lines. MeanFlow accepts reference audio and style but rejects voice descriptions.
 
 ## Performance
 
-On main, [optimize the 48 kHz decoder and choose a GPU share](Docs/Performance/Decoder.md) for M4 or M5 Pro. GPU decoding defaults to off.
+[Optimize the 48 kHz decoder and choose a GPU share](Docs/Performance/Decoder.md) for M4 or M5 Pro. GPU decoding defaults to off.
 
 A warm M5 Pro rendered **26 seconds of audio in 2.286 seconds** with the v0.2.0 Release build, FP16 weights, 40 steps and the standard decoder. That is 11.4× real time. Serial execution averaged 2.839 seconds. The [six paired trials](Docs/Performance/Pipeline.md#release-build-check) exclude model loading and WAV writes.
 

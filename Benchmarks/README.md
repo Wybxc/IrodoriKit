@@ -139,3 +139,14 @@ The analyzer splits the batch wall time into three non-overlapping components.
 When the sampler takes longer than the previous decoder, serial `prior_decode_ms` is the approximate amount of decode time a perfect overlap could remove if stage durations stayed fixed. The observed `overlap_ms` can be larger if work slows down in the pipeline. Only wall-clock measurements show the elapsed-time saving. Use the measured changes in the three components to explain the actual difference.
 
 Frequency and activity readings are system-wide. `pcpu_mhz` covers the full trial, `gpu_mhz` and `gpu_active_pct` cover MLX intervals. They can reveal drift between trials, but they cannot identify another process or quantify cache evictions. The measurements do not include a DRAM bandwidth counter or per-process power.
+
+## Check decoder changes
+
+Run from the repository root on Apple Silicon. Supply the extracted optimized decoder and the original five-graph directory. Omit the second directory and count for the shorter package check without an upstream comparison.
+
+```sh
+swiftc -O -package-name IrodoriKit Sources/IrodoriKit/{Error,Codec/{CodecAssets,CoreML,StandardDecoder}}.swift Tests/EndToEnd/DecoderProbe.swift -o /tmp/irodori-probe
+/tmp/irodori-probe "$OPT" "$UPSTREAM" 4 > decoder.csv
+```
+
+See [timings and numerical limits](../Docs/Performance/Decoder.md#decoder-regression-check). For full inference, `analyze.py` groups trials by precision, decoder, family, generator, steps, line count, GPU target and ANE window width. Run IDs separate repeated pair numbers. Keep distinct checkpoints, workloads, machines and micro-batch settings in separate logs. `gpu_assigned` weights each line by frames. Path milliseconds sum elapsed worker times and can overlap.

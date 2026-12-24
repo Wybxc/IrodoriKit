@@ -1,6 +1,6 @@
 # Voice conditioning and speaker presets
 
-On main, v4.1 uses a single `caption` for voice and delivery. A line overrides its speaker’s caption independently of `reference`. Use a separate preset for v5.
+V4.1 uses a single `caption` for voice and delivery. A line overrides its speaker’s caption independently of `reference`. Use a separate preset for v5.
 
 For v5, choose the voice identity first, then the delivery for this line. A description, a recording or neither can be used for identity. Style and a compatible adapter can accompany any of those choices.
 

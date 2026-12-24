@@ -71,6 +71,8 @@ func localInference() async throws {
     var options = EngineOptions(
         model: checkpoint, codec: root.appending(path: decoder.rawValue),
         decoder: decoder, adapters: adapters, dtype: dtype)
+    if let path = env["IRODORI_CODEC"] { options.codec = URL(fileURLWithPath: path) }
+    if let value = env["IRODORI_GPU_DECODE"] { options.gpuDecodeFraction = try #require(Double(value)) }
     options.microBatchSize = 2
     let report = options.inspect()
     #expect(report.precision == precision)
@@ -138,6 +140,18 @@ func localInference() async throws {
     }
 
     let clips = try await comparePair(pair)
+    for clip in clips {
+        if decoder == .standard {
+            let execution = try #require(clip.metrics.stage3)
+            #expect(execution.aneWindows > 0 && execution.aneSeconds > 0)
+            #expect(execution.requestedGPUFraction == options.gpuDecodeFraction)
+            let hybrid = options.gpuDecodeFraction > 0 && clip.metrics.frames >= 26
+            #expect((execution.gpuWindows > 0) == hybrid)
+            #expect((execution.assignedGPUFraction > 0) == hybrid)
+        } else {
+            #expect(clip.metrics.stage3 == nil)
+        }
+    }
     if let short = options.references["short"], let long = options.references["long"] {
         try clips[0].wav().write(to: short)
         try clips[1].wav().write(to: long)
