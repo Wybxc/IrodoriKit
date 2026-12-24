@@ -21,7 +21,7 @@ let package = Package(
     name: "Narration",
     platforms: [.macOS(.v15)],
     dependencies: [
-        .package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.4.0")),
+        .package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.5.0")),
     ],
     targets: [
         .executableTarget(name: "Narration", dependencies: [
@@ -36,7 +36,7 @@ let package = Package(
 Save [MLX.xcconfig](../../Config/MLX.xcconfig) beside `Package.swift`. For the published version you can fetch the file directly.
 
 ```sh
-curl -fL https://raw.githubusercontent.com/Wybxc/IrodoriKit/v0.4.0/Config/MLX.xcconfig \
+curl -fL https://raw.githubusercontent.com/Wybxc/IrodoriKit/v0.5.0/Config/MLX.xcconfig \
   -o MLX.xcconfig
 ```
 

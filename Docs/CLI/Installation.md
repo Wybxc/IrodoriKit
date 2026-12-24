@@ -2,10 +2,6 @@
 
 Both commands require Apple Silicon and macOS 15 or later. [Homebrew quick start](GettingStarted.md) is the shortest route. The [formula](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb) and the archive below ship the same executables.
 
-## Testing 0.5.0 before release
-
-[Build from main](../../CONTRIBUTING.md#build) to test distilled checkpoints. Use a separate output directory for candidate jobs. Finish pending work on the version that created it. The Homebrew and archive instructions below cover 0.4.0.
-
 ## Upgrade the commands
 
 Finish pending recording jobs with their original version first. Completed WAVs and manifests stay readable. See [job recovery](../Reference/RecordingJobs.md#versioning-and-recovery).
@@ -17,7 +13,11 @@ irodori-mcp --version
 irodori --version
 ```
 
-Restart any MCP clients and shared services so they use the new binary. Keep the same data directory, model files and voice registrations. Confirm `irodori --version` and `irodori-mcp --version` both print `0.4.0`.
+Restart any MCP clients and shared services so they use the new binary. Keep the same data directory, model files and voice registrations. Confirm `irodori --version` and `irodori-mcp --version` both print `0.5.0`.
+
+### Upgrade from 0.4.0
+
+Existing RF checkpoints and decoders work unchanged. To try a faster generator, [set up a distilled checkpoint](../Models/Setup.md#run-a-distilled-model). The standard RF pipeline now groups compatible pairs. Use `--micro-batch 1` for [independent sampling](../Internals/Scheduling.md#what-survives-a-restart). Fixed seeds can sound different across versions.
 
 ### Upgrade from 0.3.1
 
@@ -60,12 +60,12 @@ If you pass model flags, also review the [0.4.0 changes](#upgrade-from-031).
 
 ## Release archive
 
-Download the arm64 archive and matching SHA-256 file from [IrodoriKit 0.4.0](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.4.0). From the download directory, verify the checksum before extracting.
+Download the arm64 archive and matching SHA-256 file from [IrodoriKit 0.5.0](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.5.0). From the download directory, verify the checksum before extracting.
 
 ```sh
-shasum -a 256 -c IrodoriKit-0.4.0-macos-arm64.tar.gz.sha256
-tar -xzf IrodoriKit-0.4.0-macos-arm64.tar.gz
-export PATH="$PWD/IrodoriKit-0.4.0/bin:$PATH"
+shasum -a 256 -c IrodoriKit-0.5.0-macos-arm64.tar.gz.sha256
+tar -xzf IrodoriKit-0.5.0-macos-arm64.tar.gz
+export PATH="$PWD/IrodoriKit-0.5.0/bin:$PATH"
 irodori --version
 ```
 

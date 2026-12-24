@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Check the **speech generator**, **audio decoder** and any **adapter** separately. IrodoriKit targets Apple Silicon on macOS 15 or later. The 0.4.0 release runs v5 Small rectified flow (RF, 40 steps). [Build main](../../CONTRIBUTING.md#build) for the additional samplers below.
+Check the **speech generator**, **audio decoder** and any **adapter** separately. IrodoriKit targets Apple Silicon on macOS 15 or later. Version 0.5.0 supports v5 Small rectified flow (RF, 40 steps), PDD4, PDD2 and MeanFlow.
 
 ## Generators
 

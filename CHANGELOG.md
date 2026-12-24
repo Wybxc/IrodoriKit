@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### 0.5.0 release candidate
+## 0.5.0
 
 - Inspect model conditioning support before loading weights with Swift `options.inspect().capabilities` or MCP `irodori_info` for a selected model. MeanFlow rejects a voice description inherited from a speaker just like an explicit one.
 - Recording jobs report unsupported conditioning as `invalid_item` and keep rendering valid takes. [Technical retries](Docs/Reference/RecordingJobs.md#retry-or-record-a-pickup) skip errors marked nonretryable. Submit corrected lines as pickups.

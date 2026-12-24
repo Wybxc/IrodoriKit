@@ -104,7 +104,7 @@ For neutral speech, start with plain text. Before directing dialogue or a wordle
 | `model_revision` | Revision of the weights, such as `step-12000` |
 | `label` | Optional display name. It has no effect on model selection, delivery or replay. |
 
-For `delivery.profile` equal to `irodori-v5`, read [the v5 guide](Delivery.md#irodori-tts-v5) at `delivery.guide_url` once per revision. Offline, use `delivery.guide`. Keep scripts, audio and local paths private when opening public documentation. If the profile is absent, check `assets.issue` before using cues. On main, read `generator` and `sampling_steps` together. RF reports `rf` and 40, PDD reports `pdd` and 4 or 2, and MF reports `meanflow` and 4. A shared v5 delivery profile describes text syntax.
+For `delivery.profile` equal to `irodori-v5`, read [the v5 guide](Delivery.md#irodori-tts-v5) at `delivery.guide_url` once per revision. Offline, use `delivery.guide`. Keep scripts, audio and local paths private when opening public documentation. If the profile is absent, check `assets.issue` before using cues. In 0.5.0 or later, read `generator` and `sampling_steps` together. RF reports `rf` and 40, PDD reports `pdd` and 4 or 2, and MF reports `meanflow` and 4. A shared v5 delivery profile describes text syntax.
 
 Read `assets.capabilities` from a detailed inspection. The top-level `supports_voice_design` mirrors `voice_caption`. When `supports_voice_design` is false, omit `voice` and avoid presets that set it. Use a registered reference, a compatible LoRA or neither. You can still set `style`. Recheck capabilities when switching models. The tool list stays fixed. The 0.4.0 server only supports RF and omits these fields.
 

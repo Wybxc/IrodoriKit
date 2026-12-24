@@ -70,7 +70,7 @@ Ask the agent to audition one line with `irodori_speak`. For a script, `irodori_
 Add the library with Swift Package Manager. Your app supplies the model and decoder URLs.
 
 ```swift
-.package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.4.0"))
+.package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.5.0"))
 ```
 
 ```swift
@@ -88,7 +88,7 @@ Use `speech.samples` in your app or export `speech.wav()`. Add [IrodoriJobs](Doc
 
 Load the original FP32 checkpoint, the MLX FP16 version or a compatible [v5 Small fine-tune](Docs/Models/CustomModels.md) directly. Use a voice description or a reference recording and switch [PEFT LoRA adapters](Docs/Reference/Voices.md) between lines. Choose a 48 kHz standard or 24 kHz fast decoder.
 
-**On [main](CONTRIBUTING.md#build)** you can also [run PDD4, PDD2 or MeanFlow](Docs/Models/Setup.md#run-a-distilled-model). IrodoriKit detects the sampler from the weights. For existing LoRAs, start with PDD4 and [compare the voice](Docs/Performance/Distilled.md) on your own lines. MeanFlow accepts reference audio and style but rejects voice descriptions. The 0.4.0 release supports the original 40-step generator only.
+With 0.5.0 you can also [run PDD4, PDD2 or MeanFlow](Docs/Models/Setup.md#run-a-distilled-model). IrodoriKit detects the sampler from the weights. For existing LoRAs, start with PDD4 and [compare the voice](Docs/Performance/Distilled.md) on your own lines. MeanFlow accepts reference audio and style but rejects voice descriptions.
 
 ## Performance
 

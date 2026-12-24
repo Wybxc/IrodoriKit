@@ -58,7 +58,7 @@ Continue to [check the installation](#check-the-installation) or [connect an age
 
 ## Run a distilled model
 
-Use the [commands built from main](../../CONTRIBUTING.md#build) with an existing decoder. If you already have a checkpoint, skip the download. Otherwise choose one repository from the [compatibility matrix](Compatibility.md#generators). Each FP32 checkpoint takes about 4.8 GB on disk.
+Use [IrodoriKit 0.5.0 or later](../CLI/Installation.md) with an existing decoder. If you already have a checkpoint, skip the download. Otherwise choose one repository from the [compatibility matrix](Compatibility.md#generators). Each FP32 checkpoint takes about 4.8 GB on disk.
 
 ```sh
 MODEL="$HOME/Models/pdd4"
