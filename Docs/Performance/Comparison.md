@@ -1,6 +1,6 @@
 # Comparing the v5 implementations
 
-[Performance overview](README.md) · [Current model compatibility](../Models/Compatibility.md)
+[Performance overview](README.md) · [v4.1 vs PyTorch](V4.md#comparison-with-pytorch-mps) · [Current model compatibility](../Models/Compatibility.md)
 
 ## Upstream PyTorch on Apple Silicon
 

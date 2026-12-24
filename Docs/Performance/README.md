@@ -1,6 +1,6 @@
 # How fast is IrodoriKit?
 
-For v4.1 Small, see [first clip, throughput and PyTorch numerical checks](V4.md).
+For v4.1 Small, [compare all four generators with PyTorch MPS](V4.md#comparison-with-pytorch-mps). On the six-line script, IrodoriKit took 2.479 s for RF and 0.751–0.844 s for the distilled models with FP16 generator weights. See also [first clip and numerical checks](V4.md).
 
 For v5 PDD4, PDD2 and MeanFlow, see [timing and LoRA transfer on M5 Pro](Distilled.md).
 

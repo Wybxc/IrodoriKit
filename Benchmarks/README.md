@@ -74,6 +74,14 @@ for trial in range(-1, 3):
             print(n, trial, elapsed)
 ```
 
+### v4.1 Small comparison
+
+For the [v4.1 results](../Docs/Performance/V4.md#comparison-with-pytorch-mps), repeat the commands above with each [v4.1 checkpoint](../Docs/Models/Compatibility.md#v41-small). Use separate output folders for MF and PDD4 since both take four steps. Use [upstream v4](https://github.com/Aratako/Irodori-TTS/tree/f01c08cd40c0afa62a862439a5de12f6dcf62054), import the three classes from `irodori_tts.inference_runtime` and pass `no_ref=True` to `SamplingRequest`. The measured environment set `PYTORCH_ENABLE_MPS_FALLBACK=1`.
+
+For PDD, apply the model and sampler replacements from the matching [DeNA four-step](https://huggingface.co/dena-ai/Irodori-TTS-v4.1-Small-PDD-4step/tree/9bde6eee37bb859446b5d8c6e1b1865b56b9df56) or [two-step](https://huggingface.co/dena-ai/Irodori-TTS-v4.1-Small-PDD-2step/tree/6262e32e3ac7f4218c4b95cbaa1029eaf086afa1) model card before constructing the runtime. Use the local checkpoint and MPS devices as above. The example sampler handles a single request. For mixed lengths accept optional `initial_noise` and `latent_mask` keyword arguments, both defaulting to `None`. Start from the supplied noise when present, otherwise keep the original seeded draw. Pass `latent_mask` to each `forward_with_encoded_conditions` call. The runtime supplies both tensors for the six-line batch.
+
+For stage timings, take the PyTorch sample interval once per batch from the first result's `stage_timings` and sum each result's `decode_latent`. In IrodoriKit sum distinct intervals from `encode.start` to `sample.end` and sum the individual decode intervals. A grouped forward appears in every participating row. Counting it once avoids overstating generator time. Decoder and generator work can overlap.
+
 ## Measure a voice change
 
 For a workload like the [three-line recording](../Docs/Performance/Pipeline.md#three-line-dialogue-with-a-voice-change), supply a JSON array of three `SpeechRequest` values. Use the same voice description on each, set `adapter` to `low` on the middle request only, and omit `seconds` to enable duration prediction. Pass `--input path.json --adapter "low=$ROLE" --pairs 8` with `ROLE` pointing to your own compatible PEFT directory. The published measurements used a local single-layer adapter. Other adapters will differ in switching cost and output duration.
