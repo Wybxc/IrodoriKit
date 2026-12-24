@@ -26,7 +26,7 @@ Inspection is optional. It reads local metadata without creating an engine. A su
 | `model` | A directory containing `model.safetensors` or a single [upstream export](../Models/CustomModels.md) |
 | `tokenizer` | An optional override for the matching tokenizer directory |
 | `codec`, `decoder` | A [standard snapshot](../Models/Compatibility.md#decoders-and-reference-encoder) by default, or matching Fast graphs and `.fast` |
-| `gpuDecodeFraction` | On main, set on a mutable options value before engine creation. Defaults to `0`. For an [optimized standard decoder](../Models/Setup.md#optimize-the-standard-decoder-locally), try `options.gpuDecodeFraction = 0.40` on M5 Pro for MF/PDD pipelines. Keep RF pipelines at zero. |
+| `gpuDecodeFraction` | On main, set on a mutable options value before engine creation. Defaults to `0`. For an [optimized standard decoder](../Models/Setup.md#optimize-the-standard-decoder-locally), try `options.gpuDecodeFraction = 0.40` on M5 Pro for PDD2 pipelines or `0.30` for MF/PDD4. Keep RF and M4 pipelines at zero. [Measurements](../Performance/Decoder.md). |
 | `dtype` | Omit for stored FP16 or FP32. Pass `.fp16` or `.fp32` for an in-memory cast |
 | `adapters`, `references` | Maps from caller-chosen aliases to adapter directories and audio files |
 | `referenceEncoder` | A local encoder URL when using recordings |

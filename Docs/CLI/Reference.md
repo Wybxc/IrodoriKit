@@ -52,7 +52,7 @@ For local synthesis, inventory or service startup. `prepare` uses its own option
 | `--tokenizer DIR` | Override [tokenizer lookup](../Models/CustomModels.md#choose-a-tokenizer) |
 | `--dtype fp16\|fp32` | Cast [runtime weights](../Models/Compatibility.md#precision) |
 | `--decoder standard\|fast` | Default `standard` (48 kHz). `fast` returns 24 kHz |
-| `--gpu-decode FRACTION` | On main, opt into GPU work in the final 48 kHz stage. Use a fraction from `0` (default) to `1`. For [optimized graphs](../Models/Setup.md#optimize-the-standard-decoder-locally) and 4–5 s lines, try `0.17` on M4 or `0.40` on M5 Pro for serial work. In a pipeline start at `0` for RF and M4, `0.40` for MF/PDD on M5 Pro. Set on the server when shared. |
+| `--gpu-decode FRACTION` | On main, opt into GPU work in the final 48 kHz stage. Use a fraction from `0` (default) to `1`. For [optimized graphs](../Models/Setup.md#optimize-the-standard-decoder-locally) and 4–5 s lines, try `0.17` on M4 or `0.40` on M5 Pro for serial work. In a pipeline start at `0` for RF and M4, `0.30` for MF/PDD4 or `0.40` for PDD2 on M5 Pro. Set on the server when shared. [Results and rounding](../Performance/Decoder.md). |
 | `--codec DIR` | Decoder directory or upstream snapshot |
 | `--encoder DIR` | Reference encoder directory or snapshot |
 | `--reference-cache DIR` | Opt into a private [feature cache](../Reference/Voices.md#reference-cache) |

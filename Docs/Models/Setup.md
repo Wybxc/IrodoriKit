@@ -56,9 +56,10 @@ If you already have the snapshot, you can run just `irodori prepare decoder --in
 
 ### Optimize the standard decoder locally
 
-The upstream snapshot works directly. For faster 48 kHz decoding, run this optional conversion once from the IrodoriKit source checkout on a Mac with Xcode and uv. Use the snapshot above or an existing prepared standard folder as input. Choose a **new** destination.
+On main, the upstream snapshot works directly. For faster 48 kHz decoding, run this optional conversion once from the IrodoriKit source checkout on a Mac with Xcode and uv. Use the snapshot above or an existing prepared standard folder as input. Choose a **new** destination.
 
 ```sh
+MODELS="${IRODORI_HOME:-$HOME/Library/Application Support/IrodoriKit}/models"
 OPT="$MODELS/standard-optimized"
 uv run Examples/optimize_decoder.py --input "$CODEC_SOURCE" --output "$OPT"
 irodori doctor --model "studio=$MODELS/fp16" --codec "$OPT"
@@ -66,7 +67,7 @@ irodori doctor --model "studio=$MODELS/fp16" --codec "$OPT"
 
 Pass `--codec "$OPT"` to synthesis commands or the MCP server. Swift callers set `EngineOptions.codec` to the output URL. To use this as the default on a fresh install, set the output to `"$MODELS/standard"` **instead of** running the standard prepare command. Reusing `prepare decoder` on the optimized folder preserves all six graphs.
 
-The converter reads the local v0.1.0 FP16 layouts, rewrites Stages 1 and 2 as polyphase convolutions and adds a 576-wide Stage 3 graph. It keeps the original Stage 0 and 1536-wide Stage 3. The original snapshot stays untouched. uv may fetch Python and conversion dependencies once. Inference only needs the compiled directory. Other layouts can still use the regular preparation path.
+The converter reads the local v0.1.0 FP16 layouts, rewrites Stages 1 and 2 as polyphase convolutions and adds a 576-wide Stage 3 graph. It keeps the original Stage 0 and 1536-wide Stage 3. The original snapshot stays untouched. uv may fetch Python and conversion dependencies once. Inference only needs the compiled directory. Other layouts can still use the regular preparation path. See [when to enable GPU decoding](../Performance/Decoder.md) before changing the default.
 
 Continue to [check the installation](#check-the-installation) or [connect an agent](../MCP/GettingStarted.md#configure-your-client).
 

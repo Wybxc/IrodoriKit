@@ -4,6 +4,8 @@ For help choosing a configuration, see the [performance guide](../Docs/Performan
 
 See the [paired M4 and M5 Pro results](../Docs/Performance/Pipeline.md) and the [published measurements](Results). The benchmark runs both schedules for every workload. The [production scheduler](../Docs/Internals/Scheduling.md) chooses one.
 
+For a [decoder sweep](../Docs/Performance/Decoder.md#reproduce-and-interpret), vary `--gpu-decode` on the same optimized graphs and inspect `gpuDecodeFraction` in each trial.
+
 ## Run a paired experiment
 
 Start at the repository root with [local assets](../Docs/Models/Setup.md). The benchmark uses the same model root as the CLI, with FP16 and the standard decoder by default. For a checkout with existing `models/`, set `export IRODORI_HOME="$PWD"` or pass `--models "$PWD/models"`. The logs below stay under the checkout. Python 3.10 or later with the standard library is sufficient for analysis.

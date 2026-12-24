@@ -1,6 +1,6 @@
 # How much does pipelining help?
 
-[Performance overview](README.md) · [Scheduling internals](../Internals/Scheduling.md)
+[Performance overview](README.md) · [GPU and ANE decoder splits](Decoder.md) · [Scheduling internals](../Internals/Scheduling.md)
 
 **Two ready lines were enough to reduce total time on both Macs.** These are paired measurements of 40-step Irodori v5 Small. The two schedules use identical model code. Each item produces a full waveform. A batch is an ordered stream of independent requests. These historical runs sampled one utterance at a time. See [current grouping](../Internals/Scheduling.md#which-lines-share-a-tensor) for the newer RF pipeline.
 

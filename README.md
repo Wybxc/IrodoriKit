@@ -94,6 +94,8 @@ With 0.5.0 you can also [run PDD4, PDD2 or MeanFlow](Docs/Models/Setup.md#run-a-
 
 ## Performance
 
+On main, [optimize the 48 kHz decoder and choose a GPU share](Docs/Performance/Decoder.md) for M4 or M5 Pro. GPU decoding defaults to off.
+
 A warm M5 Pro rendered **26 seconds of audio in 2.286 seconds** with the v0.2.0 Release build, FP16 weights, 40 steps and the standard decoder. That is 11.4× real time. Serial execution averaged 2.839 seconds. The [six paired trials](Docs/Performance/Pipeline.md#release-build-check) exclude model loading and WAV writes.
 
 [Single-clip latency and throughput](Docs/Performance/README.md) · [Implementation comparison](Docs/Performance/Comparison.md) · [Reproduce the measurements](Benchmarks/README.md)

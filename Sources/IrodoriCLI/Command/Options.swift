@@ -44,7 +44,8 @@ package struct Options: Sendable {
     --decoder standard|fast  Core ML 48 kHz (default) or 24 kHz
     --gpu-decode FRACTION  Standard Stage 3 GPU share, 0...1 (default 0, rounded to tiles)
                            Optimized graphs, 4–5 s lines: serial M4 0.17, M5 Pro 0.40.
-                           Pipeline: RF 0. MF/PDD on M5 Pro 0.40, M4 start at 0.
+                           Pipeline: RF or M4 0. M5 Pro MF/PDD4 0.30, PDD2 0.40.
+                           These suggestions use v5 RF and v4.1 distilled batches.
                            Leave at 0 on untested chips. Shared servers set this at startup.
     --codec DIR            Explicit Core ML decoder folder
     --adapter NAME=DIR     Register a PEFT directory (repeatable)
