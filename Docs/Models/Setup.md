@@ -152,3 +152,22 @@ A direct path can be the snapshot root, its `fp16/` folder or `dacvae_encode_sta
 If `hf download --quiet` does not return one path, check `hf version` and the quoted patterns. Upgrade `hf` if needed. A partial graph or an empty weight file requires a complete source copy.
 
 [Compatibility](Compatibility.md) · [Custom models](CustomModels.md) · [Documentation](../README.md)
+
+## Run v4.1 Small
+
+[Build main](../../CONTRIBUTING.md#build) and use the existing [standard decoder](#prepare-the-default-assets). With the decoder in its default location, run this from the repository root. The external Hugging Face CLI is only needed if you lack local files.
+
+```sh
+BIN=.build/xcode/Build/Products/Release
+MODEL="$HOME/Models/Irodori-TTS-v4.1-Small"
+hf download Aratako/Irodori-TTS-v4.1-Small \
+  --revision 2b28324dc263ed5e6638b3cf3dd94c82ead07b4b \
+  model.safetensors tokenizer/tokenizer.json tokenizer/tokenizer_config.json \
+  --local-dir "$MODEL"
+"$BIN/irodori" speak --model "legacy=$MODEL" --dtype fp16 \
+  --text '🤭こんにちは。' --caption '落ち着いた女性。' --out hello-v41.wav
+```
+
+Omit `--dtype fp16` for native precision. For [MF, PDD4 or PDD2](Compatibility.md#v41-small), change the repository, revision and destination together. The checkpoint selects the sampler. For an MLX FP16 export also download the adjacent `config.json`. Keep each export in its own folder.
+
+Use [caption and emoji](../MCP/Delivery.md#irodori-tts-v4) for v4.1. You can combine a caption with reference audio. Keep v5 `voice` and `style` fields out of v4 speaker presets.

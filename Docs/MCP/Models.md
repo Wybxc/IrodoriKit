@@ -33,7 +33,7 @@ It is safe to check the catalog during a training export. A file that is still b
 
 ## Register a path
 
-Call `irodori_register_model` with an **absolute path on the server's Mac** to a trusted [v5 Small export](../Models/Compatibility.md#checkpoint-layout). The examples below show tool arguments.
+Call `irodori_register_model` with an **absolute path on the server's Mac** to a trusted [v4.1 or v5 Small export](../Models/Compatibility.md#checkpoint-layout). The examples below show tool arguments.
 
 ```json
 {

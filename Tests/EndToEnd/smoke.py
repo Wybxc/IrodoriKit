@@ -145,8 +145,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bin", type=Path, help="folder containing irodori and irodori-mcp")
     parser.add_argument("--models", type=Path)
+    parser.add_argument("--v4", type=Path, help="optional v4.1 checkpoint alongside the v5 models")
     parser.add_argument("--decoder", choices=["standard", "fast"], default="standard")
     args = parser.parse_args()
+    if args.v4 and not args.models:
+        parser.error("--v4 requires --models")
     cli, server = (args.bin.resolve() / name for name in ("irodori", "irodori-mcp"))
     examples = Path(__file__).resolve().parents[2] / "Examples"
     # A short, private path fits Darwin's sockaddr_un even for a deep checkout.
@@ -184,6 +187,11 @@ def main():
                 assert command("register-model", "--path", checkpoint.parent, "--revision", "test",
                                "--label", "Studio 1") == detail
                 assert command("info", "--model-id", target) == detail
+                if args.v4:
+                    legacy = client.tool("register_model", path=str(args.v4.resolve()))
+                    assert legacy["delivery"]["profile"] == "irodori-v4"
+                    assert legacy["assets"]["capabilities"]["caption"]
+                    assert command("info", "--model-id", target)["delivery"] == detail["delivery"]
                 catalog = client.tool("info")
                 assert catalog["service"] == state
                 assert any(m["model_id"] == target and m["label"] == "Studio 1" for m in catalog["models"])

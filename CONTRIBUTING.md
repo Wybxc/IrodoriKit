@@ -1,6 +1,6 @@
 # Contributing to IrodoriKit
 
-Start with [the architecture](Docs/Internals/Architecture.md). This package targets v5 Small inference on Apple Silicon. Keep model acquisition and research-only probes external. Keep role resolution and job persistence in `IrodoriJobs` so all clients use the same behavior.
+Start with [the architecture](Docs/Internals/Architecture.md). This package targets v4.1 and v5 Small inference on Apple Silicon. Keep model acquisition and research-only probes external. Keep role resolution and job persistence in `IrodoriJobs` so all clients use the same behavior.
 
 ## Build
 
@@ -56,7 +56,7 @@ python3 Tests/EndToEnd/smoke.py .build/tests/Build/Products/Release \
   --models "$MODELS" --decoder standard
 ```
 
-Set `TEST_RUNNER_IRODORI_CHECKPOINT` to an absolute directory or safetensors path to exercise a particular RF, PDD or MF export. Keep `TEST_RUNNER_IRODORI_PRECISION` equal to its storage dtype.
+Set `TEST_RUNNER_IRODORI_CHECKPOINT` to an absolute directory or safetensors path to exercise a particular RF, PDD or MF export. Keep `TEST_RUNNER_IRODORI_PRECISION` equal to its storage dtype. Set `TEST_RUNNER_IRODORI_DTYPE=fp16` to test conversion at load time. To check both delivery profiles in one MCP session, add `--v4 /absolute/path/to/v4.1` to the end-to-end command with `--models`.
 
 Repeat with `fp32` and `fast` as appropriate. To exercise loading FP32 weights as FP16, use `TEST_RUNNER_IRODORI_PRECISION=fp32` and `TEST_RUNNER_IRODORI_DTYPE=fp16`. The real tests compare PCM and order across schedules, voice restoration, callback failure and reuse after cancellation. The end-to-end client covers actual WAV output and the difference between MCP task cancellation and a shared proxy disconnect.
 

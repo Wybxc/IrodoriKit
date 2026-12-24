@@ -2,12 +2,14 @@
 
 This guide follows [IrodoriEngine](../../Sources/IrodoriKit/Engine.swift) through a v5 Small request. For accepted files see [model compatibility](../Models/Compatibility.md). For caller behavior see [Swift inference](../Swift/Inference.md).
 
+On main, v4.1 shares the sampler loop, scheduling and codecs. Its frontend splits rare tokens and handles emoji, with a separate caption sequence. Reference encoding drops an incomplete final patch. The [v4 duration predictor](../../Sources/IrodoriKit/Model/Duration.swift) uses encoded text, speaker and caption states. The v5 text controls and duration features below apply only to v5.
+
 ## Load an export
 
 [Asset inspection](../../Sources/IrodoriKit/Model/AssetReport.swift) can report missing files and inspect the safetensors header without creating an engine. Synthesis goes further. It opens the tokenizer and installs actual tensors in the sampler.
 
 1. [Checkpoint.swift](../../Sources/IrodoriKit/Model/Checkpoint.swift) first checks for embedded `config_json`. An upstream export takes precedence over a neighboring `config.json`. Encoder settings come from the embedded encoder metadata, the nested configuration or a local sidecar. An MLX export without embedded settings uses `config.json`.
-2. Wrapper prefixes and parameter names are mapped into the MLX module tree. The projection shapes distinguish the expected single 32-channel output from incompatible heads. The loader rejects duplicate mapped keys and checks the tensors against the model.
+2. Wrapper prefixes and parameter names are mapped into the MLX module tree. The output projection has 32 channels for RF and MF, 128 for PDD4 and 64 for PDD2. The loader rejects duplicate mapped keys and checks the tensors against the model.
 3. An explicit runtime dtype casts the floating-point parameters in memory. The duration predictor's bracket codes stay Int8. The engine keeps the checkpoint untouched and retains the original parameter handles for later adapter changes.
 
 The model repository and training revision are unnecessary for this process. The loader needs the actual encoder configuration and a compatible local vocabulary. The command layer's [revision labels](../Models/CustomModels.md#label-custom-assets-for-jobs) identify saved jobs.

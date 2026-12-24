@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Support [v4.1 Small](Docs/Models/Setup.md#run-v41-small) RF, MF, PDD4 and PDD2 across Swift, CLI, recording jobs and MCP. Use upstream weights directly or run in FP16.
+- Use [v4 captions and emoji](Docs/MCP/Delivery.md#irodori-tts-v4) with optional reference audio. Inspect the selected model for its delivery guide and supported controls.
+- Unlabelled model directories now use revision `local`, including folders named `fp16` or `fp32`. Set [explicit labels](Docs/Models/CustomModels.md#label-custom-assets-for-jobs) to match existing job records.
+
 ## 0.5.0
 
 - Inspect model conditioning support before loading weights with Swift `options.inspect().capabilities` or MCP `irodori_info` for a selected model. MeanFlow rejects a voice description inherited from a speaker just like an explicit one.

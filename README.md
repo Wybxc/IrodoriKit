@@ -4,6 +4,8 @@
 
 Run [Irodori-TTS v5 Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) locally on macOS 15 or later. MLX samples speech on the GPU and Core ML decodes the audio. Inference works offline without Python.
 
+**On main** · [Irodori v4.1 Small](Docs/Models/Setup.md#run-v41-small) also runs locally with RF, MeanFlow, PDD4 or PDD2, in original precision or FP16. Build from source for this feature. Homebrew 0.5.0 supports v5.
+
 | Start here | What you can do |
 |---|---|
 | [Command line](Docs/CLI/GettingStarted.md) | Hear a line, direct a voice, save WAVs and select takes for a dialogue. |

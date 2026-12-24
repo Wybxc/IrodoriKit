@@ -18,6 +18,19 @@ Check the **speech generator**, **audio decoder** and any **adapter** separately
 
 **The MF distribution also contains reusable audio codecs.** Selecting its decoder leaves the RF speech generator and sampler unchanged.
 
+### v4.1 Small
+
+Available on **main**. [Run a v4.1 checkpoint](Setup.md#run-v41-small) with the same decoder as v5. All four upstream exports support FP32 and in-memory FP16. An FP16 file with matching metadata also loads directly.
+
+| Upstream checkpoint | Default steps | FP16 option |
+|---|---:|---|
+| [RF](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small/tree/2b28324dc263ed5e6638b3cf3dd94c82ead07b4b) | 40 | `--dtype fp16` or [MLX export](https://huggingface.co/mlx-community/Irodori-TTS-v4.1-Small-fp16/tree/8be8d91091380115f1ac77aeb6604ed588d05372) |
+| [MF](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small-MF/tree/ccc78f5d480b6e51b69b2d5042a14c4da04fea6e) | 4 | `--dtype fp16` or [MLX export](https://huggingface.co/mlx-community/Irodori-TTS-v4.1-Small-MF-fp16/tree/db0263236d010d4beb6ca67c529f410a6f71d755) |
+| [PDD4](https://huggingface.co/dena-ai/Irodori-TTS-v4.1-Small-PDD-4step/tree/9bde6eee37bb859446b5d8c6e1b1865b56b9df56) | 4 | `--dtype fp16` |
+| [PDD2](https://huggingface.co/dena-ai/Irodori-TTS-v4.1-Small-PDD-2step/tree/6262e32e3ac7f4218c4b95cbaa1029eaf086afa1) | 2 | `--dtype fp16` |
+
+Inspection reports family `4`. The layout alone cannot establish a minor release. Only v4.1 Small is covered here. Use a matching v4.1 adapter and tokenizer. All four variants accept `caption`, including MF. Quantized exports remain unsupported.
+
 ### Checkpoint layout
 
 - A directory selects `model.safetensors`. A file path selects that exact `.safetensors` export. Supply the full state in one file.

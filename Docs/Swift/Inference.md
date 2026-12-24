@@ -4,6 +4,8 @@ Use `IrodoriKit` when your application owns the audio and the lifetime of each r
 
 ## Choose the model and decoder
 
+On main, check `engine.family == .v4` and `engine.capabilities.supportsCaption` before sending a request such as `SpeechRequest(text: "🤭こんにちは。", caption: "落ち着いた女性。")`. The [v4.1 models](../Models/Compatibility.md#v41-small) share the same batch and scheduling APIs as v5.
+
 In 0.5.0 or later, inspect `report.capabilities` before loading weights. An unrecognized checkpoint can return `nil`. Use `supportsVoiceCaption`, `supportsStyleCaption`, `supportsReferenceAudio` and `supportsContinuation` to decide which controls to show. The loaded engine exposes the same flags through `engine.capabilities`.
 
 ```swift
