@@ -87,35 +87,57 @@ struct SamplingBatch {
     }
 }
 
+/// PDD rounds conditioning times before embedding but integrates on the
+/// original grid. MeanFlow embeds FP32 times and a positive interval.
+struct DistilledSchedule {
+    let times: [Float]
+    let interval: Float?
+
+    init(generator: GeneratorKind, steps: Int) {
+        if generator == .meanflow {
+            times = irodoriTSchedule(numSteps: steps, initScale: 1, mode: "linear", swayCoeff: 0)
+            interval = 1 / Float(steps)
+        } else {
+            times = pddSchedule(steps: steps)
+            interval = nil
+        }
+    }
+
+    func conditioningTimes(dtype: DType) -> MLXArray {
+        MLXArray(Array(times.dropLast())).asType(interval == nil ? dtype : .float32)
+    }
+
+    func integrate(noise: MLXArray, dtype: DType, predict: (MLXArray, Int) -> MLXArray) throws -> MLXArray {
+        let channels = noise.dim(-1)
+        var x = noise.asType(interval == nil ? .float32 : dtype)
+        for i in 0..<(times.count - 1) {
+            try Task.checkCancellation()
+            let output = predict(x.asType(dtype), i)
+            let first = i * channels
+            let velocity = interval == nil ? output[0..., 0..., first..<(first + channels)] : output
+            x = x + (times[i + 1] - times[i]) * velocity
+        }
+        return x.asType(dtype)
+    }
+}
+
 extension IrodoriTTSModel {
     /// Guidance is distilled. Project the full context once and integrate
     /// without RF's branch expansion, speaker scaling or rescaling.
     func sampleDistilled(_ c: SamplingBatch, noise: MLXArray,
                          freqs: EchoTTSRotaryCache) throws -> MLXArray {
-        let steps = config.sampler.numSteps
-        let mf = config.generator == .meanflow
-        let times = mf ? irodoriTSchedule(numSteps: steps, initScale: 1, mode: "linear", swayCoeff: 0)
-                       : pddSchedule(steps: steps)
+        let grid = DistilledSchedule(generator: config.generator, steps: config.sampler.numSteps)
         let dtype = model.inProj.weight.dtype
-        // PDD rounds the conditioning times to checkpoint precision before
-        // the sinusoidal embedding. The integrator uses the unrounded grid.
-        let t = MLXArray(Array(times.dropLast()))
-        let modulation = model.modulation(mf ? t : t.asType(dtype), interval: mf ? 1 / Float(steps) : nil)
+        let modulation = model.modulation(grid.conditioningTimes(dtype: dtype), interval: grid.interval)
         let mask = c.mask(dtype: dtype)
         let kv = try model.blocks.map {
             let pair = try c.project($0.attention, patchSize: config.dit.prefixPatchSize, speakerScale: nil)
             return (keys: pair.keys.asType(dtype), values: pair.values.asType(dtype))
         }
-        var x = noise.asType(mf ? dtype : .float32)
-        for i in 0..<steps {
-            try Task.checkCancellation()
-            let output = model.forwardWithConditions(
-                xT: x.asType(dtype), step: i, modulation: modulation, freqs: freqs, mask: mask, kv: kv)
-            let first = i * config.dit.latentDim
-            let velocity = mf ? output : output[0..., 0..., first..<(first + config.dit.latentDim)]
-            x = x + (times[i + 1] - times[i]) * velocity
+        let latent = try grid.integrate(noise: noise, dtype: dtype) { x, i in
+            model.forwardWithConditions(
+                xT: x, step: i, modulation: modulation, freqs: freqs, mask: mask, kv: kv)
         }
-        let latent = x.asType(dtype)
         eval(latent)
         return latent
     }

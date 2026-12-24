@@ -72,6 +72,13 @@ public struct Line: Codable, Sendable {
         seconds = try fields.decodeIfPresent(Float.self, forKey: .seconds)
     }
 
+    func validated(in options: ServiceConfiguration, capabilities: ModelCapabilities?) throws -> SpeechRequest {
+        let request = try resolve(in: options)
+        try request.validate(options.engine)
+        try capabilities?.validate(request)
+        return request
+    }
+
     public func resolve(in options: ServiceConfiguration) throws -> SpeechRequest {
         let defaults = try speaker.map { key in
             guard let value = options.speakers[key] else { throw JobIssue("Unknown speaker alias") }

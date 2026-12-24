@@ -123,6 +123,7 @@ private actor Decoder {
 public final class IrodoriEngine: Sendable {
     public let options: EngineOptions
     public let precision: String
+    public let capabilities: ModelCapabilities
     public let generator: GeneratorKind
     public let samplingSteps: Int
     private let frontend: Frontend
@@ -143,6 +144,7 @@ public final class IrodoriEngine: Sendable {
         catch { throw IrodoriTTSError.tokenizer("Cannot load \(directory.path). \(error.localizedDescription)") }
         let worker = try Sampler(options)
         precision = worker.precision
+        capabilities = worker.config.capabilities
         generator = worker.config.generator
         samplingSteps = worker.config.sampler.numSteps
         sampler = worker

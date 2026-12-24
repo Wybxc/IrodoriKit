@@ -2,8 +2,39 @@ import Foundation
 
 public enum GeneratorKind: String, Codable, Sendable {
     case rf, pdd, meanflow
+}
 
-    public var supportsVoiceDesign: Bool { self != .meanflow }
+/// Conditioning supported by a verified model family in this runtime.
+/// Availability of a particular reference recording is checked separately.
+public struct ModelCapabilities: Codable, Equatable, Sendable {
+    public let supportsVoiceCaption: Bool
+    public let supportsStyleCaption: Bool
+    public let supportsReferenceAudio: Bool
+    public let supportsContinuation: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case supportsVoiceCaption = "voice_caption"
+        case supportsStyleCaption = "style_caption"
+        case supportsReferenceAudio = "reference_audio"
+        case supportsContinuation = "continuation"
+    }
+
+    static func v5Small(_ generator: GeneratorKind) -> Self {
+        Self(supportsVoiceCaption: generator != .meanflow, supportsStyleCaption: true,
+             supportsReferenceAudio: true, supportsContinuation: false)
+    }
+
+    package func validate(_ request: SpeechRequest) throws {
+        if !supportsVoiceCaption, let voice = request.voice, !voice.irodoriPythonStripped().isEmpty {
+            throw IrodoriTTSError.generation("This model does not support Voice Design. Omit voice or use reference audio.")
+        }
+        if !supportsStyleCaption, let style = request.style, !style.irodoriPythonStripped().isEmpty {
+            throw IrodoriTTSError.generation("This model does not support style captions.")
+        }
+        if !supportsReferenceAudio, request.reference != nil {
+            throw IrodoriTTSError.generation("This model does not support reference audio.")
+        }
+    }
 }
 
 /// An explicit local inventory. No Core ML graphs or neural networks are instantiated.
@@ -16,11 +47,12 @@ public struct AssetReport: Codable, Sendable {
     /// The generator family validated by the checkpoint loader, independent of revision labels.
     public internal(set) var modelVersion: String?
 
+    public internal(set) var capabilities: ModelCapabilities?
     public internal(set) var generator: GeneratorKind?
     public internal(set) var samplingSteps: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case missing, precision, configuration, issue, generator
+        case missing, precision, configuration, issue, capabilities, generator
         case samplingSteps = "sampling_steps"
         case modelVersion = "model_version"
     }
@@ -73,7 +105,7 @@ extension EngineOptions {
         }
         return AssetReport(missing: missing, precision: checkpoint.precision, configuration: checkpoint.configuration,
                            issue: checkpoint.issue, modelVersion: checkpoint.modelVersion,
-                           generator: checkpoint.generator, samplingSteps: checkpoint.samplingSteps)
+                           capabilities: checkpoint.capabilities, generator: checkpoint.generator, samplingSteps: checkpoint.samplingSteps)
     }
 
     package func inspectCheckpoint() -> AssetReport {
@@ -88,7 +120,7 @@ extension EngineOptions {
                 ? "BF16 storage requires an explicit fp16 or fp32 runtime dtype" : nil
             return AssetReport(missing: [], precision: precision, configuration: source,
                                issue: warning, modelVersion: config.modelVersion.map(String.init),
-                               generator: config.generator, samplingSteps: config.sampler.numSteps)
+                               capabilities: config.capabilities, generator: config.generator, samplingSteps: config.sampler.numSteps)
         } catch {
             return AssetReport(missing: [], precision: nil, configuration: nil, issue: error.localizedDescription)
         }

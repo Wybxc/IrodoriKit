@@ -90,7 +90,7 @@ private enum Schema {
             "plan": ["type": "string", "description": "Relative .json or .jsonl name under the registered plans directory."],
             "request_id": ["type": "string", "description": "Replay unchanged input to recover a receipt even if assets are offline. Use a new key for new work."],
             "parent_job_id": ["type": "string", "description": "Previous job for a new selection of pickup takes."],
-            "retry_of": ["type": "string", "description": "Retry only failed items with their original settings."],
+            "retry_of": ["type": "string", "description": "Repeat failures marked retryable with their original settings."],
             "mode": mode,
             "order": ["type": "string", "enum": ["input", "adapter"],
                       "description": "Default input. Group by adapter for offline work. Manifest always uses input order."],
@@ -174,7 +174,7 @@ func makeServer(_ service: InferenceService, connection: String) async -> Server
         with stable line_id and take_id values. Save job_id. Replay the same request_id only with \
         unchanged input. Poll irodori_status from after=0, then use next_cursor until the job is \
         finished and has_more is false. Use directory and file from ready events to locate local WAVs. \
-        Use retry_of for failed takes. For a creative change use parent_job_id, a new request_id \
+        Use retry_of only for retryable failures. For a creative change use parent_job_id, a new request_id \
         and a new take_id.
         """)
     let manager = TaskManager()

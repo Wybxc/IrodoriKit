@@ -41,7 +41,45 @@ import Testing
     }
     try IrodoriTTSModel.resolveGenerator(&config, input: [1280, 32], output: [32, 1280], bias: [32], delta: delta)
     #expect(config.generator == .meanflow && config.sampler.numSteps == 4)
-    #expect(!config.generator.supportsVoiceDesign)
+    #expect(!config.capabilities.supportsVoiceCaption)
+}
+
+@Test func distilledSteps() throws {
+    try Device.withDefaultDevice(.cpu) {
+        let noise = MLXArray([Float(2)]).reshaped(1, 1, 1)
+        // Each output head predicts its one-based index. Expected values use
+        // the analytic cosine grid, independent of the sampler implementation.
+        for expected: [Float] in [[2, 1.70710678, 0.29289322],
+                                  [2, 1.92387953, 1.49033403, 0.51706398, -1.01366975]] {
+            let steps = expected.count - 1
+            let schedule = DistilledSchedule(generator: .pdd, steps: steps)
+            for dtype: DType in [.float16, .float32] {
+                #expect(schedule.conditioningTimes(dtype: dtype).dtype == dtype)
+                let result = try schedule.integrate(noise: noise, dtype: dtype) { x, i in
+                    #expect(x.dtype == dtype)
+                    #expect(abs(x.item(Float.self) - expected[i]) < (dtype == .float16 ? 0.001 : 1e-6))
+                    return MLXArray((1...steps).map(Float.init)).reshaped(1, 1, steps)
+                }
+                #expect(result.dtype == dtype)
+                #expect(abs(result.item(Float.self) - expected[steps]) < (dtype == .float16 ? 0.001 : 1e-6))
+            }
+        }
+        let mf = DistilledSchedule(generator: .meanflow, steps: 4)
+        let times = mf.conditioningTimes(dtype: .float16)
+        #expect(times.dtype == .float32 && mf.interval == 0.25)
+        // Identity projections isolate cos/sin(1000 t) + cos/sin(250).
+        let condition = IrodoriDiT.timeCondition(times, interval: mf.interval, size: 2, dtype: .float32,
+                                                time: EchoSequential([]), delta: EchoSequential([]))
+        let expected: [Float] = [0.8033674, -0.1436485, -0.4259947, -0.2254551,
+                                 -0.6428610, -1.4382998, 0.4819766, -1.9410560]
+        #expect(condition.shape == [4, 2])
+        #expect(zip(condition.asArray(Float.self), expected).allSatisfy { abs($0 - $1) < 1e-5 })
+        let result = try mf.integrate(noise: noise, dtype: .float16) { x, i in
+            #expect(x.dtype == .float16 && x.item(Float.self) == 2 - Float(i) / 4)
+            return MLXArray.ones([1, 1, 1])
+        }
+        #expect(result.dtype == .float16 && result.item(Float.self) == 1)
+    }
 }
 
 @Test func peftValidationAndPrecision() throws {

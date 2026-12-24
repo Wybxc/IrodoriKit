@@ -416,16 +416,20 @@ final class IrodoriDiT: Module {
         self._outProj = ModuleInfo(wrappedValue: Linear(cfg.modelDim, cfg.patchedLatentDim * outputHeads, bias: true))
     }
 
+    static func timeCondition(_ times: MLXArray, interval: Float?, size: Int, dtype: DType,
+                              time: EchoSequential, delta: EchoSequential?) -> MLXArray {
+        let t = echoTtsTimestepEmbedding(times, embedSize: size)
+        let condition = time(t.asType(dtype))
+        guard let interval, let delta else { return condition }
+        let embedding = echoTtsTimestepEmbedding(MLXArray([interval]), embedSize: size)
+        return condition + delta(embedding.asType(dtype))
+    }
+
     /// Timestep conditioning is independent of the evolving latent. Batch
     /// these small projections once for the current adapter and schedule.
     func modulation(_ times: MLXArray, interval: Float? = nil) -> [IrodoriDiffusionBlock.Modulation] {
-        let t = echoTtsTimestepEmbedding(times, embedSize: cfg.timestepEmbedDim)
-        var condition = condModule(t.asType(inProj.weight.dtype))
-        if let interval, let deltaCondModule {
-            // The uniform MeanFlow grid has one positive interval shared by all steps.
-            let delta = echoTtsTimestepEmbedding(MLXArray([interval]), embedSize: cfg.timestepEmbedDim)
-            condition = condition + deltaCondModule(delta.asType(inProj.weight.dtype))
-        }
+        let condition = Self.timeCondition(times, interval: interval, size: cfg.timestepEmbedDim,
+                                           dtype: inProj.weight.dtype, time: condModule, delta: deltaCondModule)
         let parts = condition.split(parts: 3, axis: -1)
         return blocks.map {
             .init(attention: $0.attentionAdaLN.modulation(parts), mlp: $0.mlpAdaLN.modulation(parts))

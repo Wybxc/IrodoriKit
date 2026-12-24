@@ -1,3 +1,5 @@
+import IrodoriKit
+
 /// Project-authored guidance keyed by the verified checkpoint family.
 /// A model file cannot supply instructions or a URL to an agent.
 package struct DeliveryGuide: Codable, Sendable {
@@ -8,7 +10,7 @@ package struct DeliveryGuide: Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey { case profile, guideURL = "guide_url", guide }
 
-    static func forVersion(_ version: String?, supportsVoiceDesign: Bool?) -> Self? {
+    static func forVersion(_ version: String?, capabilities: ModelCapabilities?) -> Self? {
         switch version {
         case "5":
             Self(profile: "irodori-v5", guideURL: documentation + "#irodori-tts-v5", guide: """
@@ -19,7 +21,7 @@ package struct DeliveryGuide: Codable, Sendable {
                 For a rushed ending, wrap just the last phrase in <slow>…</slow>. For a wordless clip, \
                 keep text nonempty and use only [breathy sigh], [sharp inhale] or [soft breathy giggle] \
                 in reading. Audition different seeds and check for stray syllables or clipped ends.
-                """ + (supportsVoiceDesign == false ? " Omit voice for MeanFlow. Use reference audio or an adapter for speaker identity." : ""))
+                """ + (capabilities?.supportsVoiceCaption == false ? " Omit voice for MeanFlow. Use reference audio or an adapter for speaker identity." : ""))
         default:
             nil
         }

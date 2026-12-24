@@ -158,7 +158,7 @@ public actor InferenceService {
         return ModelInfo(modelID: target.modelID, modelRevision: target.modelRevision,
                          label: models.labels[target.modelID], modelVersion: assets.modelVersion,
                          precision: precision, generator: assets.generator, samplingSteps: assets.samplingSteps,
-                         supportsVoiceDesign: assets.generator?.supportsVoiceDesign,
+                         supportsVoiceDesign: assets.capabilities?.supportsVoiceCaption,
                          assets: assets, loaded: loaded)
     }
 
@@ -222,11 +222,8 @@ public actor InferenceService {
         inline = true
         defer { inline = false; pump() }
         let target = try models.target(modelID)
-        let requests = try lines.map { line in
-            let request = try line.resolve(in: target)
-            try request.validate(target.engine)
-            return request
-        }
+        let capabilities = target.checkpoint.capabilities
+        let requests = try lines.map { try $0.validated(in: target, capabilities: capabilities) }
         models.remember(target)
         let loaded = try await load(target)
         try Task.checkCancellation()
@@ -293,18 +290,22 @@ public actor InferenceService {
             guard let target = try models.restore(plan) else {
                 throw JobIssue("Restore the original configuration for retry_of or submit new takes with parent_job_id")
             }
-            let keep = Set(try JobStore.events(at: store.folder(id)).filter { $0.state != .failed }.map(\.index))
+            // A load failure may leave no event at all for an unrendered take.
+            let keep = Set(try JobStore.events(at: store.folder(id)).filter {
+                $0.state != .failed || $0.error?.retryable == false
+            }.map(\.index))
             var retry = request
             retry.mode = plan.mode
             retry.order = plan.order
             retry.analyze = plan.analyze
             let lines = plan.items.enumerated().compactMap { index, take -> Line? in
-                guard !keep.contains(index) else { return nil }
+                guard !keep.contains(index), take.error?.retryable != false else { return nil }
                 var line = take.source
                 line.lineID = take.lineID
                 line.takeID = take.takeID
                 return line
             }
+            guard !lines.isEmpty else { throw JobIssue("No retryable items. Submit corrected lines with parent_job_id.") }
             return (try JobPlan(retry, lines: lines, options: target), target)
         }
         if let parent = request.parentJobID { _ = try store.header(parent) }

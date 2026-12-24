@@ -137,15 +137,13 @@ public struct Take: Codable, Sendable {
     public let effective: SpeechRequest?
     public let error: JobError?
 
-    init(_ line: Line, at index: Int, options: ServiceConfiguration) {
+    init(_ line: Line, at index: Int, options: ServiceConfiguration, capabilities: ModelCapabilities?) {
         source = line
         lineID = line.lineID ?? line.id ?? String(index)
         takeID = line.takeID ?? "A"
         speakerVersion = line.speaker.flatMap { options.speakerVersions[$0] }
         do {
-            let request = try line.resolve(in: options)
-            try request.validate(options.engine)
-            effective = request
+            effective = try line.validated(in: options, capabilities: capabilities)
             error = nil
         } catch {
             self.error = JobError(code: "invalid_item", message: error.localizedDescription, retryable: false)
@@ -259,8 +257,9 @@ public struct JobPlan: Codable, Sendable {
         parentJobID = request.parentJobID
         retryOf = request.retryOf
         var identities = Set<[String]>()
+        let capabilities = options.checkpoint.capabilities
         items = try lines.enumerated().map { index, line in
-            let item = Take(line, at: index, options: options)
+            let item = Take(line, at: index, options: options, capabilities: capabilities)
             let key = [item.lineID, item.takeID]
             guard key.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 128 }),
                   identities.insert(key).inserted else {

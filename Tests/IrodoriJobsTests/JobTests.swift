@@ -80,7 +80,7 @@ private func finished(_ id: String, on service: InferenceService) async throws -
 }
 
 /// A header and local assets sufficient for inspection, with no tensor data.
-private func checkpoint(in dir: URL) throws -> URL {
+private func checkpoint(in dir: URL, meanFlow: Bool = false) throws -> URL {
     let folder = dir.appending(path: "preview")
     let files = ["preview/tokenizer/tokenizer.json", "preview/tokenizer/tokenizer_config.json"] +
         CodecAssets.standard.graphs.flatMap { graph in
@@ -91,7 +91,12 @@ private func checkpoint(in dir: URL) throws -> URL {
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("{}".utf8).write(to: file)
     }
-    let header = Data(#"""
+    let header = meanFlow ? Data(#"""
+        {"__metadata__":{"config_json":"{\"prefix_dim\":768,\"flow_parameterization\":\"meanflow\"}","text_encoder_config_json":"{}"},
+         "in_proj.weight":{"dtype":"F16","shape":[1280,32]},"out_proj.weight":{"shape":[32,1280]},
+         "out_proj.bias":{"shape":[32]},"delta_cond_module.0.weight":{"shape":[1280,512]},
+         "delta_cond_module.2.weight":{"shape":[1280,1280]},"delta_cond_module.4.weight":{"shape":[3840,1280]}}
+        """#.utf8) : Data(#"""
         {"__metadata__":{"config_json":"{\"prefix_dim\":768}","text_encoder_config_json":"{}"},
          "in_proj.weight":{"dtype":"F16","shape":[1280,32]},"out_proj.weight":{"shape":[32,1280]}}
         """#.utf8)
@@ -100,6 +105,33 @@ private func checkpoint(in dir: URL) throws -> URL {
     let file = folder.appending(path: "model.safetensors")
     try bytes.write(to: file, options: .atomic)
     return file
+}
+
+@Test func meanFlowRejectsVoiceBeforeLoading() async throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = try checkpoint(in: dir, meanFlow: true)
+    let options = try ServiceConfiguration(engine: .init(model: file, codec: dir), output: dir,
+                                           speakers: ["host": Speaker(voice: "低い声")])
+    let engine = FakeSpeechEngine()
+    let service = InferenceService(options) { _ in engine }
+    let invalid = Line(text: "一", speaker: "host")
+    await #expect(throws: IrodoriTTSError.self) { try await service.run([invalid]) }
+    let job = try await service.submit(.init(items: [invalid, Line(text: "二", voice: "高い声")]))
+    let done = try await finished(job.jobID, on: service)
+    #expect(done.failed == 2 && done.events.allSatisfy {
+        $0.error?.code == "invalid_item" && $0.error?.retryable == false
+    })
+    #expect(await service.info().service.loadedModelID == nil)
+    await #expect(throws: JobIssue.self) { try await service.submit(.init(retryOf: job.jobID)) }
+    let mixed = try await service.submit(.init(items: [invalid, .init(text: "retry"), .init(text: "三", style: "静かに")]))
+    let first = try await finished(mixed.jobID, on: service)
+    #expect(first.failed == 2 && first.ready == 1)
+    let retry = try await service.submit(.init(retryOf: mixed.jobID))
+    let second = try await finished(retry.jobID, on: service)
+    #expect(second.total == 1 && second.ready == 1)
+    #expect(await engine.rendered == ["retry", "三", "retry"])
+    await service.shutdown()
 }
 
 @Test func discoveryFollowsAnExportUntilWorkIsAccepted() async throws {

@@ -253,6 +253,7 @@ struct IrodoriTTSConfig: Codable, Sendable {
     var sampler: IrodoriSamplerConfig = IrodoriSamplerConfig()
     // Assigned from the actual projections, never from repository or file names.
     var generator: GeneratorKind = .rf
+    var capabilities: ModelCapabilities { .v5Small(generator) }
 
     init() {}
 
