@@ -176,3 +176,19 @@ func localInference() async throws {
         #expect(difference(x, y) < 0.0001)
     }
 }
+
+@Test func stage3SplitPreservesContextAndRoundsToWholeGPUTiles() {
+    #expect(StandardDecoder.split(width: 12_000, aneWidth: 576, fraction: 0) == nil)
+    #expect(StandardDecoder.split(width: 3_000, aneWidth: 576, fraction: 0.4) == nil)
+    for width in [3_120, 12_000, 15_000] {
+        for window in [576, 1536] {
+            for fraction in [0.01, 0.17, 0.4, 1] {
+                let cut = StandardDecoder.split(width: width, aneWidth: window, fraction: fraction) ?? 0
+                #expect(cut >= window)
+                #expect(width - cut >= 1526)
+                #expect((width - cut - 10).isMultiple(of: 1516))
+            }
+        }
+    }
+    #expect(StandardDecoder.split(width: 12_000, aneWidth: 576, fraction: 0.4) == 12_000 - 3 * 1516 - 10)
+}

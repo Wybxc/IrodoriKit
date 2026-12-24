@@ -83,6 +83,9 @@ public struct EngineOptions: Sendable {
     /// Maximum compatible rows in a pipelined DiT call. Set to 1 for per-line sampling.
     public var microBatchSize: Int?
     public var decoder: AudioDecoder
+    /// Fraction of standard Stage 3 to run concurrently on GPU (0...1, rounded to tiles).
+    /// Zero keeps the GPU available for sampling. At least one tile stays on the ANE path.
+    public var gpuDecodeFraction: Double = 0
     public var codec: URL
     public var adapters: [String: URL]
     public var references: [String: URL]

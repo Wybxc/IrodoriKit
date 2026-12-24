@@ -8,6 +8,16 @@ package enum CodecAssets: String {
         self = decoder == .standard ? .standard : .fast
     }
 
+    static let smallStage3 = "decoder_stage_3_2d_fixed_w576"
+
+    package func hasSmallStage3(in folder: URL) -> Bool {
+        self == .standard && FileManager.default.fileExists(atPath: folder.appending(path: Self.smallStage3 + ".mlmodelc").path)
+    }
+
+    private func graphs(in folder: URL) -> [String] {
+        hasSmallStage3(in: folder) ? graphs + [Self.smallStage3] : graphs
+    }
+
     static let wide = "decoder_stage_2_2d_fixed_w768"
     private static let narrow = "decoder_stage_2_2d_fixed_w128"
     private static let weights = "weights/weight.bin"
@@ -50,7 +60,7 @@ package enum CodecAssets: String {
     func missing(in root: URL) -> [String] {
         let folder = folder(in: root)
         var missing = [String]()
-        for graph in graphs {
+        for graph in graphs(in: folder) {
             for file in Self.required {
                 let url = source(file, graph: graph, in: folder)
                 if !usableFile(url.resolvingSymlinksInPath()) {
@@ -93,7 +103,7 @@ package enum CodecAssets: String {
         let staging = parent.appending(path: ".irodori-" + UUID().uuidString)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: staging) }
-        for graph in graphs {
+        for graph in graphs(in: source) {
             try copyGraph(graph, from: source, to: staging.appending(path: graph + ".mlmodelc"))
         }
         try fm.moveItem(at: staging, to: destination)

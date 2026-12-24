@@ -72,7 +72,12 @@ final class StandardDecoder {
     private var tiles: [String: Tile] = [:]
     private var temporaryGraph: URL?
 
-    init(folder: URL) throws {
+    private let gpuFraction: Double
+    private let aneWidth: Int
+
+    init(folder: URL, gpuFraction: Double = 0) throws {
+        self.gpuFraction = gpuFraction
+        aneWidth = CodecAssets.standard.hasSmallStage3(in: folder) ? 576 : 1536
         self.folder = folder
         let config = MLModelConfiguration()
         config.computeUnits = .cpuOnly
@@ -102,15 +107,16 @@ final class StandardDecoder {
         }
     }
 
-    private func tile(_ name: String, channels: Int, width: Int, function: String? = nil) throws -> Tile {
-        let key = name + (function ?? "")
+    private func tile(_ name: String, channels: Int, width: Int, function: String? = nil,
+                      gpu: Bool = false) throws -> Tile {
+        let key = (gpu ? "gpu/" : "ane/") + name + (function ?? "")
         if let cached = tiles[key] { return cached }
         let config = MLModelConfiguration()
-        config.computeUnits = .cpuAndNeuralEngine
+        config.computeUnits = gpu ? .cpuAndGPU : .cpuAndNeuralEngine
         if let function { config.functionName = function }
         let model = try MLModel(contentsOf: graphURL(name), configuration: config)
         guard let constraint = model.modelDescription.inputDescriptionsByName["stage_input"]?.multiArrayConstraint,
-              constraint.dataType == .float16 else {
+              constraint.dataType == .float16, constraint.shape.map(\.intValue) == [1, channels, 1, width] else {
             throw IrodoriTTSError.generation("Invalid DACVAE input shape")
         }
         let shape = [1, channels, 1, width].map(NSNumber.init(value:))
@@ -146,25 +152,76 @@ final class StandardDecoder {
 
         let w1 = frames >= 64 ? 64 : (frames >= 24 ? 24 : 13)
         let m1 = try tile("decoder-stage1", channels: 1536, width: w1, function: "f\(w1)")
-        let stage1 = try decode(first, with: m1, halo: 5, scale: 12, outputChannels: 768)
+        let stage1 = try Self.decode(first, with: m1, halo: 5, scale: 12, outputChannels: 768)
         let w2 = frames >= 64 ? 768 : 128
         let m2 = try tile("decoder_stage_2_2d_fixed_w\(w2)", channels: 768, width: w2)
-        let stage2 = try decode(stage1, with: m2, halo: 5, scale: 10, outputChannels: 384)
-        let m3 = try tile("decoder_stage_3_2d_fixed_w1536", channels: 384, width: 1536)
-        return try decode(stage2, with: m3, halo: 10, scale: 16, outputChannels: 1).data.map(Float.init)
+        let stage2 = try Self.decode(stage1, with: m2, halo: 5, scale: 10, outputChannels: 384) {
+            try self.tile("decoder_stage_2_2d_fixed_w128", channels: 768, width: 128)
+        }
+        return try finish(stage2)
     }
 
-    private func decode(_ source: DecoderSignal, with primary: Tile, halo: Int,
-                        scale: Int, outputChannels: Int) throws -> DecoderSignal {
-        var output = DecoderSignal(width: source.width * scale, channels: outputChannels)
-        var start = 0
+    // The last GPU tile has one external edge. Other tiles discard both halos.
+    static func split(width: Int, aneWidth: Int, fraction: Double) -> Int? {
+        guard fraction > 0, width >= 2 * 1536 else { return nil }
+        let useful = 1536 - 2 * 10
+        let requested = max(1, Int((Double(width) * fraction / Double(useful)).rounded()))
+        let count = min(requested, (width - aneWidth - 10) / useful)
+        return width - count * useful - 10
+    }
+
+    // Each worker owns a distinct Core ML model and input buffer during the
+    // synchronous fork/join. Only its worker writes the result, read after join.
+    private final class Segment: @unchecked Sendable {
+        let tile: Tile
+        let range: Range<Int>
+        var result: Result<DecoderSignal, Error>?
+
+        init(_ tile: Tile, _ range: Range<Int>) {
+            self.tile = tile
+            self.range = range
+        }
+    }
+
+    private func finish(_ source: DecoderSignal) throws -> [Float] {
+        let ane = try tile("decoder_stage_3_2d_fixed_w\(aneWidth)", channels: 384, width: aneWidth)
+        guard let split = Self.split(width: source.width, aneWidth: aneWidth, fraction: gpuFraction) else {
+            return try Self.decode(source, with: ane, halo: 10, scale: 16, outputChannels: 1).data.map(Float.init)
+        }
+        let gpu = try tile("decoder_stage_3_2d_fixed_w1536", channels: 384, width: 1536, gpu: true)
+        let segments = [Segment(ane, 0..<split), Segment(gpu, split..<source.width)]
+        try Task.checkCancellation()
+        DispatchQueue.concurrentPerform(iterations: segments.count) { index in
+            let segment = segments[index]
+            segment.result = Result {
+                try Self.decode(source, with: segment.tile, halo: 10, scale: 16,
+                                outputChannels: 1, range: segment.range)
+            }
+        }
+        try Task.checkCancellation()
+        var samples = [Float]()
+        samples.reserveCapacity(source.width * 16)
+        for segment in segments {
+            guard let result = segment.result else { throw IrodoriTTSError.generation("Missing DACVAE segment") }
+            samples.append(contentsOf: try result.get().data.lazy.map(Float.init))
+        }
+        return samples
+    }
+
+    private static func decode(_ source: DecoderSignal, with primary: Tile, halo: Int,
+                               scale: Int, outputChannels: Int, range: Range<Int>? = nil,
+                               narrow: (() throws -> Tile)? = nil) throws -> DecoderSignal {
+        // Keep the entire source visible for context across the device split.
+        let region = range ?? 0..<source.width
+        var output = DecoderSignal(width: region.count * scale, channels: outputChannels)
+        var start = region.lowerBound
         var current = primary
-        while start < source.width {
+        while start < region.upperBound {
             try Task.checkCancellation()
             // Stage 2 can finish a short remainder with the same weights
             // in up to three narrow windows. Keep the full overlap on both sides.
-            if current.width == 768 && source.width - start <= 3 * (128 - 2 * halo) {
-                current = try tile("decoder_stage_2_2d_fixed_w128", channels: 768, width: 128)
+            if let narrow, current.width == 768, source.width - start <= 3 * (128 - 2 * halo) {
+                current = try narrow()
             }
             let width = current.width
             guard width <= source.width, width > 2 * halo else {
@@ -174,7 +231,7 @@ final class StandardDecoder {
             let left = max(0, min(start - halo, source.width - width))
             // Only internal edges need context. Consume the final window once.
             let right = left + width
-            let end = right == source.width ? right : right - halo
+            let end = min(region.upperBound, right == source.width ? right : right - halo)
             let crop = (start - left) * scale
             let count = (end - start) * scale
             try autoreleasepool {
@@ -188,7 +245,7 @@ final class StandardDecoder {
                 }
                 let prediction = try current.model.prediction(from: current.provider)
                 try output.copy(from: tensor(prediction, "stage_output"), crop: crop,
-                                length: count, offset: start * scale)
+                                length: count, offset: (start - region.lowerBound) * scale)
             }
             start = end
         }

@@ -98,7 +98,7 @@ private actor Decoder {
         sampleRate = options.decoder.sampleRate
         let folder = CodecAssets(options.decoder).folder(in: options.codec)
         switch options.decoder {
-        case .standard: graph = .standard(try StandardDecoder(folder: folder))
+        case .standard: graph = .standard(try StandardDecoder(folder: folder, gpuFraction: options.gpuDecodeFraction))
         case .fast: graph = .fast(try FastDecoder(url: folder.appending(path: "ANE128.mlmodelc")))
         }
     }
@@ -138,6 +138,10 @@ public final class IrodoriEngine: Sendable {
     private let decoder: Decoder
 
     public init(_ options: EngineOptions) async throws {
+        guard (0...1).contains(options.gpuDecodeFraction),
+              options.decoder == .standard || options.gpuDecodeFraction == 0 else {
+            throw IrodoriTTSError.generation("Use a GPU decode fraction in 0...1 with the standard decoder only")
+        }
         if let width = options.microBatchSize, !(1...8).contains(width) {
             throw IrodoriTTSError.generation("Use a micro-batch size from 1 through 8")
         }
