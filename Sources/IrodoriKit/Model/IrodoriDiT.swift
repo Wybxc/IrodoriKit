@@ -9,6 +9,12 @@ import MLXNN
 //   EchoSelfAttention == SelfAttention (non-causal), EchoEncoderTransformerBlock == TextBlock,
 //   echoTtsPrecomputeFreqsCis / echoTtsApplyRotaryEmb / echoTtsTimestepEmbedding.
 
+private let fusedResidual: @Sendable (MLXArray, MLXArray, MLXArray) -> MLXArray =
+    compile(shapeless: true) { x, gate, value in x + gate * value }
+
+private let fusedAttentionGate: @Sendable (MLXArray, MLXArray) -> MLXArray =
+    compile(shapeless: true) { x, gate in x * sigmoid(gate) }
+
 typealias IrodoriKVCache = (keys: MLXArray, values: MLXArray)
 
 // MARK: - Helpers
@@ -162,7 +168,7 @@ final class IrodoriJointAttention: Module {
             mask: attentionMask
         )
         let merged = output.transposed(0, 2, 1, 3).reshaped([bsz, seqLen, numHeads * headDim])
-        return wo(merged * sigmoid(gateValues))
+        return wo(fusedAttentionGate(merged, gateValues))
     }
 }
 
@@ -310,10 +316,10 @@ final class IrodoriDiffusionBlock: Module {
             freqsCis: freqsCis,
             kvCacheText: kvCacheText
         )
-        let withAttention = x + attentionGate * attended
+        let withAttention = fusedResidual(x, attentionGate, attended)
 
         let (mlpInput, mlpGate) = mlpAdaLN(withAttention, modulation.mlp, step: step)
-        return withAttention + mlpGate * mlp(mlpInput)
+        return fusedResidual(withAttention, mlpGate, mlp(mlpInput))
     }
 }
 

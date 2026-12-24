@@ -191,6 +191,7 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
             aliases["tokenizer"] = tokenizer.standardizedFileURL.path
         }
         aliases["codec"] = engine.codec.standardizedFileURL.path
+        if let width = engine.microBatchSize { aliases["micro-batch"] = String(width) }
         for line in lines {
             let speaker = line.speaker.flatMap { options.speakers[$0] }
             if let name = line.speaker, let speaker, aliases["speaker/" + name] == nil {

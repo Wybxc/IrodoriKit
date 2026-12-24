@@ -65,6 +65,18 @@ final class EchoSequential: Module, UnaryLayer {
     }
 }
 
+// Compile only pure tensor operations. Weights and row-specific modulation
+// stay explicit inputs so switching a PEFT adapter cannot reuse stale values.
+private let fusedSwiGLU: @Sendable (MLXArray, MLXArray) -> MLXArray =
+    compile(shapeless: true) { x, gate in (x * sigmoid(x)) * gate }
+
+private let fusedHeadNorm: @Sendable (MLXArray, MLXArray, MLXArray) -> MLXArray =
+    compile(shapeless: true) { x, weight, epsilon in
+        let f = x.asType(.float32)
+        let normalized = f * rsqrt(mean(f * f, axis: -1, keepDims: true) + epsilon)
+        return (normalized * weight).asType(x.dtype)
+    }
+
 final class EchoLowRankAdaLN: Module {
     let eps: Float
 
@@ -98,9 +110,8 @@ final class EchoLowRankAdaLN: Module {
     }
 
     func callAsFunction(_ x: MLXArray, _ modulation: Modulation, step: Int) -> (MLXArray, MLXArray) {
-        let xFloat = x.asType(.float32)
-        let normalized = xFloat * rsqrt(mean(xFloat * xFloat, axis: -1, keepDims: true) + MLXArray(eps))
-        let output = normalized * modulation.scale[step] + modulation.shift[step]
+        let scaled = MLXFast.rmsNorm(x.asType(.float32), weight: modulation.scale[step].asType(.float32), eps: eps)
+        let output = scaled + modulation.shift[step]
         return (output.asType(x.dtype), modulation.gate[step])
     }
 }
@@ -119,9 +130,10 @@ final class EchoRMSNorm: Module {
     }
 
     func callAsFunction(_ x: MLXArray) -> MLXArray {
-        let xFloat = x.asType(.float32)
-        let normalized = xFloat * rsqrt(mean(xFloat * xFloat, axis: -1, keepDims: true) + MLXArray(eps))
-        return (normalized * weight).asType(x.dtype)
+        if weight.ndim == 1 {
+            return MLXFast.rmsNorm(x, weight: weight, eps: eps).asType(x.dtype)
+        }
+        return fusedHeadNorm(x, weight, MLXArray(eps))
     }
 }
 
@@ -209,7 +221,7 @@ final class EchoMLP: Module, UnaryLayer {
     }
 
     func callAsFunction(_ x: MLXArray) -> MLXArray {
-        w2(silu(w1(x)) * w3(x))
+        w2(fusedSwiGLU(w1(x), w3(x)))
     }
 }
 

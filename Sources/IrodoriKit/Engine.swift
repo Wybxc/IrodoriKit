@@ -158,7 +158,7 @@ public final class IrodoriEngine: Sendable {
     }
 
     /// Ordered, bounded batch. The sink applies backpressure and may throw to stop production.
-    /// Completed outputs are retained by the caller. No unbounded queue or implicit tensor padding.
+    /// Completed outputs are retained by the caller. The pipeline pads only compatible, bounded groups.
     /// Returns the schedule used for this batch. Explicit modes override automatic selection.
     @discardableResult
     public func batch(_ requests: [SpeechRequest], mode: BatchMode = .auto,
@@ -254,7 +254,7 @@ public final class IrodoriEngine: Sendable {
     }
 
     private func deliver(_ slots: [Slot], at start: Int,
-                              emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
+                         emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
         for (i, slot) in slots.enumerated() {
             let result = try await capture { try await self.decoder.render(slot.get()) }
             try Task.checkCancellation()

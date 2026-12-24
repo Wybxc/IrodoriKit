@@ -51,12 +51,11 @@ struct IrodoriV5Conditions {
 
     enum Branch: CaseIterable { case text, speaker, voice, style, prefix, plain }
 
-    // Keep both transcripts in the context cache. Each CFG row selects just one
-    // through its mask, including when removing the tags changes token count.
     var contextLength: Int {
         [text, speaker, voice, style, prefix, plain].compactMap { $0?.dim(1) }.reduce(0, +)
     }
 
+    // Keep both transcripts in the cache. Each CFG row selects one via its mask.
     func mask(dropping drop: Branch?) -> MLXArray {
         var flags = [Bool]()
         for (branch, state) in zip(Branch.allCases, [text, speaker, voice, style, prefix, plain]) {
@@ -112,7 +111,7 @@ struct Prepared: Sendable {
     }
 }
 
-/// CPU-only work, including the optional reference codec, may run ahead by one utterance.
+/// CPU-only work, including the optional reference codec, may run ahead by one group.
 actor Frontend {
     let tokenizer: any Tokenizers.Tokenizer
     let config: IrodoriTTSConfig

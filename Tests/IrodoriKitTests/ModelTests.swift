@@ -108,6 +108,8 @@ import Testing
             let mask = irodoriAttentionMask(context, frames: 2, dtype: dtype)
             #expect(mask.dtype == dtype)
             #expect(mask.shape == [2, 1, 1, 4])
+            let padded = irodoriAttentionMask(context, frames: 2, dtype: dtype, lengths: [1, 2])
+            #expect(padded.asArray(Float.self) == [0, -.infinity, 0, -.infinity, 0, 0, -.infinity, 0])
             #expect(mask.asArray(Float.self) == [0, 0, 0, -.infinity, 0, 0, -.infinity, 0])
         }
     }
