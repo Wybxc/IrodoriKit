@@ -2,6 +2,10 @@
 
 Both commands require Apple Silicon and macOS 15 or later. [Homebrew quick start](GettingStarted.md) is the shortest route. The [formula](https://github.com/Wybxc/homebrew-tap/blob/main/Formula/irodorikit.rb) and the archive below ship the same executables.
 
+## Testing 0.5.0 before release
+
+[Build from main](../../CONTRIBUTING.md#build) to test distilled checkpoints. Use a separate output directory for candidate jobs. Finish pending work on the version that created it. The Homebrew and archive instructions below cover 0.4.0.
+
 ## Upgrade the commands
 
 Finish pending recording jobs with their original version first. Completed WAVs and manifests stay readable. See [job recovery](../Reference/RecordingJobs.md#versioning-and-recovery).

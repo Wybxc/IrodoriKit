@@ -4,6 +4,8 @@ Use `IrodoriKit` when your application owns the audio and the lifetime of each r
 
 ## Choose the model and decoder
 
+On the 0.5.0 candidate, inspect `report.capabilities` before loading weights. An unrecognized checkpoint can return `nil`. Use `supportsVoiceCaption`, `supportsStyleCaption`, `supportsReferenceAudio` and `supportsContinuation` to decide which controls to show. The loaded engine exposes the same flags through `engine.capabilities`.
+
 ```swift
 let options = EngineOptions(model: model, codec: codec, dtype: .fp16)
 let report = options.inspect()

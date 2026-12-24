@@ -69,11 +69,13 @@ For `ready` join the job's `directory` and the relative `file`. At `sample_rate`
 | A dependency failed and has been restored | Use `retry_of` with the old job ID and a fresh request key. |
 | Change the reading, delivery, seed, voice or script | Make a pickup with `parent_job_id`, a new request key and a new take ID at the same line. |
 
-A retry needs a finished job with failures. It creates a new job containing the failed entries with their original identifiers, settings and seeds. Previously ready and cancelled entries stay out. A job-level failure can make undelivered entries eligible. Omit new items, plan, parent, mode, order and analysis on retries. A pickup supplies its own lines and speaker choices. The parent ID records lineage and does not copy a cast or edit previous files.
+A retry needs a finished job with failures. It creates a new job containing eligible failed entries with their original identifiers, settings and seeds. Previously ready and cancelled entries stay out. Starting with 0.5.0, entries with `retryable: false` also stay out. The service rejects a retry if no work qualifies. A job-level failure can make undelivered entries eligible. Omit new items, plan, parent, mode, order and analysis on retries. A pickup supplies its own lines and speaker choices. The parent ID records lineage and does not copy a cast or edit previous files.
 
 ### Errors
 
-Malformed input, incompatible field types, duplicate take identities and submission conflicts can prevent scheduling. A per-take error allows other valid takes to continue. Inspect `error.code`, `message` and the `retryable` hint.
+Malformed input, incompatible field types, duplicate take identities and submission conflicts can prevent scheduling. A per-take error allows other valid takes to continue. Inspect `error.code`, `message` and `error.retryable`.
+
+In 0.5.0, the service checks model capabilities after applying speaker defaults. A MeanFlow take with an explicit or inherited voice description gets `invalid_item` and `retryable: false`. Other valid takes can finish. If all takes are invalid, the engine stays unloaded on a cold service. For a pickup, remove the voice description from both the line and its preset, or select a compatible checkpoint.
 
 | Code | Response |
 |---|---|

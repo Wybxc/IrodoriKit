@@ -71,7 +71,7 @@ If the user asks to stop, call `irodori_cancel` with `{"job_id":"JOB_ID"}`. Foll
 
 ## Choose between recovery and a new performance
 
-**Technical retry.** After a failed dependency has been restored, send `irodori_submit` the failed job ID. This example only applies when failed work exists.
+**Technical retry.** After a failed dependency has been restored, send `irodori_submit` the failed job ID. Check the failed events first. In 0.5.0, `retry_of` skips failures with `retryable: false`. Correct those lines in a pickup.
 
 ```json
 {"retry_of":"FAILED_JOB_ID","request_id":"intro-retry-01"}

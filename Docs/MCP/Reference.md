@@ -60,6 +60,7 @@ Pass line fields directly to `irodori_speak`. For example, use `{"text":"また�
 | `model_version` | Recognized checkpoint family, independent of `serverInfo.version` |
 | `loaded` | Whether this specific ID is resident at the time of the call |
 | `generator`, `sampling_steps` | Recognized sampler and fixed count. RF uses 40, PDD uses 4 or 2, MeanFlow uses 4 |
+| `assets.capabilities` | On a recognized checkpoint, `voice_caption`, `style_caption`, `reference_audio` and `continuation` indicate runtime support. A reference still requires an encoder and a registered clip |
 | `supports_voice_design` | False for MeanFlow. Omit `voice` and any preset that supplies it |
 | `precision`, `assets.precision` | Runtime precision and checkpoint storage precision, respectively |
 | `assets.missing`, optional `assets.issue` | Current dependency check and any checkpoint inspection error |
