@@ -28,8 +28,8 @@ package enum CodecAssets: String {
     static let wide = "decoder_stage_2_2d_fixed_w768"
     private static let narrow = "decoder_stage_2_2d_fixed_w128"
     private static let weights = "weights/weight.bin"
-    private static let required = ["coremldata.bin", "model.mil", weights]
-    private static let optional = ["metadata.json", "analytics/coremldata.bin"]
+    static let required = ["coremldata.bin", "model.mil", weights]
+    static let optional = ["metadata.json", "analytics/coremldata.bin"]
 
     package var graphs: [String] {
         switch self {
@@ -39,8 +39,25 @@ package enum CodecAssets: String {
         }
     }
 
+    package func manifest(in root: URL) -> URL? {
+        guard self == .standard else { return nil }
+        let fm = FileManager.default
+        let file = root.appending(path: "manifest.json")
+        if fm.fileExists(atPath: file.path) { return file }
+        guard root.lastPathComponent == "standard" else { return nil }
+        let parent = root.deletingLastPathComponent().appending(path: "manifest.json")
+        return fm.fileExists(atPath: parent.path) ? parent : nil
+    }
+
     /// Accept a prepared directory, the directory containing the graphs, or a repository snapshot.
     package func folder(in root: URL) -> URL {
+        if let file = manifest(in: root) {
+            return file.deletingLastPathComponent().appending(path: "standard")
+        }
+        let grouped = root.appending(path: rawValue)
+        if FileManager.default.fileExists(atPath: grouped.appending(path: graphs[0] + ".mlmodelc").path) {
+            return grouped
+        }
         let nested = root.appending(path: self == .fast ? "ane" : "fp16")
         let first = graphs[0] + ".mlmodelc"
         if self == .reference, root.lastPathComponent == first { return root.deletingLastPathComponent() }

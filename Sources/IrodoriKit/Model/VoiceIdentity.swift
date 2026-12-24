@@ -3,9 +3,9 @@ import Darwin
 import Foundation
 import Synchronization
 
-/// Identity of a registered recording or PEFT file. The model, tokenizer and
-/// codec use caller-supplied revision labels and never pass through here.
-package final class VoiceIdentity: Sendable {
+/// Reuse digests across models and calls until the underlying file changes.
+/// This cache covers voice files and manifest-backed graphs, never TTS checkpoints.
+package final class FileDigests: Sendable {
     private struct Stamp: Equatable {
         let device: dev_t
         let inode: ino_t

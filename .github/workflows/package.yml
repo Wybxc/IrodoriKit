@@ -1,6 +1,11 @@
 name: Package macOS arm64
 on:
   workflow_dispatch:
+    inputs:
+      formula_revision:
+        description: Optional full homebrew-tap commit for an isolated install, upgrade and uninstall test
+        type: string
+        default: ""
   push:
     tags: ['v*']
 
@@ -62,8 +67,74 @@ jobs:
           archive="$name-macos-arm64.tar.gz"
           COPYFILE_DISABLE=1 tar -czf "$archive" -C "$RUNNER_TEMP" "$name"
           shasum -a 256 "$archive" > "$archive.sha256"
+      - name: Add pinned decoder to the full archive
+        shell: bash
+        run: |
+          version=$(.build/xcode/Build/Products/Release/irodori --version)
+          name="IrodoriKit-$version"
+          dir="$RUNNER_TEMP/$name"
+          repo=$(jq -er .repository Config/Decoder.json)
+          revision=$(jq -er .revision Config/Decoder.json)
+          sha=$(jq -er .sha256 Config/Decoder.json)
+          expected=$(jq -er .version Config/Decoder.json)
+          [[ "$revision" =~ ^[a-f0-9]{40}$ && "$sha" =~ ^[a-f0-9]{64}$ ]]
+          curl -fLsS --retry 3 "https://huggingface.co/$repo/resolve/$revision/archives/standard-macos.tar.gz" -o decoder.tgz
+          echo "$sha  decoder.tgz" | shasum -a 256 -c -
+          mkdir -p "$dir/assets/decoder"
+          tar -xzf decoder.tgz -C "$dir/assets/decoder"
+          printf 'Includes %s v%s (%s). See assets/decoder/NOTICE and LICENSES. Supply a separate TTS checkpoint and tokenizer.\n' \
+            "$repo" "$expected" "$revision" >> "$dir/README.txt"
+          archive="$name-macos-arm64-full.tar.gz"
+          (cd dist && COPYFILE_DISABLE=1 tar -czf "$archive" -C "$RUNNER_TEMP" "$name" && shasum -a 256 "$archive" > "$archive.sha256")
+          # Exercise the actual archive through a symlink outside the installation.
+          scratch=$(mktemp -d)
+          tar -xzf "dist/$archive" -C "$scratch"
+          ln -s "$scratch/$name/bin/irodori" "$scratch/cli"
+          cd "$scratch"
+          IRODORI_HOME="$scratch/empty" ./cli info --models "$scratch/other" |
+            jq -e --arg v "$expected" '.service | .decoder_source == "bundled" and .decoder_version == $v and .decoder_issue == null'
+          test ! -d "$scratch/empty/assets"
       - uses: actions/upload-artifact@v7
         with:
           name: IrodoriKit-macos-arm64
           path: dist/*
           if-no-files-found: error
+
+      - name: Exercise the candidate formula in a temporary tap
+        if: github.event_name == 'workflow_dispatch' && inputs.formula_revision != ''
+        env:
+          TAP_REV: ${{ inputs.formula_revision }}
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          [[ "$TAP_REV" =~ ^[a-f0-9]{40}$ ]]
+          tap=local/irodori-ci
+          formula="$tap/irodorikit"
+          folder="$(brew --repository)/Library/Taps/local/homebrew-irodori-ci"
+          mkdir -p "$folder/Formula"
+          git init -q "$folder"
+          file="$folder/Formula/irodorikit.rb"
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/Wybxc/homebrew-tap/$TAP_REV/Formula/irodorikit.rb" -o "$file"
+          grep -F "$(jq -r .revision Config/Decoder.json)" "$file"
+          grep -F "$(jq -r .sha256 Config/Decoder.json)" "$file"
+          archive=$(echo "$PWD"/dist/*-arm64.tar.gz)
+          digest=$(shasum -a 256 "$archive" | cut -d' ' -f1)
+          # Keep the candidate resource and install/test blocks unchanged.
+          python3 - "$file" "$archive" "$digest" "$(.build/xcode/Build/Products/Release/irodori --version)" <<'PYTHON'
+          from pathlib import Path
+          import re, sys
+          file, archive, digest, version = sys.argv[1:]
+          s = Path(file).read_text()
+          s = re.sub(r'^  url .*$', f'  url "file://{archive}"', s, count=1, flags=re.M)
+          s = re.sub(r'^  sha256 .*$', f'  version "{version}"\n  sha256 "{digest}"', s, count=1, flags=re.M)
+          Path(file).write_text(s)
+          PYTHON
+          brew install --formula "$formula"
+          brew test "$formula"
+          sed -i '' 's/^  license /  revision 1\
+            license /' "$file"
+          brew upgrade --formula "$formula"
+          brew test "$formula"
+          keg=$(brew --cellar irodorikit)
+          brew uninstall --force "$formula"
+          test ! -d "$keg"

@@ -86,7 +86,8 @@ public struct EngineOptions: Sendable {
     /// Opt in to reusing encoded voice conditioning across processes.
     public var referenceCache: URL?
     public var referenceEncoderRevision: String
-    package let voiceIdentity = VoiceIdentity()
+    package let fileDigests = FileDigests()
+    package var decoderSource = "explicit"
 
     public init(model: URL, codec: URL, decoder: AudioDecoder = .standard,
                 adapters: [String: URL] = [:], references: [String: URL] = [:], referenceEncoder: URL? = nil,

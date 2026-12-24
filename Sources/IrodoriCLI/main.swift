@@ -7,8 +7,8 @@ let usage = """
 irodori info [--model-id ID]                List models and service state, or inspect one ID
 irodori register-model --connect SOCKET --path PATH [--revision REV] [--label NAME]
 irodori doctor                              Check local setup without loading weights
-irodori prepare decoder --input DIR [--type standard|fast] [--output DIR | --models DIR]
-irodori prepare encoder --input DIR [--output DIR | --models DIR]
+irodori prepare decoder --input DIR [--type standard|fast] [--output DIR]
+irodori prepare encoder --input DIR [--output DIR]
 irodori speak --text TEXT [--reading TEXT] [--speaker KEY] [--line-id ID] [--take-id ID]
               [--ref NAME] [--caption DESCRIPTION] [--voice DESCRIPTION] [--style STYLE] [--lora NAME] [--seed N] [--seconds S]
               [--out FILE.wav] [--play]

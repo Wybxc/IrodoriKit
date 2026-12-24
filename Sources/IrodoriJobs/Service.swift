@@ -42,6 +42,8 @@ public struct ServiceState: Codable, Sendable {
     public let adapters, references, speakers: [String]
     public let speakerVersions: [String: String]
     public let decoder: String
+    public let decoderSource: String
+    public let decoderVersion, decoderFingerprint, decoderIssue: String?
     public let gpuDecodeFraction: Double
     public let sampleRate: Int
     public let mode: BatchMode
@@ -54,6 +56,8 @@ public struct ServiceState: Codable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case loadedModelID = "loaded_model_id", loadingModelID = "loading_model_id"
         case adapters, references, speakers, decoder, sampleRate, mode, jobs, plans, busy
+        case decoderSource = "decoder_source", decoderVersion = "decoder_version"
+        case decoderFingerprint = "decoder_fingerprint", decoderIssue = "decoder_issue"
         case gpuDecodeFraction = "gpu_decode_fraction"
         case speakerVersions = "speaker_versions"
         case maxJobItems = "max_job_items"
@@ -119,11 +123,17 @@ public actor InferenceService {
 
     public func info() -> ServiceInfo {
         let catalog = models.summaries()
+        let decoder = Result { try options.engine.decoderAssets() }
+        let assets = try? decoder.get()
+        let issue: String?
+        if case .failure(let error) = decoder { issue = error.localizedDescription } else { issue = nil }
         let state = ServiceState(
             loadedModelID: resident?.id, loadingModelID: loadingID,
             adapters: options.engine.adapters.keys.sorted(), references: options.engine.references.keys.sorted(),
             speakers: options.speakers.keys.sorted(), speakerVersions: options.speakerVersions,
-            decoder: options.engine.decoder.rawValue, gpuDecodeFraction: options.engine.gpuDecodeFraction,
+            decoder: options.engine.decoder.rawValue, decoderSource: options.engine.decoderSource,
+            decoderVersion: assets?.revision, decoderFingerprint: assets?.fingerprint, decoderIssue: issue,
+            gpuDecodeFraction: options.engine.gpuDecodeFraction,
             sampleRate: options.engine.decoder.sampleRate,
             mode: options.mode, maxJobItems: Plans.maxItems, jobs: true, plans: options.plans != nil,
             busy: inline || active != nil, jobStoreBusy: storeBusy, idleSeconds: options.idleSeconds,
@@ -159,6 +169,7 @@ public actor InferenceService {
     private func load(_ target: ServiceConfiguration) async throws -> any SpeechEngine {
         try Task.checkCancellation()
         try target.checkCheckpoint()
+        _ = try target.verifiedDecoderID()
         if let resident, resident.id == target.modelID { return resident.engine }
         loadingID = target.modelID
         defer { loadingID = nil }

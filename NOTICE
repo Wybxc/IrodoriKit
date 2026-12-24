@@ -17,8 +17,9 @@ Corvelis/irodori-tts-coreml (commit f888fd0), Apache License 2.0.
 Modifications include Swift 6 isolation, graph selection, windowing,
 local loading and validation. See LICENSES/Apache-2.0.txt and
 LICENSES/Corvelis-NOTICE.txt. The upstream notice is preserved there
-for attribution. IrodoriKit does not bundle the upstream application,
-PDD2, or weight files. The notices for the original model and codec
+for attribution. The source and runtime-only package contain no model weights. The full
+archive and Homebrew installation include the separately licensed standard
+DACVAE decoder. See assets/decoder/NOTICE and assets/decoder/LICENSES. The notices for the original model and codec
 are also included in LICENSES. Models and adapters have their own terms.
 
 The arm64 command archive contains the applicable dependency notices in

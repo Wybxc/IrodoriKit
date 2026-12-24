@@ -96,7 +96,7 @@ private actor Decoder {
 
     init(_ options: EngineOptions) throws {
         sampleRate = options.decoder.sampleRate
-        let folder = CodecAssets(options.decoder).folder(in: options.codec)
+        let folder = try options.decoderAssets().directory
         switch options.decoder {
         case .standard: graph = .standard(try StandardDecoder(folder: folder, gpuFraction: options.gpuDecodeFraction))
         case .fast: graph = .fast(try FastDecoder(url: folder.appending(path: "ANE128.mlmodelc")))

@@ -102,7 +102,12 @@ extension EngineOptions {
                 missing.append("model/tokenizer/" + file)
             }
         }
-        missing += CodecAssets(decoder).missing(in: codec)
+        var issue = checkpoint.issue
+        let absent = CodecAssets(decoder).missing(in: codec)
+        missing += absent
+        if absent.isEmpty && CodecAssets(decoder).manifest(in: codec) != nil {
+            do { _ = try decoderAssets() } catch { issue = error.localizedDescription }
+        }
         if !references.isEmpty || referenceEncoder != nil {
             if let referenceEncoder { missing += CodecAssets.reference.missing(in: referenceEncoder) }
             else { missing.append("reference/dacvae_encode_stats.mlmodelc") }
@@ -118,7 +123,7 @@ extension EngineOptions {
             }
         }
         return AssetReport(missing: missing, precision: checkpoint.precision, configuration: checkpoint.configuration,
-                           issue: checkpoint.issue, profile: checkpoint.profile)
+                           issue: issue, profile: checkpoint.profile)
     }
 
     package func inspectCheckpoint() -> AssetReport {

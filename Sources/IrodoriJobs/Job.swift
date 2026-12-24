@@ -201,7 +201,8 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
         if tokenizer.standardizedFileURL != engine.model.appending(path: "tokenizer").standardizedFileURL {
             aliases["tokenizer"] = tokenizer.standardizedFileURL.path
         }
-        aliases["codec"] = engine.codec.standardizedFileURL.path
+        let decoderID = try options.verifiedDecoderID()
+        aliases["codec"] = decoderID ?? engine.codec.standardizedFileURL.path
         if engine.gpuDecodeFraction > 0 { aliases["gpu-decode"] = String(engine.gpuDecodeFraction) }
         if let width = engine.microBatchSize { aliases["micro-batch"] = String(width) }
         for line in lines {
@@ -222,7 +223,7 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
             }
         }
         bindings = try JobJSON.key(aliases)
-        revisions = AssetRevisions(options, files: files, usesEncoder: aliases["encoder"] != nil)
+        revisions = AssetRevisions(options, decoderID: decoderID, files: files, usesEncoder: aliases["encoder"] != nil)
     }
 
     func matches(_ current: Self) -> Bool {

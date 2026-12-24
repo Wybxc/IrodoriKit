@@ -21,6 +21,20 @@ package enum CommandPaths {
         return URL.applicationSupportDirectory.appending(path: "IrodoriKit")
     }
 
+    package static var assets: URL { home.appending(path: "assets") }
+
+    static func decoder(_ kind: AudioDecoder, explicit: String?) -> (URL, String) {
+        if let explicit { return (URL(fileURLWithPath: explicit), "explicit") }
+        if let executable = Bundle.main.executableURL?.resolvingSymlinksInPath() {
+            let bundled = executable.deletingLastPathComponent().deletingLastPathComponent()
+                .appending(path: "assets/decoder")
+            if FileManager.default.fileExists(atPath: bundled.appending(path: kind.rawValue).path) {
+                return (bundled, "bundled")
+            }
+        }
+        return (assets.appending(path: "decoder"), "user")
+    }
+
     package static func models(_ path: String?) -> URL {
         path.map { URL(fileURLWithPath: $0, isDirectory: true) } ?? home.appending(path: "models")
     }
@@ -36,7 +50,7 @@ package struct Options: Sendable {
 
     package static let help = """
     --model ID=PATH        Register a checkpoint directory or .safetensors file (repeatable)
-    --models DIR           Discover named checkpoint folders and local codecs in DIR
+    --models DIR           Discover checkpoint folders only (independent of --codec)
     --default-model ID     Use this ID when a request omits model_id
     --tokenizer DIR        Override the tokenizer/ directory
     --dtype fp16|fp32      Cast floating weights at load time (default preserves FP16 or FP32)
@@ -47,7 +61,7 @@ package struct Options: Sendable {
                            Pipeline: RF or M4 0. M5 Pro MF/PDD4 0.30, PDD2 0.40.
                            These suggestions use v5 RF and v4.1 distilled batches.
                            Leave at 0 on untested chips. Shared servers set this at startup.
-    --codec DIR            Explicit Core ML decoder folder
+    --codec DIR            Override bundled or user decoder with a local directory
     --adapter NAME=DIR     Register a PEFT directory (repeatable)
     --reference NAME=FILE  Register a 48 kHz recording (repeatable)
     --encoder DIR          Reference encoder folder or local upstream snapshot
@@ -156,15 +170,17 @@ package struct Options: Sendable {
         let plans = values["plans"].map { URL(fileURLWithPath: $0, isDirectory: true) }
         output = values["output"].map { URL(fileURLWithPath: $0) }
             ?? CommandPaths.home.appending(path: "artifacts")
+        let (codec, source) = CommandPaths.decoder(decoder, explicit: values["codec"])
         var engine = EngineOptions(
             model: root,
-            codec: values["codec"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: decoder.rawValue),
+            codec: codec,
             decoder: decoder, adapters: adapters, references: references,
             referenceEncoder: values["encoder"].map { URL(fileURLWithPath: $0) }
-                ?? (references.isEmpty ? nil : root.appending(path: "reference")),
+                ?? (references.isEmpty ? nil : CommandPaths.assets.appending(path: "reference")),
             referenceCache: values["reference-cache"].map { URL(fileURLWithPath: $0) },
             referenceEncoderRevision: values["encoder-revision"] ?? (values["encoder"] == nil ? "v0.1.0" : "local"),
             tokenizer: values["tokenizer"].map { URL(fileURLWithPath: $0) }, dtype: dtype)
+        engine.decoderSource = source
         if let raw = values["gpu-decode"] {
             guard let fraction = Double(raw), (0...1).contains(fraction),
                   decoder == .standard || fraction == 0 else {
@@ -180,7 +196,7 @@ package struct Options: Sendable {
             engine: engine, output: output, mode: policy, speakers: speakers, plans: plans,
             precision: "unknown",
             tokenizerRevision: values["tokenizer-revision"] ?? (values["tokenizer"] == nil ? nil : "local"),
-            decoderRevision: values["decoder-revision"] ?? (values["codec"] == nil ? "v0.1.0" : "local"),
+            decoderRevision: values["decoder-revision"] ?? "local",
             idleSeconds: idle, queueLimit: limit)
         models = try ServiceModels(base: base, named: named, directory: directory,
                                    defaultID: defaultID, revisions: revisions)

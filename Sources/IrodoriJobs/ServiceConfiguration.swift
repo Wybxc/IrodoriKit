@@ -48,11 +48,30 @@ public struct ServiceConfiguration: Sendable {
     }
     private let precisionHint: String
     private final class Inventory: Sendable {
+        let decoder = Mutex<String?>(nil)
         let stamp: Mutex<CheckpointStamp?>
         let header = Mutex<AssetReport?>(nil)
         init(_ file: URL) { stamp = Mutex(CheckpointStamp(file)) }
     }
     private let inventory: Inventory
+
+    // A relocated package retains its identity. Reject in-place swaps after first use.
+    func verifiedDecoderID() throws -> String? {
+        let id: String?
+        if CodecAssets(engine.decoder).manifest(in: engine.codec) != nil {
+            let assets = try engine.decoderAssets()
+            guard let version = assets.revision, let digest = assets.fingerprint else {
+                throw JobIssue("Decoder manifest disappeared")
+            }
+            id = "irodorikit-dacvae-coreml@\(version):\(digest)"
+        } else { id = nil }
+        return try inventory.decoder.withLock { original in
+            let current = id ?? "local"
+            if let original, original != current { throw JobIssue("Decoder changed. Restart the service.") }
+            original = current
+            return id
+        }
+    }
 
     /// Pin the first available regular file. A missing installation can
     /// become available, but an established ID cannot silently change files.
@@ -91,7 +110,8 @@ public struct ServiceConfiguration: Sendable {
         let report = assets
         if let issue = report.issue { throw JobIssue("\(operation): \(issue)") }
         if let missing = missingEngineAsset(in: report) {
-            throw JobIssue("\(operation): missing \(missing)")
+            let hint = missing.hasPrefix("model/") ? "" : " " + DecoderAssets.installHint(for: engine.decoder)
+            throw JobIssue("\(operation): missing \(missing)" + hint)
         }
         try checkCheckpoint()
         return report

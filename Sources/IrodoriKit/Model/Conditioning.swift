@@ -130,7 +130,7 @@ actor Frontend {
         guard let url = options.references[name], let encoder = options.referenceEncoder else {
             throw IrodoriTTSError.generation("Unknown reference alias")
         }
-        guard let digest = options.voiceIdentity.digest(of: url) else {
+        guard let digest = options.fileDigests.digest(of: url) else {
             throw CocoaError(.fileReadNoSuchFile)
         }
         if let entry = references[digest] { return entry }

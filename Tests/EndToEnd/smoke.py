@@ -116,7 +116,7 @@ def task(client, **arguments):
 def installation(cli, root):
     """Exercise the local setup contract without downloading any weights."""
     env = dict(os.environ, IRODORI_HOME=str(root / "data home"))
-    models = Path(env["IRODORI_HOME"]) / "models"
+
     snapshot = root / "cache"
     blob = root / "blob"
     blob.write_bytes(b"fixture")
@@ -130,7 +130,7 @@ def installation(cli, root):
             file.parent.mkdir(parents=True, exist_ok=True)
             file.symlink_to(blob)
     result = json.loads(subprocess.check_output(command, env=env))
-    prepared = models / "standard"
+    prepared = Path(env["IRODORI_HOME"]) / "assets" / "decoder" / "standard"
     assert Path(result["path"]).samefile(prepared)
     assert not any(path.is_symlink() for path in prepared.rglob("*"))
     wide = Path("decoder_stage_2_2d_fixed_w768.mlmodelc/weights/weight.bin")
@@ -138,6 +138,12 @@ def installation(cli, root):
     info = json.loads(subprocess.check_output(
         [cli, "info", "--model", f"test={root / 'missing'}", "--model-id", "test"], env=env, cwd=root))
     assert Path(info["paths"]["codec"]).samefile(prepared)
+    def status(*flags):
+        return json.loads(subprocess.check_output([cli, "info", "--models", root / "other", *flags],
+                                                  env=env, cwd=root))["service"]
+    assert status()["decoder_source"] == "user"
+    invalid = status("--codec", root / "absent")
+    assert invalid["decoder_source"] == "explicit" and invalid["decoder_issue"]
     assert all(path.startswith("model/") for path in info["assets"]["missing"])
 
 
@@ -157,6 +163,8 @@ def main():
         installation(cli, Path(tmp))
         socket = Path(tmp) / "voice.sock"
         flags = ["--models", (args.models or Path(tmp)).resolve(), "--decoder", args.decoder, "--output", tmp]
+        if args.models:
+            flags += ["--codec", args.models.resolve() / args.decoder]
         proxy = [server, "--connect", socket]
         with Session([server, "--output", tmp], env=dict(os.environ, IRODORI_HOME=tmp)) as direct:
             assert "delivery.guide_url" in direct.init["instructions"]

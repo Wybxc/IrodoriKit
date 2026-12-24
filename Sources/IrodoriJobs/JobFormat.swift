@@ -23,13 +23,13 @@ public struct AssetRevisions: Codable, Sendable, Equatable {
     public let encoderRevision: String?
     public let voiceSHA256: [String: String]
 
-    init(_ options: ServiceConfiguration, files: [String: URL], usesEncoder: Bool) {
+    init(_ options: ServiceConfiguration, decoderID: String?, files: [String: URL], usesEncoder: Bool) {
         // Build metadata distinguishes command previews with the same rendering runtime.
         runtimeVersion = String(IrodoriRuntime.version.prefix { $0 != "+" })
         tokenizerRevision = options.tokenizerRevision
-        decoderRevision = options.decoderRevision
+        decoderRevision = decoderID ?? options.decoderRevision
         encoderRevision = usesEncoder ? options.engine.referenceEncoderRevision : nil
-        voiceSHA256 = files.compactMapValues { options.engine.voiceIdentity.digest(of: $0) }
+        voiceSHA256 = files.compactMapValues { options.engine.fileDigests.digest(of: $0) }
     }
 
     func matches(_ current: Self) -> Bool {

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import IrodoriJobs
@@ -436,4 +437,43 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     let future = String(decoding: try JobJSON.data(plan), as: UTF8.self)
         .replacingOccurrences(of: #""schema_version":1"#, with: #""schema_version":99"#)
     #expect(throws: JobIssue.self) { try JSONDecoder().decode(JobPlan.self, from: Data(future.utf8)) }
+}
+
+@Test func packagedDecoderIdentitySurvivesRelocationButRejectsChangedGraphs() throws {
+    let root = try scratch()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let first = root.appending(path: "first")
+    let second = root.appending(path: "second")
+    func hash(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+    var files = [String: String]()
+    for graph in CodecAssets.standard.graphs + [CodecAssets.smallStage3] {
+        for filename in CodecAssets.required + CodecAssets.optional {
+            let key = "standard/\(graph).mlmodelc/\(filename)"
+            let url = first.appending(path: key)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = Data(key.utf8)
+            try data.write(to: url)
+            files[key] = hash(data)
+        }
+    }
+    let records = files.keys.sorted().map { "\(files[$0]!)  \($0)\n" }.joined()
+    let manifest: [String: Any] = [
+        "schema_version": 1, "id": "irodorikit-dacvae-coreml", "type": "standard",
+        "sample_rate": 48000, "precision": "fp16", "stage3_windows": [576, 1536],
+        "fingerprint": hash(Data(records.utf8)), "version": "1.0.0", "files": files,
+    ]
+    try JSONSerialization.data(withJSONObject: manifest).write(to: first.appending(path: "manifest.json"))
+    func config(_ folder: URL) throws -> ServiceConfiguration {
+        try ServiceConfiguration(engine: EngineOptions(model: root, codec: folder), output: root)
+    }
+    let old = try JobConfiguration(options: config(first), lines: [])
+    try FileManager.default.moveItem(at: first, to: second)
+    let restored = try config(second.appending(path: "standard"))
+    let current = try JobConfiguration(options: restored, lines: [])
+    #expect(old.matches(current))
+    #expect(try DecoderAssets(directory: second).revision == "1.0.0")
+    try Data("changed".utf8).write(to: second.appending(path: files.keys.first!), options: .atomic)
+    #expect(throws: IrodoriTTSError.self) { try JobConfiguration(options: restored, lines: []) }
 }
