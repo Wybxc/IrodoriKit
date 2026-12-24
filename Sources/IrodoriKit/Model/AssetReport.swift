@@ -1,5 +1,9 @@
 import Foundation
 
+public enum GeneratorKind: String, Codable, Sendable {
+    case rf, pdd
+}
+
 /// An explicit local inventory. No Core ML graphs or neural networks are instantiated.
 public struct AssetReport: Codable, Sendable {
     public let missing: [String]
@@ -10,8 +14,12 @@ public struct AssetReport: Codable, Sendable {
     /// The generator family validated by the checkpoint loader, independent of revision labels.
     public internal(set) var modelVersion: String?
 
+    public internal(set) var generator: GeneratorKind?
+    public internal(set) var samplingSteps: Int?
+
     private enum CodingKeys: String, CodingKey {
-        case missing, precision, configuration, issue
+        case missing, precision, configuration, issue, generator
+        case samplingSteps = "sampling_steps"
         case modelVersion = "model_version"
     }
 }
@@ -62,7 +70,8 @@ extension EngineOptions {
             }
         }
         return AssetReport(missing: missing, precision: checkpoint.precision, configuration: checkpoint.configuration,
-                           issue: checkpoint.issue, modelVersion: checkpoint.modelVersion)
+                           issue: checkpoint.issue, modelVersion: checkpoint.modelVersion,
+                           generator: checkpoint.generator, samplingSteps: checkpoint.samplingSteps)
     }
 
     package func inspectCheckpoint() -> AssetReport {
@@ -72,17 +81,18 @@ extension EngineOptions {
                                precision: nil, configuration: nil, issue: nil)
         }
         do {
-            let (precision, source, version) = try header(of: weights)
+            let (precision, source, config) = try header(of: weights)
             let warning = precision == "bf16" && dtype == nil
                 ? "BF16 storage requires an explicit fp16 or fp32 runtime dtype" : nil
             return AssetReport(missing: [], precision: precision, configuration: source,
-                               issue: warning, modelVersion: version)
+                               issue: warning, modelVersion: config.modelVersion.map(String.init),
+                               generator: config.generator, samplingSteps: config.sampler.numSteps)
         } catch {
             return AssetReport(missing: [], precision: nil, configuration: nil, issue: error.localizedDescription)
         }
     }
 
-    private func header(of url: URL) throws -> (String, String, String?) {
+    private func header(of url: URL) throws -> (String, String, IrodoriTTSConfig) {
         guard try url.resolvingSymlinksInPath().resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
             throw IrodoriTTSError.weights("Expected a regular safetensors file")
         }
@@ -98,21 +108,22 @@ extension EngineOptions {
             throw IrodoriTTSError.weights("Invalid safetensors header")
         }
         let metadata = header["__metadata__"] as? [String: String] ?? [:]
-        let config = try IrodoriTTSModel.configuration(for: url, metadata: metadata)
-        var input, output: [String: Any]?
-        for (key, value) in header where key.hasSuffix("_proj.weight") {
+        var config = try IrodoriTTSModel.configuration(for: url, metadata: metadata)
+        var input, output, bias: [String: Any]?
+        for (key, value) in header where key.hasSuffix("_proj.weight") || key.hasSuffix("out_proj.bias") {
             switch IrodoriTTSModel.unwrapped(key) {
+            case "out_proj.bias": bias = value as? [String: Any]
             case "in_proj.weight": input = value as? [String: Any]
             case "out_proj.weight": output = value as? [String: Any]
             default: break
             }
         }
-        try IrodoriTTSModel.checkProjections(input: input?["shape"] as? [Int], output: output?["shape"] as? [Int])
+        try IrodoriTTSModel.resolveGenerator(&config, input: input?["shape"] as? [Int],
+                                             output: output?["shape"] as? [Int], bias: bias?["shape"] as? [Int])
         guard let dtype = input?["dtype"] as? String,
               let precision = ["F16": "fp16", "F32": "fp32", "BF16": "bf16"][dtype] else {
             throw IrodoriTTSError.weights("Expected a floating-point v5 Small input projection")
         }
-        return (precision, metadata["config_json"] == nil ? "config.json" : "safetensors",
-                config.modelVersion.map(String.init))
+        return (precision, metadata["config_json"] == nil ? "config.json" : "safetensors", config)
     }
 }

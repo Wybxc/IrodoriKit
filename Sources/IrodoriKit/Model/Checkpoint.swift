@@ -11,7 +11,7 @@ extension IrodoriTTSConfig {
             throw IrodoriTTSError.generation("Expected config.json or Irodori v5 safetensors metadata")
         }
         if let declared = dit["model_version"], String(describing: declared) != "5" {
-            throw IrodoriTTSError.weights("Unsupported model_version. Expected Irodori v5 Small RF.")
+            throw IrodoriTTSError.weights("Unsupported model_version. Expected Irodori v5 Small.")
         }
         if let encoder = metadata["text_encoder_config_json"] {
             dit["text_encoder_config"] = try JSONSerialization.jsonObject(with: Data(encoder.utf8))
@@ -64,7 +64,8 @@ final class IrodoriTTSModel: Module {
     private init(config: IrodoriTTSConfig, precision: String) throws {
         self.config = config
         self.precision = precision
-        self._model = ModuleInfo(wrappedValue: try IrodoriDiT(cfg: config.dit))
+        let heads = config.generator == .pdd ? config.sampler.numSteps : 1
+        self._model = ModuleInfo(wrappedValue: try IrodoriDiT(cfg: config.dit, outputHeads: heads))
     }
 
     /// Training wrappers may have been retained in a full export or a PEFT target.
@@ -102,10 +103,10 @@ final class IrodoriTTSModel: Module {
 
     static func configuration(for file: URL, metadata: [String: String]) throws -> IrodoriTTSConfig {
         if let version = metadata["model_version"], version != "5" {
-            throw IrodoriTTSError.weights("Unsupported model_version. Expected Irodori v5 Small RF.")
+            throw IrodoriTTSError.weights("Unsupported model_version. Expected Irodori v5 Small.")
         }
         guard metadata["irodori_quantization_json"] == nil else {
-            throw IrodoriTTSError.weights("Quantized checkpoints are unsupported. Use a floating-point v5 Small RF export.")
+            throw IrodoriTTSError.weights("Quantized checkpoints are unsupported. Use a floating-point v5 Small export.")
         }
         let config: IrodoriTTSConfig
         if metadata["config_json"] != nil {
@@ -121,21 +122,36 @@ final class IrodoriTTSModel: Module {
         }
         guard config.modelVersion == 5, config.dit.latentDim == 32,
               config.dit.modelDim == 1280, config.dit.numLayers == 12 else {
-            throw IrodoriTTSError.weights("Expected Irodori v5 Small RF, 40 steps")
+            throw IrodoriTTSError.weights("Expected Irodori v5 Small")
         }
         return config
     }
 
-    static func checkProjections(input: [Int]?, output: [Int]?) throws {
-        guard input == [1280, 32], output == [32, 1280] else {
-            throw IrodoriTTSError.weights("Expected v5 Small RF projections with one 32-channel output. Multi-head PDD checkpoints are unsupported.")
+    // DeNA PDD exports keep the original RF metadata. Each sampling step
+    // owns a contiguous 32-channel slice of the final linear layer.
+    static func resolveGenerator(_ config: inout IrodoriTTSConfig, input: [Int]?, output: [Int]?,
+                                 bias: [Int]?) throws {
+        guard input == [1280, 32], let output, output.count == 2, output[1] == 1280 else {
+            throw IrodoriTTSError.weights("Expected v5 Small input and output projections")
+        }
+        switch output[0] {
+        case 32:
+            config.generator = .rf
+        case 64, 128:
+            guard bias == [output[0]] else {
+                throw IrodoriTTSError.weights("PDD requires one matching output bias per channel")
+            }
+            config.generator = .pdd
+            config.sampler.numSteps = output[0] / 32
+        default:
+            throw IrodoriTTSError.weights("Expected RF or a 2/4-step PDD projection")
         }
     }
 
     static func load(_ options: EngineOptions) throws -> IrodoriTTSModel {
         let file = options.checkpointFile
         let (raw, metadata) = try loadArraysAndMetadata(url: file)
-        let config = try configuration(for: file, metadata: metadata)
+        var config = try configuration(for: file, metadata: metadata)
         let target: DType? = options.dtype.map { $0 == .fp16 ? .float16 : .float32 }
         var mapped = [String: MLXArray]()
         for (name, weight) in raw {
@@ -146,7 +162,7 @@ final class IrodoriTTSModel: Module {
                 value = weight
             } else {
                 guard [.float16, .float32, .bfloat16].contains(weight.dtype) else {
-                    throw IrodoriTTSError.weights("Unsupported dtype for \(name). Use floating-point RF weights.")
+                    throw IrodoriTTSError.weights("Unsupported dtype for \(name). Use floating-point weights.")
                 }
                 guard target != nil || weight.dtype != .bfloat16 else {
                     throw IrodoriTTSError.weights("BF16 storage requires an explicit fp16 or fp32 runtime dtype")
@@ -157,7 +173,8 @@ final class IrodoriTTSModel: Module {
                 throw IrodoriTTSError.weights("Duplicate mapped key: \(name)")
             }
         }
-        try checkProjections(input: mapped["model.inProj.weight"]?.shape, output: mapped["model.outProj.weight"]?.shape)
+        try resolveGenerator(&config, input: mapped["model.inProj.weight"]?.shape,
+                             output: mapped["model.outProj.weight"]?.shape, bias: mapped["model.outProj.bias"]?.shape)
         let dtype = mapped["model.inProj.weight"]?.dtype
         let network = try IrodoriTTSModel(config: config,
                                         precision: dtype == .float16 ? "fp16" : "fp32")

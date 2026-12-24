@@ -35,3 +35,38 @@ func irodoriTSchedule(numSteps: Int, initScale: Float, mode: String, swayCoeff: 
     }
     return out
 }
+
+func pddSchedule(steps: Int) -> [Float] {
+    (0..<steps).map { Float(cos(Double($0) * .pi / Double(2 * steps))) } + [0]
+}
+
+extension IrodoriTTSModel {
+    /// Guidance is distilled. Project the full context once and integrate
+    /// in FP32 without RF's branch expansion, speaker scaling or rescaling.
+    func sampleDistilled(_ c: IrodoriV5Conditions, noise: MLXArray, frames: Int,
+                         freqs: EchoTTSRotaryCache) throws -> MLXArray {
+        let steps = config.sampler.numSteps
+        let times = pddSchedule(steps: steps)
+        let dtype = model.inProj.weight.dtype
+        // PDD rounds the conditioning times to checkpoint precision before
+        // the sinusoidal embedding. The integrator uses the unrounded grid.
+        let modulation = model.modulation(MLXArray(Array(times.dropLast())).asType(dtype))
+        let mask = irodoriAttentionMask(c.mask(dropping: nil), frames: frames, dtype: dtype)
+        let kv = try model.blocks.map {
+            let pair = try c.project($0.attention, patchSize: config.dit.prefixPatchSize, speakerScale: nil)
+            return (keys: pair.keys.asType(dtype), values: pair.values.asType(dtype))
+        }
+        var x = noise.asType(.float32)
+        for i in 0..<steps {
+            try Task.checkCancellation()
+            let output = model.forwardWithConditions(
+                xT: x.asType(dtype), step: i, modulation: modulation, freqs: freqs, mask: mask, kv: kv)
+            let first = i * config.dit.latentDim
+            let velocity = output[0..., 0..., first..<(first + config.dit.latentDim)]
+            x = x + (times[i + 1] - times[i]) * velocity
+        }
+        let latent = x.asType(dtype)
+        eval(latent)
+        return latent
+    }
+}

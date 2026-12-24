@@ -177,7 +177,7 @@ actor Frontend {
         let stripped = annotation.stringByReplacingMatches(
             in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
         let s = config.sampler
-        let guideTags = s.cfgScaleTag != s.cfgScaleText || s.cfgMinTTag > s.cfgMinT
+        let guideTags = config.generator == .rf && (s.cfgScaleTag != s.cfgScaleText || s.cfgMinTTag > s.cfgMinT)
         let plain = guideTags && stripped != text && !stripped.irodoriPythonStripped().isEmpty
             ? try ids(stripped, config.maxTextLength) : nil
         return try Prepared(request: request, normalizedText: text, text: ids(text, config.maxTextLength), plain: plain,
@@ -219,6 +219,14 @@ extension IrodoriTTSModel {
     ) throws -> MLXArray {
         typealias Branch = IrodoriV5Conditions.Branch
         let s = sampler ?? config.sampler
+        let noise = initialNoise ?? MLXRandom.normal(
+            [1, frames, config.dit.latentDim], key: MLXRandom.key(UInt64(bitPattern: Int64(seed))))
+        let positions = c.start..<(c.start + frames)
+        let table = echoTtsPrecomputeFreqsCis(dim: model.headDim, end: positions.upperBound)
+        let freqs = (cos: table.cos[positions], sin: table.sin[positions])
+        if config.generator != .rf {
+            return try sampleDistilled(c, noise: noise, frames: frames, freqs: freqs)
+        }
         let times = irodoriTSchedule(
             numSteps: s.numSteps, initScale: 0.999,
             mode: s.tScheduleMode, swayCoeff: s.swayCoeff)
@@ -228,17 +236,13 @@ extension IrodoriTTSModel {
         var scale = c.speaker == nil ? nil : s.speakerKvScale
         let useCache = s.contextKvCache || scale != nil
         var cache = [IrodoriKVCache]()
-        var x = initialNoise ?? MLXRandom.normal(
-            [1, frames, config.dit.latentDim], key: MLXRandom.key(UInt64(bitPattern: Int64(seed))))
+        var x = noise
         if let factor = s.truncationFactor { x = x * factor }
         var packs: [[Branch]: (MLXArray, [IrodoriKVCache])] = [:]
         // Keep the integrator and CFG in FP32. Only the DiT inputs follow
         // the checkpoint so matmul never promotes a full FP16 weight per step.
         let dtype = model.inProj.weight.dtype
-        let modulation = model.modulation(Array(times.dropLast()))
-        let positions = c.start..<(c.start + frames)
-        let table = echoTtsPrecomputeFreqsCis(dim: model.headDim, end: positions.upperBound)
-        let freqs = (cos: table.cos[positions], sin: table.sin[positions])
+        let modulation = model.modulation(MLXArray(Array(times.dropLast())))
         var previous: MLXArray?
         for i in 0..<s.numSteps {
             try Task.checkCancellation()

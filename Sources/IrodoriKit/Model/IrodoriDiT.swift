@@ -345,7 +345,7 @@ final class IrodoriDiT: Module {
     @ModuleInfo(key: "out_norm") var outNorm: EchoRMSNorm
     @ModuleInfo(key: "out_proj") var outProj: Linear
 
-    init(cfg: IrodoriDiTConfig) throws {
+    init(cfg: IrodoriDiTConfig, outputHeads: Int) throws {
         self.cfg = cfg
         self.headDim = cfg.modelDim / cfg.numHeads
 
@@ -400,13 +400,13 @@ final class IrodoriDiT: Module {
             )
         })
         self._outNorm = ModuleInfo(wrappedValue: EchoRMSNorm(dimensions: cfg.modelDim, eps: cfg.normEps))
-        self._outProj = ModuleInfo(wrappedValue: Linear(cfg.modelDim, cfg.patchedLatentDim, bias: true))
+        self._outProj = ModuleInfo(wrappedValue: Linear(cfg.modelDim, cfg.patchedLatentDim * outputHeads, bias: true))
     }
 
     /// Timestep conditioning is independent of the evolving latent. Batch
     /// these small projections once for the current adapter and schedule.
-    func modulation(_ times: [Float]) -> [IrodoriDiffusionBlock.Modulation] {
-        let t = echoTtsTimestepEmbedding(MLXArray(times), embedSize: cfg.timestepEmbedDim)
+    func modulation(_ times: MLXArray) -> [IrodoriDiffusionBlock.Modulation] {
+        let t = echoTtsTimestepEmbedding(times, embedSize: cfg.timestepEmbedDim)
         let parts = condModule(t.asType(inProj.weight.dtype)).split(parts: 3, axis: -1)
         return blocks.map {
             .init(attention: $0.attentionAdaLN.modulation(parts), mlp: $0.mlpAdaLN.modulation(parts))

@@ -35,12 +35,15 @@ func localInference() async throws {
         $0.map { URL(fileURLWithPath: $0) }
     }
     let dtype = env["IRODORI_DTYPE"].flatMap(WeightDType.init(rawValue:))
+    let checkpoint = env["IRODORI_CHECKPOINT"].map { URL(fileURLWithPath: $0) } ?? root.appending(path: precision)
     let options = EngineOptions(
-        model: root.appending(path: precision), codec: root.appending(path: decoder.rawValue),
+        model: checkpoint, codec: root.appending(path: decoder.rawValue),
         decoder: decoder, adapters: adapters, dtype: dtype)
-    #expect(options.inspect().precision == precision)
+    let report = options.inspect()
+    #expect(report.precision == precision)
     let engine = try await IrodoriEngine(options)
     #expect(engine.precision == (dtype?.rawValue ?? precision))
+    #expect(report.generator == engine.generator && report.samplingSteps == engine.samplingSteps)
     let plain = SpeechRequest(text: "明日また会いましょう。", id: "base", seed: 101, seconds: 2.1)
     var items = [plain]
     for alias in adapters.keys.sorted() {

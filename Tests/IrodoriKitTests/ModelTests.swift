@@ -13,8 +13,20 @@ import Testing
     #expect(IrodoriTTSModel.moduleKey("blocks.3.attention.wk_voice.weight") == "model.blocks.3.attention.wkCaption.weight")
     #expect(IrodoriTTSModel.moduleKey("duration_predictor.null_speaker") == "model.v5Duration.nullSpeaker")
     #expect(IrodoriTTSModel.moduleKey("module._orig_mod.model.in_proj.weight") == "model.inProj.weight")
-    #expect(throws: IrodoriTTSError.self) {
-        try IrodoriTTSModel.checkProjections(input: [1280, 32], output: [64, 1280])
+}
+
+@Test func pddHeadsAndSchedule() throws {
+    for steps in [2, 4] {
+        var config = IrodoriTTSConfig()
+        let channels = steps * 32
+        try IrodoriTTSModel.resolveGenerator(&config, input: [1280, 32], output: [channels, 1280], bias: [channels])
+        #expect(config.generator == .pdd && config.sampler.numSteps == steps)
+        let grid = pddSchedule(steps: steps)
+        #expect(grid.count == steps + 1 && grid.first == 1 && grid.last == 0)
+        #expect(abs(grid[steps / 2] - 0.70710677) < 1e-6)
+        #expect(throws: IrodoriTTSError.self) {
+            try IrodoriTTSModel.resolveGenerator(&config, input: [1280, 32], output: [channels, 1280], bias: [32])
+        }
     }
 }
 

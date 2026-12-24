@@ -163,6 +163,8 @@ public struct Take: Codable, Sendable {
 
 public struct JobConfiguration: Codable, Sendable, Equatable {
     public internal(set) var modelID, modelVersion: String?
+    public let generator: GeneratorKind?
+    public let samplingSteps: Int?
     public let modelRevision, precision: String
     public internal(set) var storagePrecision: String?
     public let decoder: AudioDecoder
@@ -173,6 +175,8 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
         modelID = options.modelID
         let report = options.checkpoint
         modelVersion = report.modelVersion
+        generator = report.generator
+        samplingSteps = report.samplingSteps
         modelRevision = options.modelRevision
         precision = options.precision(for: report)
         storagePrecision = report.precision
@@ -211,6 +215,8 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
     func matches(_ current: Self) -> Bool {
         guard modelID == nil || modelID == current.modelID,
               modelVersion == nil || modelVersion == current.modelVersion,
+              generator == nil || generator == current.generator,
+              samplingSteps == nil || samplingSteps == current.samplingSteps,
               modelRevision == current.modelRevision, precision == current.precision,
               storagePrecision == nil || storagePrecision == current.storagePrecision,
               decoder == current.decoder, bindings == current.bindings else { return false }
@@ -222,6 +228,8 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
         case precision, decoder, bindings, revisions
         case modelID = "model_id"
         case modelVersion = "model_version"
+        case generator
+        case samplingSteps = "sampling_steps"
         case storagePrecision = "storage_precision"
         case modelRevision = "model_revision"
     }

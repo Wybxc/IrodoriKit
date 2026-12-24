@@ -251,6 +251,8 @@ struct IrodoriTTSConfig: Codable, Sendable {
     var audioDownsampleFactor: Int = 1920
     var dit: IrodoriDiTConfig = IrodoriDiTConfig()
     var sampler: IrodoriSamplerConfig = IrodoriSamplerConfig()
+    // Assigned from the actual projections, never from repository or file names.
+    var generator: GeneratorKind = .rf
 
     init() {}
 
@@ -301,7 +303,7 @@ struct IrodoriTTSConfig: Codable, Sendable {
             throw IrodoriTTSError.generation("Invalid Irodori v5 audio settings")
         }
         guard dit.flowParameterization == "rf_velocity", sampler.numSteps == 40 else {
-            throw IrodoriTTSError.weights("Expected v5 Small RF with 40 steps. MF and PDD checkpoints use different samplers.")
+            throw IrodoriTTSError.weights("Expected v5 Small rf_velocity metadata with default RF settings.")
         }
         guard sampler.minSeconds > 0, sampler.maxSeconds >= sampler.minSeconds,
               sampler.durationScale > 0, (sampler.speakerKvScale ?? 1) > 0, (sampler.speakerKvMaxLayers ?? 0) >= 0,
