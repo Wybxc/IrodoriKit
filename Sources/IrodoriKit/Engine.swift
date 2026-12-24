@@ -132,10 +132,7 @@ private actor Decoder {
 public final class IrodoriEngine: Sendable {
     public let options: EngineOptions
     public let precision: String
-    public let capabilities: ModelCapabilities
-    public let family: ModelFamily
-    public let generator: GeneratorKind
-    public let samplingSteps: Int
+    public let profile: ModelProfile
     private let frontend: Frontend
     private let sampler: Sampler
     private let decoder: Decoder
@@ -154,10 +151,7 @@ public final class IrodoriEngine: Sendable {
         do { tokenizers = try loadTokenizers(directory, config: worker.config) }
         catch { throw IrodoriTTSError.tokenizer("Cannot load \(directory.path). \(error.localizedDescription)") }
         precision = worker.precision
-        capabilities = worker.config.capabilities
-        family = worker.config.family
-        generator = worker.config.generator
-        samplingSteps = worker.config.sampler.numSteps
+        profile = worker.config.profile
         sampler = worker
         frontend = Frontend(tokenizers: tokenizers, config: worker.config, options: options)
         decoder = try Decoder(options)
@@ -209,7 +203,7 @@ public final class IrodoriEngine: Sendable {
 
     private func pipeline(_ requests: [SpeechRequest],
                           emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
-        let width = options.samplingLimit(generator: generator, mode: .pipeline)
+        let width = options.samplingLimit(generator: profile.generator, mode: .pipeline)
         let groups = microBatchRanges(requests, limit: width)
         guard let first = groups.first else { return }
         var inputs = try await prepare(requests[first])

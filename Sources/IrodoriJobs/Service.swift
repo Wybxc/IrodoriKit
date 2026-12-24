@@ -5,33 +5,24 @@ import IrodoriKit
 /// engine slot separately, regardless of whether a default is configured.
 public struct ModelSummary: Codable, Sendable {
     public let modelID, revision: String
-    public let generator: GeneratorKind?
-    public let samplingSteps: Int?
-    public let label, version, precision, issue: String?
+    public let profile: ModelProfile?
+    public let label, precision, issue: String?
 
     private enum CodingKeys: String, CodingKey {
         case modelID = "model_id"
-        case generator
-        case samplingSteps = "sampling_steps"
-        case revision, label, version, precision, issue
+        case revision, label, precision, issue, profile
     }
 }
 
 public struct ModelInfo: Codable, Sendable {
     public let modelID, modelRevision: String
-    public let label, modelVersion: String?
+    public let label: String?
     public let precision: String
-    public let generator: GeneratorKind?
-    public let samplingSteps: Int?
-    public let supportsVoiceDesign: Bool?
     public let assets: AssetReport
     public let loaded: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case modelID = "model_id", modelRevision = "model_revision", modelVersion = "model_version"
-        case generator
-        case samplingSteps = "sampling_steps"
-        case supportsVoiceDesign = "supports_voice_design"
+        case modelID = "model_id", modelRevision = "model_revision"
         case label, precision, assets, loaded
     }
 }
@@ -156,9 +147,7 @@ public actor InferenceService {
         let loaded = resident?.id == target.modelID
         let precision = (loaded ? resident?.engine.precision : nil) ?? target.precision(for: assets)
         return ModelInfo(modelID: target.modelID, modelRevision: target.modelRevision,
-                         label: models.labels[target.modelID], modelVersion: assets.modelVersion,
-                         precision: precision, generator: assets.generator, samplingSteps: assets.samplingSteps,
-                         supportsVoiceDesign: assets.capabilities.map { $0.supportsCaption || $0.supportsVoiceCaption },
+                         label: models.labels[target.modelID], precision: precision,
                          assets: assets, loaded: loaded)
     }
 
@@ -222,7 +211,7 @@ public actor InferenceService {
         inline = true
         defer { inline = false; pump() }
         let target = try models.target(modelID)
-        let capabilities = target.checkpoint.capabilities
+        let capabilities = target.checkpoint.profile?.capabilities
         let requests = try lines.map { try $0.validated(in: target, capabilities: capabilities) }
         models.remember(target)
         let loaded = try await load(target)

@@ -42,7 +42,6 @@ public struct SpeechRequest: Codable, Sendable {
             guard options.references[reference] != nil, options.referenceEncoder != nil else {
                 throw IrodoriTTSError.generation("Unknown reference or missing reference encoder")
             }
-            guard voice == nil else { throw IrodoriTTSError.generation("Choose either voice or reference") }
         }
         if let seconds, !(0.5...60).contains(seconds) {
             throw IrodoriTTSError.generation("seconds must be between 0.5 and 60")

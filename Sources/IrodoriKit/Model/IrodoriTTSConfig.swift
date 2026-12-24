@@ -269,6 +269,9 @@ struct IrodoriTTSConfig: Codable, Sendable {
     var sampler: IrodoriSamplerConfig = IrodoriSamplerConfig()
     // Assigned from the actual projections, never from repository or file names.
     var generator: GeneratorKind = .rf
+    var profile: ModelProfile {
+        ModelProfile(family: family, generator: generator, samplingSteps: sampler.numSteps, capabilities: capabilities)
+    }
     var capabilities: ModelCapabilities { .small(family: family, generator: generator) }
 
     init() {}

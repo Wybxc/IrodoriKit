@@ -10,10 +10,37 @@ import Testing
     #expect("　\t朝　".irodoriPythonStripped() == "朝")
 }
 
+/// IDs from the v4 upstream tokenizer, including every fallback in its forced split table.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["IRODORI_V4_TOKENIZER"] != nil))
+func v4Tokenizer() async throws {
+    let path = try #require(ProcessInfo.processInfo.environment["IRODORI_V4_TOKENIZER"])
+    let root = URL(fileURLWithPath: path)
+    let dit = #"{"duration_architecture":"token_sum_dual_adarn_zero_no_aux","speaker_patch_size":4,"text_tokenizer_repo":"sbintuitions/modernbert-ja-310m"}"#
+    let config = try IrodoriTTSConfig.fromMetadata(["config_json": dit, "text_encoder_config_json": "{}"])
+    let front = Frontend(tokenizers: try loadTokenizers(root, config: config), config: config,
+                         options: EngineOptions(model: root, codec: root))
+    let cases: [(String, [Int32])] = [
+        ("イベルメクチン", [1, 1676, 5096, 2691, 1382, 9585]),
+        ("リハビリテーショ", [1, 16491, 33595, 15502]),
+        ("プレゼンテーショ", [1, 20571, 33595, 15502]),
+        ("🤭浦和レッズとフジテレビ。", [1, 255, 174, 179, 188, 25347, 35919, 1206, 317, 15497, 2676, 278])
+    ]
+    for (text, ids) in cases {
+        let prepared = try await front.prepare(.init(text: text, caption: "落ち着いた女性。"))
+        #expect(prepared.text == ids)
+        #expect(prepared.voice == [1, 14494, 1377, 278])
+    }
+}
+
 @Test func v4FamilyIsIndependentOfSampler() throws {
     let dit = #"{"duration_architecture":"token_sum_dual_adarn_zero_no_aux","speaker_patch_size":4,"max_text_len":256}"#
     var config = try IrodoriTTSConfig.fromMetadata(["config_json": dit, "text_encoder_config_json": "{}"])
     #expect(config.family == .v4 && config.maxTextLength == 256 && config.maxCaptionLength == 512)
+    let v5 = IrodoriTTSConfig().profile.capabilities
+    #expect(v5.exclusiveInputs == [[.voice, .reference]])
+    #expect(throws: IrodoriTTSError.self) {
+        try v5.validate(.init(text: "朝", voice: "穏やかに", reference: "host"))
+    }
     #expect(config.sampler.cfgMinTVoice == 0.5 && config.sampler.maxSeconds == 30)
     for generator in [GeneratorKind.rf, .pdd, .meanflow] {
         config.generator = generator
@@ -59,7 +86,7 @@ import Testing
     }
     try IrodoriTTSModel.resolveGenerator(&config, input: [1280, 32], output: [32, 1280], bias: [32], delta: delta)
     #expect(config.generator == .meanflow && config.sampler.numSteps == 4)
-    #expect(!config.capabilities.supportsVoiceCaption)
+    #expect(!config.capabilities.supportsVoice)
 }
 
 @Test func distilledSteps() throws {

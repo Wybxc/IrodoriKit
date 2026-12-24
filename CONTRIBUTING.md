@@ -56,6 +56,8 @@ python3 Tests/EndToEnd/smoke.py .build/tests/Build/Products/Release \
   --models "$MODELS" --decoder standard
 ```
 
+For a tokenizer-only check, set `TEST_RUNNER_IRODORI_V4_TOKENIZER` to the absolute v4.1 tokenizer directory when running the unit tests. This compares token IDs with upstream without loading model weights.
+
 Set `TEST_RUNNER_IRODORI_CHECKPOINT` to an absolute directory or safetensors path to exercise a particular RF, PDD or MF export. Keep `TEST_RUNNER_IRODORI_PRECISION` equal to its storage dtype. Set `TEST_RUNNER_IRODORI_DTYPE=fp16` to test conversion at load time. To check both delivery profiles in one MCP session, add `--v4 /absolute/path/to/v4.1` to the end-to-end command with `--models`.
 
 Repeat with `fp32` and `fast` as appropriate. To exercise loading FP32 weights as FP16, use `TEST_RUNNER_IRODORI_PRECISION=fp32` and `TEST_RUNNER_IRODORI_DTYPE=fp16`. The real tests compare PCM and order across schedules, voice restoration, callback failure and reuse after cancellation. The end-to-end client covers actual WAV output and the difference between MCP task cancellation and a shared proxy disconnect.
@@ -88,9 +90,23 @@ For a published version, build [the standalone Swift tutorial](Docs/Swift/Gettin
 
 ## Compatibility
 
-- Until 1.0, keep public Swift interfaces source-compatible within a minor line. Document breaking changes in [the changelog](CHANGELOG.md). The two libraries are public products. Package-scoped interfaces and the internal command adapter are implementation details.
+- Before 1.0 the Swift API, CLI, MCP, configuration and stored formats may change across minor releases. Record breaking changes in the [changelog](CHANGELOG.md). Prefer removing ambiguous interfaces over adding aliases, deprecation periods or migration tools.
+- Preserve compatibility with supported upstream checkpoints, tokenizers and LoRA exports. Check numerical agreement with PyTorch, conditioning rules, batch ordering, cancellation and recovery whenever the affected code changes.
 - The root lockfile pins development builds. Direct dependencies accept patch releases in their tested minor lines. Check the external consumer when changing ranges. Update the lockfile only for intentional dependency or manifest changes.
-- Preserve CLI and MCP JSON names and meanings within a minor line. Clients should tolerate new fields. Preserve the [job format contract](Docs/Reference/RecordingJobs.md#versioning-and-recovery) independently of the binary version. Document migration or recovery for any incompatible schema change.
+- Refuse incompatible [job data](Docs/Reference/RecordingJobs.md#versioning-and-recovery) safely. A change in format must never silently reinterpret a pending job.
+
+### Roadmap
+
+| Version | Focus |
+|---|---|
+| 0.5 | RF, MeanFlow and PDD |
+| 0.6 | v4.1 and v5 in a single service, shared model profiles |
+| 0.7 | Upstream feature coverage and conditioning inputs |
+| 0.8 | Performance, quantization and resource management |
+| 0.9 | Consolidate public interfaces and remove experimental designs |
+| 1.0 | Establish the compatibility policy |
+
+These milestones can change. Revisit the abstractions as each model or feature lands.
 
 ## Package a release
 

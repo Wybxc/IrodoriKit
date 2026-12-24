@@ -77,16 +77,16 @@ func localInference() async throws {
     let temporary = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: temporary) }
     let encoder = root.appending(path: "reference")
-    if report.generator == .rf && FileManager.default.fileExists(atPath: encoder.path) {
+    if report.profile?.generator == .rf && FileManager.default.fileExists(atPath: encoder.path) {
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         options.referenceEncoder = encoder
         options.references = ["short": temporary.appending(path: "s.wav"), "long": temporary.appending(path: "l.wav")]
     }
     let engine = try await IrodoriEngine(options)
     #expect(engine.precision == (dtype?.rawValue ?? precision))
-    #expect(report.generator == engine.generator && report.samplingSteps == engine.samplingSteps)
+    #expect(report.profile == engine.profile)
     let plain = SpeechRequest(text: "明日また会いましょう。", id: "base", seed: 101, seconds: 2.1)
-    if engine.generator == .meanflow {
+    if engine.profile.generator == .meanflow {
         var unsupported = plain
         unsupported.voice = "落ち着いた声"
         await #expect(throws: IrodoriTTSError.self) { try await engine.synthesize(unsupported) }
@@ -114,7 +114,7 @@ func localInference() async throws {
     for i in pair.indices {
         pair[i].adapter = adapters.keys.sorted().first
         let prompt = i == 0 ? "明るく" : "少しゆっくり話す"
-        if engine.family == .v4 { pair[i].caption = prompt }
+        if engine.profile.family == .v4 { pair[i].caption = prompt }
         else { pair[i].style = prompt }
     }
     func comparePair(_ pair: [SpeechRequest]) async throws -> [Speech] {
@@ -125,7 +125,7 @@ func localInference() async throws {
         try #require(combined.count == 2 && single.count == 2)
         #expect(single.allSatisfy { $0.metrics.sampling?.actualRows == 1 })
         #expect(combined.allSatisfy { $0.metrics.sampling?.actualRows == 2 &&
-            $0.metrics.sampling?.forwardCalls == engine.samplingSteps })
+            $0.metrics.sampling?.forwardCalls == engine.profile.samplingSteps })
         for (x, y) in zip(single, combined) {
             try #require(x.id == y.id && x.samples.count == y.samples.count)
             let dot = zip(x.samples, y.samples).reduce(0.0) { $0 + Double($1.0 * $1.1) }
@@ -141,8 +141,8 @@ func localInference() async throws {
     if let short = options.references["short"], let long = options.references["long"] {
         try clips[0].wav().write(to: short)
         try clips[1].wav().write(to: long)
-        pair[0].text = engine.family == .v4 ? "🤭こんにちは。" : "[happy]こんにちは。"
-        pair[1].text = engine.family == .v4 ? "👂また明日の朝にここで会いましょう。" : "[sad]また明日の朝にここで会いましょう。"
+        pair[0].text = engine.profile.family == .v4 ? "🤭こんにちは。" : "[happy]こんにちは。"
+        pair[1].text = engine.profile.family == .v4 ? "👂また明日の朝にここで会いましょう。" : "[sad]また明日の朝にここで会いましょう。"
         pair[0].reference = "short"
         pair[1].reference = "long"
         for clip in try await comparePair(pair) {
@@ -151,7 +151,7 @@ func localInference() async throws {
         }
     }
 
-    if engine.family == .v4 {
+    if engine.profile.family == .v4 {
         let automatic = try await engine.synthesize(.init(text: "おはようございます。", caption: "穏やかな声", seed: 19))
         #expect(automatic.metrics.frames > 12)
         #expect(automatic.samples.contains { abs($0) > 0.001 })

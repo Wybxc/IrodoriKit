@@ -40,7 +40,9 @@ Pass line fields directly to `irodori_speak`. For example, use `{"text":"また�
 
 ### Inventory fields
 
-**Overview.** `irodori_info({})` always returns three top-level fields. `default_model_id` is a string or `null`. `models` is an array of summaries with `model_id`, optional `label`, `revision`, recognized `version`, `generator`, `sampling_steps` and runtime `precision`. A missing or incompatible checkpoint can have an `issue` and omit unknown fields. Listing uses cached headers and never reads the weight tensors. A newly discovered file can change until first use. Global state is under `service`.
+On main, model profiles group the family, sampler, step count and input capabilities. For 0.5.0 see the [tagged reference](https://github.com/Wybxc/IrodoriKit/blob/v0.5.0/Docs/MCP/Reference.md).
+
+**Overview.** `irodori_info({})` always returns three top-level fields. `default_model_id` is a string or `null`. `models` is an array of summaries with `model_id`, optional `label`, `revision`, recognized `profile` and runtime `precision`. A missing or incompatible checkpoint can have an `issue` and omit unknown fields. Listing uses cached headers and never reads the weight tensors. A newly discovered file can change until first use. Global state is under `service`.
 
 | Within `service` | Fields |
 |---|---|
@@ -57,11 +59,11 @@ Pass line fields directly to `irodori_speak`. For example, use `{"text":"また�
 |---|---|
 | `model_id`, `model_revision` | Selection key and weight revision |
 | `label` | Optional, non-unique display name shared for the lifetime of this server |
-| `model_version` | Recognized checkpoint family, independent of `serverInfo.version` |
+| `assets.profile.family` | Recognized checkpoint family, independent of `serverInfo.version` |
 | `loaded` | Whether this specific ID is resident at the time of the call |
-| `generator`, `sampling_steps` | Recognized sampler and fixed count. RF uses 40, PDD uses 4 or 2, MeanFlow uses 4 |
-| `assets.capabilities` | On main, `caption` (v4), `voice_caption`, `style_caption`, `reference_audio` and `continuation` indicate runtime support. A reference still requires an encoder and a registered clip |
-| `supports_voice_design` | False for v5 MeanFlow. For v4, including MF, use `caption` for voice design |
+| `assets.profile.generator`, `assets.profile.sampling_steps` | Recognized sampler and fixed count. RF uses 40, PDD uses 4 or 2, MeanFlow uses 4 |
+| `assets.profile.capabilities` | `caption`, `voice`, `style`, `reference` and `continuation` indicate runtime support. A reference also needs an encoder and registered recording. |
+| `assets.profile.capabilities.exclusive_inputs` | Supply at most one field from each group, including preset defaults. For v5 RF and PDD this is `[["voice","reference"]]`. |
 | `precision`, `assets.precision` | Runtime precision and checkpoint storage precision, respectively |
 | `assets.missing`, optional `assets.issue` | Current dependency check and any checkpoint inspection error |
 | `delivery` | For recognized models, `profile`, `guide_url` and offline `guide`. See [guide selection](Models.md#choose-the-right-delivery-rules). |

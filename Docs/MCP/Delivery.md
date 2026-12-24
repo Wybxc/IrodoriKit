@@ -1,6 +1,6 @@
 # Direct speech and vocal sounds
 
-For neutral speech, start with the script. For dialogue or a wordless reaction, follow the guide for the target checkpoint. With a [multi-model server](Reference.md#inventory-fields), read `model_version` and `delivery` from `irodori_info` with a `model_id` or from `irodori_register_model`. Use the same `model_id` when rendering. A model revision label or the server's own version cannot tell you which cues to write.
+For neutral speech, start with the script. For dialogue or a wordless reaction, follow the guide for the target checkpoint. With a [multi-model server](Reference.md#inventory-fields), read `assets.profile.family` and `delivery` from `irodori_info` with a `model_id` or from `irodori_register_model`. Use the same `model_id` when rendering. A model revision label or the server's own version cannot tell you which cues to write.
 
 ## Irodori-TTS v4
 
@@ -32,7 +32,7 @@ For a wordless pickup, keep a script label in `text` and put only the cue in `re
 
 Use this guide for **Irodori-TTS v5 Small**. Each JSON block contains the arguments for the named MCP tool. You can use the same line in `irodori_speak`, in `irodori_batch.items` or in a recording submitted with `irodori_submit`.
 
-Check `supports_voice_design` before using a voice description from an example or speaker preset. For MeanFlow, leave out `voice`. Use a reference or adapter for identity and keep `style` for delivery. Audition cues again after a model switch.
+Check `assets.profile.capabilities.voice` before using a voice description from an example or speaker preset. For MeanFlow, leave out `voice`. Use a reference or adapter for identity and keep `style` for delivery. Audition cues again after a model switch.
 
 ### Direct a spoken line
 

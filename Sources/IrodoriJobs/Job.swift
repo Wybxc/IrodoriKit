@@ -185,9 +185,9 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
     init(options: ServiceConfiguration, lines: [Line]) throws {
         modelID = options.modelID
         let report = options.checkpoint
-        modelVersion = report.modelVersion
-        generator = report.generator
-        samplingSteps = report.samplingSteps
+        modelVersion = report.profile.map { String($0.family.rawValue) }
+        generator = report.profile?.generator
+        samplingSteps = report.profile?.samplingSteps
         modelRevision = options.modelRevision
         precision = options.precision(for: report)
         storagePrecision = report.precision
@@ -272,9 +272,9 @@ public struct JobPlan: Codable, Sendable {
         retryOf = request.retryOf
         var identities = Set<[String]>()
         let checkpoint = options.checkpoint
-        sampling = JobSampling(options: options.engine, generator: checkpoint.generator,
+        sampling = JobSampling(options: options.engine, generator: checkpoint.profile?.generator,
                                mode: mode.resolved(for: options.engine.decoder, count: lines.count))
-        let capabilities = checkpoint.capabilities
+        let capabilities = checkpoint.profile?.capabilities
         items = try lines.enumerated().map { index, line in
             let item = Take(line, at: index, options: options, capabilities: capabilities)
             let key = [item.lineID, item.takeID]

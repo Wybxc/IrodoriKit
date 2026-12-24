@@ -178,7 +178,7 @@ def main():
             assert state["connection"] == "unix" and state["loaded_model_id"] is None
             assert "tasks" in client.init["capabilities"]
             if args.models:
-                assert any(m["model_id"] == "fp16" and m["version"] == "5" for m in info["models"])
+                assert any(m["model_id"] == "fp16" and m["profile"]["family"] == 5 for m in info["models"])
                 checkpoint = args.models.resolve() / "fp16" / "model.safetensors"
                 detail = client.tool("register_model", path=str(checkpoint), revision="test", label="Studio 1")
                 target = detail["model_id"]
@@ -190,12 +190,16 @@ def main():
                 if args.v4:
                     legacy = client.tool("register_model", path=str(args.v4.resolve()))
                     assert legacy["delivery"]["profile"] == "irodori-v4"
-                    assert legacy["assets"]["capabilities"]["caption"]
+                    assert legacy["assets"]["profile"]["capabilities"]["caption"]
                     assert command("info", "--model-id", target)["delivery"] == detail["delivery"]
                 catalog = client.tool("info")
                 assert catalog["service"] == state
                 assert any(m["model_id"] == target and m["label"] == "Studio 1" for m in catalog["models"])
                 assert client.call("tools/list", {})["tools"] == tools
+                if args.v4:
+                    sample = client.tool("speak", model_id=legacy["model_id"], text="🤭こんにちは。",
+                                         caption="落ち着いた女性。", seconds=1.5)
+                    assert sample["model_id"] == legacy["model_id"] and sample["files"][0]["frames"] > 0
                 path = Path(tmp) / "test clip.wav"
                 result = command("speak", "--model-id", target, "--text", "こんにちは。", "--seconds", "1.5", "--out", path)
                 assert result["model_id"] == target and result["model_revision"] == "test"
@@ -203,6 +207,9 @@ def main():
                 assert Path(clip["path"]).samefile(path)
                 with wave.open(clip["path"]) as audio:
                     assert audio.getnframes() == clip["frames"] == int(state["sampleRate"] * 1.5)
+                if args.v4:
+                    assert client.tool("info")["service"]["loaded_model_id"] == target
+                    assert client.call("tools/list", {})["tools"] == tools
                 items = json.loads((examples / "batch.json").read_text())
                 reply = client.call("tools/call", {
                     "name": "irodori_batch", "_meta": {"progressToken": "preview"},

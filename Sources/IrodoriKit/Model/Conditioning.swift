@@ -166,14 +166,8 @@ actor Frontend {
                 tokens.append(Int32(bos))
             }
             for piece in tokenizer.tokenize(text: value) {
-                if transcript, tokenizers.splitRareWords, let words = V4TokenSplit.forced[piece] {
-                    for word in words {
-                        if let id = tokenizer.convertTokenToId(word) {
-                            tokens.append(Int32(id))
-                        } else {
-                            tokens += tokenizer.encode(text: word, addSpecialTokens: false).map(Int32.init)
-                        }
-                    }
+                if transcript, let split = tokenizers.forcedIDs[piece] {
+                    tokens += split
                 } else if let index = cfg.textSpecialTokens.firstIndex(of: piece) {
                     tokens.append(Int32(cfg.textVocabSize + index))
                 } else if let id = tokenizer.convertTokenToId(piece) ?? tokenizer.unknownTokenId {

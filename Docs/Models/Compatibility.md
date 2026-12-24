@@ -29,7 +29,7 @@ Available on **main**. [Run a v4.1 checkpoint](Setup.md#run-v41-small) with the 
 | [PDD4](https://huggingface.co/dena-ai/Irodori-TTS-v4.1-Small-PDD-4step/tree/9bde6eee37bb859446b5d8c6e1b1865b56b9df56) | 4 | `--dtype fp16` |
 | [PDD2](https://huggingface.co/dena-ai/Irodori-TTS-v4.1-Small-PDD-2step/tree/6262e32e3ac7f4218c4b95cbaa1029eaf086afa1) | 2 | `--dtype fp16` |
 
-Inspection reports family `4`. The layout alone cannot establish a minor release. See the [v4.1 Small checks](../Performance/V4.md) for measured coverage. Use a matching v4.1 adapter and tokenizer. All four variants accept `caption`, including MF. Quantized exports remain unsupported.
+Inspection reports `profile.family` as `4`. Reference recordings are limited to 40 ms through 30 seconds at 48 kHz in both families. The layout alone cannot establish a minor release. See the [v4.1 Small checks](../Performance/V4.md) for measured coverage. Use a matching v4.1 adapter and tokenizer. All four variants accept `caption`, including MF. Quantized exports remain unsupported.
 
 ### Checkpoint layout
 

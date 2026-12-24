@@ -92,7 +92,7 @@ package enum Inventory: Encodable, Sendable {
             try service.encode(Self.shortLimit, forKey: .maxBatch)
         case .model(let info, let local):
             try info.encode(to: encoder)
-            try root.encodeIfPresent(DeliveryGuide.forVersion(info.modelVersion, capabilities: info.assets.capabilities), forKey: .delivery)
+            try root.encodeIfPresent(info.assets.profile.map(DeliveryGuide.forModel), forKey: .delivery)
             if let local {
                 let engine = local.engine
                 let paths: [String: String?] = [

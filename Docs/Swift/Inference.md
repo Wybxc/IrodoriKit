@@ -4,9 +4,9 @@ Use `IrodoriKit` when your application owns the audio and the lifetime of each r
 
 ## Choose the model and decoder
 
-On main, check `engine.family == .v4` and `engine.capabilities.supportsCaption` before sending a request such as `SpeechRequest(text: "🤭こんにちは。", caption: "落ち着いた女性。")`. The [v4.1 models](../Models/Compatibility.md#v41-small) share the same batch and scheduling APIs as v5.
+On main, read `let profile = engine.profile` or use `options.inspect().profile` before loading weights. Inspection returns `nil` when the checkpoint cannot be identified. A `ModelProfile` groups `family`, `generator`, `samplingSteps` and `capabilities`. For 0.5.0 see the [tagged guide](https://github.com/Wybxc/IrodoriKit/blob/v0.5.0/Docs/Swift/Inference.md).
 
-In 0.5.0 or later, inspect `report.capabilities` before loading weights. An unrecognized checkpoint can return `nil`. Use `supportsVoiceCaption`, `supportsStyleCaption`, `supportsReferenceAudio` and `supportsContinuation` to decide which controls to show. The loaded engine exposes the same flags through `engine.capabilities`.
+Use `supportsCaption`, `supportsVoice`, `supportsStyle`, `supportsReference` and `supportsContinuation` to decide which controls to show. Allow at most one field per group in `exclusiveInputs`. Call `try profile.capabilities.validate(request)` to check conditioning independently of local files. For example, when `supportsCaption` is true, use `SpeechRequest(text: "🤭こんにちは。", caption: "落ち着いた女性。")`.
 
 ```swift
 let options = EngineOptions(model: model, codec: codec, dtype: .fp16)

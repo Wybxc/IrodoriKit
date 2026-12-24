@@ -132,12 +132,12 @@ public struct ServiceModels: Sendable {
                 let header = model.checkpoint
                 let issue = header.issue ?? header.missing.first.map { "Missing " + $0 }
                 return ModelSummary(modelID: id, revision: model.modelRevision,
-                                    generator: header.generator, samplingSteps: header.samplingSteps, label: labels[id],
-                                    version: header.modelVersion, precision: model.precision(for: header), issue: issue)
+                                    profile: header.profile, label: labels[id],
+                                    precision: model.precision(for: header), issue: issue)
             } catch {
                 let revision = bindings[id]?.modelRevision ?? revisions[id] ?? "local"
-                return ModelSummary(modelID: id, revision: revision, generator: nil, samplingSteps: nil, label: labels[id],
-                                    version: nil, precision: nil, issue: error.localizedDescription)
+                return ModelSummary(modelID: id, revision: revision, profile: nil, label: labels[id],
+                                    precision: nil, issue: error.localizedDescription)
             }
         }
     }

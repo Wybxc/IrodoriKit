@@ -4,44 +4,60 @@ public enum GeneratorKind: String, Codable, Sendable {
     case rf, pdd, meanflow
 }
 
-/// Conditioning supported by a verified model family in this runtime.
-/// Availability of a particular reference recording is checked separately.
+/// Checkpoint identity and runtime support, independent of service state.
+public struct ModelProfile: Codable, Equatable, Sendable {
+    public let family: ModelFamily
+    public let generator: GeneratorKind
+    public let samplingSteps: Int
+    public let capabilities: ModelCapabilities
+
+    private enum CodingKeys: String, CodingKey {
+        case family, generator, capabilities
+        case samplingSteps = "sampling_steps"
+    }
+}
+
+/// Names correspond to request fields. Local availability of a recording is separate.
 public struct ModelCapabilities: Codable, Equatable, Sendable {
+    public enum Input: String, Codable, Sendable {
+        case caption, voice, style, reference
+    }
+
     public let supportsCaption: Bool
-    public let supportsVoiceCaption: Bool
-    public let supportsStyleCaption: Bool
-    public let supportsReferenceAudio: Bool
+    public let supportsVoice: Bool
+    public let supportsStyle: Bool
+    public let supportsReference: Bool
     public let supportsContinuation: Bool
+    /// At most one field in each group may be supplied.
+    public let exclusiveInputs: [[Input]]
 
     private enum CodingKeys: String, CodingKey {
         case supportsCaption = "caption"
-        case supportsVoiceCaption = "voice_caption"
-        case supportsStyleCaption = "style_caption"
-        case supportsReferenceAudio = "reference_audio"
+        case supportsVoice = "voice"
+        case supportsStyle = "style"
+        case supportsReference = "reference"
         case supportsContinuation = "continuation"
+        case exclusiveInputs = "exclusive_inputs"
     }
 
     static func small(family: ModelFamily, generator: GeneratorKind) -> Self {
-        Self(supportsCaption: family == .v4, supportsVoiceCaption: family == .v5 && generator != .meanflow,
-             supportsStyleCaption: family == .v5,
-             supportsReferenceAudio: true, supportsContinuation: false)
+        let voice = family == .v5 && generator != .meanflow
+        return Self(supportsCaption: family == .v4, supportsVoice: voice, supportsStyle: family == .v5,
+                    supportsReference: true, supportsContinuation: false,
+                    exclusiveInputs: voice ? [[.voice, .reference]] : [])
     }
 
-    package func validate(_ request: SpeechRequest) throws {
-        if supportsCaption, request.voice != nil || request.style != nil {
-            throw IrodoriTTSError.generation("Use caption instead of voice or style for v4 models.")
+    public func validate(_ request: SpeechRequest) throws {
+        let fields: [(Input, String?, Bool)] = [
+            (.caption, request.caption, supportsCaption), (.voice, request.voice, supportsVoice),
+            (.style, request.style, supportsStyle), (.reference, request.reference, supportsReference)
+        ]
+        let supplied = fields.filter { $0.1 != nil }
+        for (input, _, supported) in supplied where !supported {
+            throw IrodoriTTSError.generation("This model does not support \(input.rawValue).")
         }
-        if !supportsCaption, request.caption != nil {
-            throw IrodoriTTSError.generation("Use voice or style where supported instead of caption for v5 models.")
-        }
-        if !supportsVoiceCaption, let voice = request.voice, !voice.irodoriPythonStripped().isEmpty {
-            throw IrodoriTTSError.generation("This model does not support Voice Design. Omit voice or use reference audio.")
-        }
-        if !supportsStyleCaption, let style = request.style, !style.irodoriPythonStripped().isEmpty {
-            throw IrodoriTTSError.generation("This model does not support style captions.")
-        }
-        if !supportsReferenceAudio, request.reference != nil {
-            throw IrodoriTTSError.generation("This model does not support reference audio.")
+        for group in exclusiveInputs where supplied.filter({ group.contains($0.0) }).count > 1 {
+            throw IrodoriTTSError.generation("Choose only one of " + group.map(\.rawValue).joined(separator: ", "))
         }
     }
 }
@@ -53,18 +69,7 @@ public struct AssetReport: Codable, Sendable {
     public let precision: String?
     public let configuration: String?
     public let issue: String?
-    /// The generator family validated by the checkpoint loader, independent of revision labels.
-    public internal(set) var modelVersion: String?
-
-    public internal(set) var capabilities: ModelCapabilities?
-    public internal(set) var generator: GeneratorKind?
-    public internal(set) var samplingSteps: Int?
-
-    private enum CodingKeys: String, CodingKey {
-        case missing, precision, configuration, issue, capabilities, generator
-        case samplingSteps = "sampling_steps"
-        case modelVersion = "model_version"
-    }
+    public internal(set) var profile: ModelProfile?
 }
 
 extension EngineOptions {
@@ -113,8 +118,7 @@ extension EngineOptions {
             }
         }
         return AssetReport(missing: missing, precision: checkpoint.precision, configuration: checkpoint.configuration,
-                           issue: checkpoint.issue, modelVersion: checkpoint.modelVersion,
-                           capabilities: checkpoint.capabilities, generator: checkpoint.generator, samplingSteps: checkpoint.samplingSteps)
+                           issue: checkpoint.issue, profile: checkpoint.profile)
     }
 
     package func inspectCheckpoint() -> AssetReport {
@@ -128,8 +132,7 @@ extension EngineOptions {
             let warning = precision == "bf16" && dtype == nil
                 ? "BF16 storage requires an explicit fp16 or fp32 runtime dtype" : nil
             return AssetReport(missing: [], precision: precision, configuration: source,
-                               issue: warning, modelVersion: config.modelVersion.map(String.init),
-                               capabilities: config.capabilities, generator: config.generator, samplingSteps: config.sampler.numSteps)
+                               issue: warning, profile: config.profile)
         } catch {
             return AssetReport(missing: [], precision: nil, configuration: nil, issue: error.localizedDescription)
         }

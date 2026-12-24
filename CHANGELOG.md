@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Breaking** — Swift exposes `engine.profile` and optional `report.profile`. CLI and MCP inventory entries use `profile`, and detailed replies use `assets.profile`. These replace flat model version, generator and step fields. Removed `supportsVoiceDesign` / `supports_voice_design`. Check [capabilities for each input](Docs/MCP/Reference.md#inventory-fields) and `exclusive_inputs` before rendering. Omit unsupported fields, including empty strings.
+- Fix v4 forced splits that previously emitted unknown IDs for missing subwords.
+
 - Support [v4.1 Small](Docs/Models/Setup.md#run-v41-small) RF, MF, PDD4 and PDD2 across Swift, CLI, recording jobs and MCP. Use upstream weights directly or run in FP16.
 - Use [v4 captions and emoji](Docs/MCP/Delivery.md#irodori-tts-v4) with optional reference audio. Inspect the selected model for its delivery guide and supported controls.
 - Unlabelled model directories now use revision `local`, including folders named `fp16` or `fp32`. Set [explicit labels](Docs/Models/CustomModels.md#label-custom-assets-for-jobs) to match existing job records.

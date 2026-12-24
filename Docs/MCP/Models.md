@@ -12,7 +12,7 @@ Call `irodori_info` with `{}`. This example shows part of the response while a r
 {
   "default_model_id": "studio",
   "models": [
-    {"model_id": "studio", "revision": "v5-original", "version": "5", "precision": "fp16"}
+    {"model_id": "studio", "revision": "v5-original", "profile": {"family": 5, "generator": "rf", "sampling_steps": 40}, "precision": "fp16"}
   ],
   "service": {
     "loaded_model_id": "studio",
@@ -58,7 +58,15 @@ The result has the same shape as `irodori_info` for one ID. A new registration i
   "model_id": "path:a820dcfdac92b50364c1d448",
   "label": "Narrator audition",
   "model_revision": "step-12000",
-  "model_version": "5",
+  "assets": {
+    "profile": {
+      "family": 5, "generator": "rf", "sampling_steps": 40,
+      "capabilities": {
+        "caption": false, "voice": true, "style": true, "reference": true,
+        "continuation": false, "exclusive_inputs": [["voice", "reference"]]
+      }
+    }
+  },
   "precision": "fp32",
   "loaded": false,
   "delivery": {"profile": "irodori-v5"}
@@ -95,18 +103,18 @@ Set one top-level `model_id` per batch or job. Split a script by checkpoint if i
 
 ## Choose the right delivery rules
 
-For neutral speech, start with plain text. Before directing dialogue or a wordless reaction, read `model_version` and `delivery` from registration or `irodori_info` **with the target ID**. The overview omits the guides.
+For neutral speech, start with plain text. Before directing dialogue or a wordless reaction, read `assets.profile.family` and `delivery` from registration or `irodori_info` **with the target ID**. The overview omits the guides.
 
 | Field in model details | Meaning |
 |---|---|
 | `model_id` | Opaque selection key to pass back to the service |
-| `model_version` | Recognized architecture and cue syntax, `"4"` or `"5"` on main |
+| `assets.profile.family` | Recognized architecture, integer `4` or `5` |
 | `model_revision` | Revision of the weights, such as `step-12000` |
 | `label` | Optional display name. It has no effect on model selection, delivery or replay. |
 
-For `irodori-v4`, follow [v4 captions and emoji](Delivery.md#irodori-tts-v4). For `irodori-v5`, read [the v5 guide](Delivery.md#irodori-tts-v5) at `delivery.guide_url` once per revision. Offline, use `delivery.guide`. Keep scripts, audio and local paths private when opening public documentation. If the profile is absent, check `assets.issue` before using cues. In 0.5.0 or later, read `generator` and `sampling_steps` together. RF reports `rf` and 40, PDD reports `pdd` and 4 or 2, and MF reports `meanflow` and 4. A shared v5 delivery profile describes text syntax.
+For `irodori-v4`, follow [v4 captions and emoji](Delivery.md#irodori-tts-v4). For `irodori-v5`, read [the v5 guide](Delivery.md#irodori-tts-v5) at `delivery.guide_url` once per revision. Offline, use `delivery.guide`. Keep scripts, audio and local paths private when opening public documentation. If the profile is absent, check `assets.issue` before using cues. Read `generator` and `sampling_steps` together inside `assets.profile`. RF reports `rf` and 40, PDD reports `pdd` and 4 or 2, and MF reports `meanflow` and 4. A shared v5 delivery profile describes text syntax.
 
-Read `assets.capabilities` from a detailed inspection. On main, `supports_voice_design` covers both v4 `caption` and v5 `voice`. Use `assets.capabilities.caption` or `voice_caption` to choose the field. When `supports_voice_design` is false, omit `voice` and avoid presets that set it. Use a registered reference, a compatible LoRA or neither. On v5 you can still set `style`. Recheck capabilities when switching models. The tool list stays fixed. The 0.4.0 server only supports RF and omits these fields.
+Use `assets.profile.capabilities` to check both explicit and inherited inputs. Omit fields marked false. For each group in `exclusive_inputs`, choose at most one field. On v4, `caption` can accompany a reference. On v5 MF, omit `voice` even in speaker presets. Recheck the profile when switching models. The tool list stays fixed.
 
 ## What survives a switch
 
