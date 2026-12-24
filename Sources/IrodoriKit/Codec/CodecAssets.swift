@@ -1,6 +1,6 @@
 import Foundation
 
-/// The subset of the upstream Core ML snapshots used by the v5 Small runtime.
+/// The subset of the upstream Core ML snapshots used by the Small runtime.
 package enum CodecAssets: String {
     case standard, fast, reference
 

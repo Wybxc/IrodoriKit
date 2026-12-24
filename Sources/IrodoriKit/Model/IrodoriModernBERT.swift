@@ -4,7 +4,7 @@ import MLXNN
 
 // MARK: - ModernBERT encoder (Swift port of mlx_audio/tts/models/irodori_tts/modernbert.py)
 //
-// v5 Small includes the pretrained text and caption backbones in the checkpoint.
+// Each Small checkpoint includes the pretrained text and caption backbones in the checkpoint.
 // Both use the bidirectional encoder stack. IrodoriTTSModel.moduleKey maps
 // Hugging Face parameter names to the Swift module tree.
 

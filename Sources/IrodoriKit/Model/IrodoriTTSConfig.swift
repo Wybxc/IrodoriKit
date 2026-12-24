@@ -314,7 +314,7 @@ struct IrodoriTTSConfig: Codable, Sendable {
             sampler.cfgScaleVoice = sampler.cfgScaleCaption
             if try sc?.decodeIfPresent(Float.self, forKey: .maxSeconds) == nil { sampler.maxSeconds = 30 }
         } else if modelVersion != 5 || dit.prefixDim == nil {
-            throw IrodoriTTSError.weights("Expected Irodori v4.1 or v4 or v5 Small metadata")
+            throw IrodoriTTSError.weights("Expected Irodori v4 or v5 Small metadata")
         }
         try validate()
         // Upstream may save the encoder configuration before or after adding the control tokens.
@@ -360,7 +360,7 @@ struct IrodoriTTSConfig: Codable, Sendable {
     }
 }
 
-/// Configuration of each pretrained ModernBERT backbone for v5
+/// Configuration of each pretrained ModernBERT backbone
 /// checkpoints (`dit.text_encoder_config`, a HuggingFace `ModernBertConfig`).
 /// Mirrors `mlx_audio/tts/models/irodori_tts/modernbert.py` `ModernBertConfig`.
 struct IrodoriModernBertConfig: Codable, Sendable {

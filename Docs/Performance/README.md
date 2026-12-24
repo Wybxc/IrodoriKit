@@ -1,6 +1,8 @@
 # How fast is IrodoriKit?
 
-For PDD4, PDD2 and MeanFlow, see [timing and LoRA transfer on M5 Pro](Distilled.md).
+For v4.1 Small, see [first clip, throughput and PyTorch numerical checks](V4.md).
+
+For v5 PDD4, PDD2 and MeanFlow, see [timing and LoRA transfer on M5 Pro](Distilled.md).
 
 For interactive speech, look at time to one **complete clip**. For a script, look at time to the **last clip**. The following measurements describe specific historical builds of the original v5 Small 40-step sampler. Performance on current `main`, another Mac or a different script can vary.
 
