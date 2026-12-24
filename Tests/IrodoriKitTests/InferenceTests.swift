@@ -80,7 +80,7 @@ func localInference() async throws {
     }
     await #expect(throws: CancellationError.self) { try await cancelled.value }
 
-    var pair = [plain, SpeechRequest(text: "駅まで一緒に行きましょうか。", id: "second", seed: 7, seconds: 2.5)]
+    var pair = [plain, SpeechRequest(text: "駅まで一緒に行きましょうか。", id: "second", seed: 7, seconds: 2.6)]
     for i in pair.indices {
         pair[i].adapter = adapters.keys.sorted().first
         pair[i].style = i == 0 ? "明るく" : "少しゆっくり話す"

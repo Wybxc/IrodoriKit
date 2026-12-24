@@ -62,7 +62,14 @@ private struct DecoderSignal {
 final class StandardDecoder {
     private let folder: URL
     private let inputModel: MLModel
-    private var models: [String: MLModel] = [:]
+    // Decoder actor isolation lets successive predictions reuse their backing storage.
+    private struct Tile {
+        let model: MLModel
+        let input: MLMultiArray
+        let provider: MLFeatureProvider
+        let width: Int
+    }
+    private var tiles: [String: Tile] = [:]
     private var temporaryGraph: URL?
 
     init(folder: URL) throws {
@@ -95,15 +102,22 @@ final class StandardDecoder {
         }
     }
 
-    private func load(_ name: String, function: String? = nil) throws -> MLModel {
+    private func tile(_ name: String, channels: Int, width: Int, function: String? = nil) throws -> Tile {
         let key = name + (function ?? "")
-        if let cached = models[key] { return cached }
+        if let cached = tiles[key] { return cached }
         let config = MLModelConfiguration()
         config.computeUnits = .cpuAndNeuralEngine
         if let function { config.functionName = function }
         let model = try MLModel(contentsOf: graphURL(name), configuration: config)
-        models[key] = model
-        return model
+        guard let constraint = model.modelDescription.inputDescriptionsByName["stage_input"]?.multiArrayConstraint,
+              constraint.dataType == .float16 else {
+            throw IrodoriTTSError.generation("Invalid DACVAE input shape")
+        }
+        let shape = [1, channels, 1, width].map(NSNumber.init(value:))
+        let input = try MLMultiArray(shape: shape, dataType: .float16)
+        let tile = Tile(model: model, input: input, provider: try features(["stage_input": input]), width: width)
+        tiles[key] = tile
+        return tile
     }
 
     func render(_ latent: [Float]) throws -> [Float] {
@@ -121,7 +135,8 @@ final class StandardDecoder {
             let left = max(0, min(cursor - 8, frames - width))
             let end = left + width == frames ? frames : left + width - 8
             try autoreleasepool {
-                let input = try floatArray([1, width, 32], values: Array(latent[left*32..<(left+width)*32]))
+                let values = width == frames ? latent : Array(latent[left*32..<(left+width)*32])
+                let input = try floatArray([1, width, 32], values: values)
                 let result = try inputModel.prediction(from: features(["latent": input]))
                 try first.copy(from: tensor(result, "out_0"), crop: cursor - left,
                                length: end - cursor, offset: cursor)
@@ -130,28 +145,29 @@ final class StandardDecoder {
         }
 
         let w1 = frames >= 64 ? 64 : (frames >= 24 ? 24 : 13)
+        let m1 = try tile("decoder-stage1", channels: 1536, width: w1, function: "f\(w1)")
+        let stage1 = try decode(first, with: m1, halo: 5, scale: 12, outputChannels: 768)
         let w2 = frames >= 64 ? 768 : 128
-        let m1 = try load("decoder-stage1", function: "f\(w1)")
-        let stage1 = try decode(first, with: m1, width: w1, halo: 5, scale: 12, outputChannels: 768)
-        let m2 = try load("decoder_stage_2_2d_fixed_w\(w2)")
-        let stage2 = try decode(stage1, with: m2, width: w2, halo: 5, scale: 10, outputChannels: 384)
-        let m3 = try load("decoder_stage_3_2d_fixed_w1536")
-        return try decode(stage2, with: m3, width: 1536, halo: 10, scale: 16, outputChannels: 1).data.map(Float.init)
+        let m2 = try tile("decoder_stage_2_2d_fixed_w\(w2)", channels: 768, width: w2)
+        let stage2 = try decode(stage1, with: m2, halo: 5, scale: 10, outputChannels: 384)
+        let m3 = try tile("decoder_stage_3_2d_fixed_w1536", channels: 384, width: 1536)
+        return try decode(stage2, with: m3, halo: 10, scale: 16, outputChannels: 1).data.map(Float.init)
     }
 
-    private func decode(_ source: DecoderSignal, with model: MLModel, width: Int, halo: Int,
+    private func decode(_ source: DecoderSignal, with primary: Tile, halo: Int,
                         scale: Int, outputChannels: Int) throws -> DecoderSignal {
-        guard width <= source.width, width > halo * 2,
-              let dtype = model.modelDescription.inputDescriptionsByName["stage_input"]?.multiArrayConstraint?.dataType,
-              dtype == .float16 else {
-            throw IrodoriTTSError.generation("Invalid DACVAE input shape")
-        }
-        let input = try MLMultiArray(shape: [1, source.channels, 1, width].map(NSNumber.init(value:)), dataType: dtype)
-        let provider = try features(["stage_input": input])
         var output = DecoderSignal(width: source.width * scale, channels: outputChannels)
         var start = 0
+        var current = primary
         while start < source.width {
             try Task.checkCancellation()
+            // Stage 2 can finish a short remainder with the same weights
+            // in up to three narrow windows. Keep the full overlap on both sides.
+            if current.width == 768 && source.width - start <= 3 * (128 - 2 * halo) {
+                current = try tile("decoder_stage_2_2d_fixed_w128", channels: 768, width: 128)
+            }
+            let width = current.width
+            let input = current.input
             let left = max(0, min(start - halo, source.width - width))
             // Only internal edges need context. Consume the final window once.
             let right = left + width
@@ -167,7 +183,7 @@ final class StandardDecoder {
                                width * MemoryLayout<Float16>.stride)
                     }
                 }
-                let prediction = try model.prediction(from: provider)
+                let prediction = try current.model.prediction(from: current.provider)
                 try output.copy(from: tensor(prediction, "stage_output"), crop: crop,
                                 length: count, offset: start * scale)
             }
