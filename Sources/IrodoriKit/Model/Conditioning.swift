@@ -237,7 +237,7 @@ actor Frontend {
                             newText: request.continuation == nil && following == nil ? nil : ids(target, config.maxTextLength),
                             history: following?.frames ?? request.continuation.map(history) ?? CodecFrames([], spec: config.codec), plain: plain,
                             voice: v4 ? caption("", request.caption, config.maxCaptionLength)
-                                      : caption("Voice: ", request.voice, config.maxVoiceLength),
+                                      : caption("Voice: ", request.voiceDescription, config.maxVoiceLength),
                             style: caption("Style: ", request.style, config.maxStyleLength),
                             reference: reference, interval: StageInterval(from: start))
     }

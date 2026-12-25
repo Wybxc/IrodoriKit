@@ -2,6 +2,7 @@
 import Foundation
 import IrodoriCommand
 import IrodoriKit
+import IrodoriJobs
 
 private let runID = UUID()
 
@@ -48,7 +49,9 @@ do {
     configureCommandPrecision()
     let options = try Options(Array(CommandLine.arguments.dropFirst()), extra: ["input", "pairs", "sizes", "model-id"])
     let file = options.flags["input"] ?? "Benchmarks/workloads/lines.json"
-    let requests = try JSONDecoder().decode([SpeechRequest].self, from: Data(contentsOf: URL(fileURLWithPath: file)))
+    let selected = try options.selected
+    let requests = try JSONDecoder().decode([Line].self, from: Data(contentsOf: URL(fileURLWithPath: file)))
+        .map { try $0.resolve(in: selected) }
     let pairs = Int(options.flags["pairs"] ?? "4") ?? 0
     guard pairs > 0, !requests.isEmpty else { throw Usage("Need positive --pairs and a nonempty batch") }
     let batches: [[SpeechRequest]]
@@ -66,7 +69,7 @@ do {
         warmup = requests
     }
     let output = try reserveJSONOutput()
-    let engine = try await IrodoriEngine(options.selected.engine)
+    let engine = try await IrodoriEngine(selected.engine)
     // Warm all sentence shapes and graphs. Pair -1 is excluded from analysis.
     try await trial(engine, warmup, -1, .pipeline, to: output)
     for pair in 0..<pairs {

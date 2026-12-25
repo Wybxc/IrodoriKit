@@ -27,26 +27,40 @@ public struct AudioContinuation: Codable, Sendable {
     }
 }
 
+/// Mutually exclusive speaker identity. The v4 caption and v5 style stay independent.
+public enum VoiceSource: Codable, Equatable, Sendable {
+    case recordings([String])
+    case embedding(String)
+    case description(String)
+}
+
 /// An alias is resolved against the engine's startup configuration, never as a client path.
 public struct SpeechRequest: Codable, Sendable {
     public var text: String
     public var id: String?
     public var caption: String?
-    public var voice: String?
+    public var voice: VoiceSource?
     public var style: String?
     public var adapter: String?
-    public var reference: String?
-    public var references: [String]?
-    public var embedding: String?
     public var split: TextSplit?
     public var continuation: AudioContinuation?
-    package var recordings: [String] { references ?? reference.map { [$0] } ?? [] }
+    package var recordings: [String] {
+        if case let .recordings(names) = voice { return names }
+        return []
+    }
+    package var embedding: String? {
+        if case let .embedding(name) = voice { return name }
+        return nil
+    }
+    var voiceDescription: String? {
+        if case let .description(text) = voice { return text }
+        return nil
+    }
     public var seed: Int?
     public var seconds: Float?
 
-    public init(text: String, id: String? = nil, caption: String? = nil, voice: String? = nil, style: String? = nil,
-                adapter: String? = nil, reference: String? = nil, references: [String]? = nil,
-                embedding: String? = nil, continuation: AudioContinuation? = nil, split: TextSplit? = nil,
+    public init(text: String, id: String? = nil, caption: String? = nil, voice: VoiceSource? = nil, style: String? = nil,
+                adapter: String? = nil, continuation: AudioContinuation? = nil, split: TextSplit? = nil,
                 seed: Int? = nil, seconds: Float? = nil) {
         self.text = text
         self.id = id
@@ -54,9 +68,6 @@ public struct SpeechRequest: Codable, Sendable {
         self.voice = voice
         self.style = style
         self.adapter = adapter
-        self.reference = reference
-        self.references = references
-        self.embedding = embedding
         self.split = split
         self.continuation = continuation
         self.seed = seed
@@ -65,7 +76,7 @@ public struct SpeechRequest: Codable, Sendable {
 
     package func validate(_ options: EngineOptions) throws {
         guard !text.irodoriPythonStripped().isEmpty, text.utf8.count <= 196608,
-              (caption?.utf8.count ?? 0) <= 4096, (voice?.utf8.count ?? 0) <= 4096, (style?.utf8.count ?? 0) <= 4096,
+              (caption?.utf8.count ?? 0) <= 4096, (voiceDescription?.utf8.count ?? 0) <= 4096, (style?.utf8.count ?? 0) <= 4096,
               (id?.utf8.count ?? 0) <= 128 else {
             throw IrodoriTTSError.generation("Provide a nonblank transcript up to 196608 bytes, captions up to 4096 bytes and id up to 128 bytes")
         }
@@ -75,7 +86,7 @@ public struct SpeechRequest: Codable, Sendable {
         if let embedding, options.embeddings[embedding] == nil {
             throw IrodoriTTSError.generation("Unknown speaker embedding alias")
         }
-        if references?.isEmpty == true { throw IrodoriTTSError.generation("Expected at least one recording") }
+        if case .recordings([]) = voice { throw IrodoriTTSError.generation("Expected at least one recording") }
         if let continuation {
             guard !continuation.originalText.irodoriPythonStripped().isEmpty, continuation.originalText.utf8.count <= 16384,
                   options.references[continuation.audio] != nil, options.referenceEncoder != nil else {

@@ -58,10 +58,14 @@ private func finished(_ id: String, on service: InferenceService) async throws -
     let engine = EngineOptions(model: dir, codec: dir, adapters: ["a": dir],
                                references: ["mic": dir.appending(path: "mic.wav")], referenceEncoder: dir)
     let config = try ServiceConfiguration(engine: engine, output: dir, speakers: ["host": host], plans: dir)
+    let cleared = try Line(text: "朝", speaker: "host", clearVoice: true).resolve(in: config)
+    #expect(cleared.voice == nil && cleared.adapter == "a" && cleared.seed == 9)
+    #expect(throws: JobIssue.self) { try Line(text: "朝", voice: "声", reference: "mic").resolve(in: config) }
+    #expect(throws: JobIssue.self) { try Line(text: "朝", embedding: "si", clearVoice: true).resolve(in: config) }
     let direct = try Line(text: "朝", speaker: "host", embedding: "si").resolve(in: config)
     #expect(direct.recordings.isEmpty && direct.embedding == "si" && direct.style == "自然に")
     let clips = try Line(text: "朝", speaker: "host", references: ["b", "a"]).resolve(in: config)
-    #expect(clips.reference == nil && clips.recordings == ["b", "a"])
+    #expect(clips.voice == .recordings(["b", "a"]))
     let file = dir.appending(path: "a.jsonl")
     try Data("""
         {"line_id":"7","take_id":"A","text":"AI","reading":"エーアイ","speaker":"host","style":"静かに"}
@@ -73,8 +77,8 @@ private func finished(_ id: String, on service: InferenceService) async throws -
     let first = plan.items[0]
     #expect(first.source.text == "AI" && first.speakerVersion == "2")
     #expect(first.effective?.text == "エーアイ" && first.effective?.style == "静かに")
-    #expect(first.effective?.reference == "mic" && first.effective?.seed == 9)
-    #expect(plan.items[2].effective?.reference == nil)
+    #expect(first.effective?.voice == .recordings(["mic"]) && first.effective?.seed == 9)
+    #expect(plan.items[2].effective?.voice == .description("明るい"))
     #expect(plan.pending(excluding: []) == [0, 2, 1])
     #expect(throws: JobIssue.self) { try JobPlan(Submission(), lines: [items[0], items[0]], options: config) }
     #expect(throws: JobIssue.self) { try Plans.decode(Data(#"[{"text":"一","model_id":"other"}]"#.utf8)) }
@@ -121,7 +125,7 @@ private func checkpoint(in dir: URL, meanFlow: Bool = false) throws -> URL {
     #expect(try line.resolve(in: options).caption == "穏やかに")
     let data = Data(#"{"text":"朝","speaker":"a","caption":"明るく"}"#.utf8)
     let result = try JSONDecoder().decode(Line.self, from: data).resolve(in: options)
-    #expect(result.caption == "明るく" && result.reference == "mic")
+    #expect(result.caption == "明るく" && result.voice == .recordings(["mic"]))
 }
 
 @Test func meanFlowRejectsVoiceBeforeLoading() async throws {

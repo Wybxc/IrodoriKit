@@ -57,19 +57,19 @@ public struct ModelCapabilities: Codable, Equatable, Sendable {
     }
 
     public func validate(_ request: SpeechRequest) throws {
-        let fields: [(Input, String?, Bool)] = [
-            (.caption, request.caption, supportsCaption), (.voice, request.voice, supportsVoice),
-            (.style, request.style, supportsStyle), (.reference, request.reference, supportsReference),
-            (.references, request.references.map { _ in "audio" }, supportsReference),
-            (.embedding, request.embedding, supportsEmbedding),
-            (.continuation, request.continuation?.audio, supportsContinuation)
-        ]
-        let supplied = fields.filter { $0.1 != nil }
-        for (input, _, supported) in supplied where !supported {
-            throw IrodoriTTSError.generation("This model does not support \(input.rawValue).")
+        func require(_ supported: Bool, _ input: Input) throws {
+            if !supported { throw IrodoriTTSError.generation("This model does not support \(input.rawValue).") }
         }
-        for group in exclusiveInputs where supplied.filter({ group.contains($0.0) }).count > 1 {
-            throw IrodoriTTSError.generation("Choose only one of " + group.map(\.rawValue).joined(separator: ", "))
+        if request.caption != nil { try require(supportsCaption, .caption) }
+        if request.style != nil { try require(supportsStyle, .style) }
+        if request.continuation != nil { try require(supportsContinuation, .continuation) }
+        switch request.voice {
+        case .description: try require(supportsVoice, .voice)
+        case .embedding: try require(supportsEmbedding, .embedding)
+        case .recordings(let names):
+            try require(supportsReference, .references)
+            guard !names.isEmpty else { throw IrodoriTTSError.generation("Expected at least one recording") }
+        case nil: break
         }
     }
 }

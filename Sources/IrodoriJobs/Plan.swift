@@ -28,6 +28,7 @@ public struct Speaker: Codable, Sendable {
 /// Shared by short calls, JSON arrays, JSON Lines and durable jobs.
 public struct Line: Codable, Sendable {
     // Decode absent text as a per-item problem so neighbouring takes survive.
+    public var clearVoice: Bool?
     public var references: [String]?
     public var embedding: String?
     public var split: TextSplit?
@@ -41,7 +42,8 @@ public struct Line: Codable, Sendable {
     public init(text: String, id: String? = nil, lineID: String? = nil, takeID: String? = nil,
                 speaker: String? = nil, reading: String? = nil, caption: String? = nil, voice: String? = nil, style: String? = nil,
                 adapter: String? = nil, reference: String? = nil, references: [String]? = nil, embedding: String? = nil, continuation: AudioContinuation? = nil,
-                split: TextSplit? = nil, seed: Int? = nil, seconds: Float? = nil) {
+                clearVoice: Bool? = nil, split: TextSplit? = nil, seed: Int? = nil, seconds: Float? = nil) {
+        self.clearVoice = clearVoice
         self.split = split
         self.continuation = continuation
         self.text = text
@@ -83,6 +85,7 @@ public struct Line: Codable, Sendable {
         voice = try fields.decodeIfPresent(String.self, forKey: .voice)
         style = try fields.decodeIfPresent(String.self, forKey: .style)
         adapter = try fields.decodeIfPresent(String.self, forKey: .adapter)
+        clearVoice = try fields.decodeIfPresent(Bool.self, forKey: .clearVoice)
         split = try fields.decodeIfPresent(TextSplit.self, forKey: .split)
         continuation = try fields.decodeIfPresent(AudioContinuation.self, forKey: .continuation)
         references = try fields.decodeIfPresent([String].self, forKey: .references)
@@ -106,19 +109,30 @@ public struct Line: Codable, Sendable {
         }
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               text.utf8.count <= 196608 else { throw JobIssue("Expected nonblank text up to 196608 bytes") }
-        let inherit = voice == nil && reference == nil && references == nil && embedding == nil
+        func source(_ description: String?, _ one: String?, _ clips: [String]?, _ file: String?) throws -> VoiceSource? {
+            let sources: [VoiceSource] = [
+                description.map(VoiceSource.description), one.map { .recordings([$0]) },
+                clips.map(VoiceSource.recordings), file.map(VoiceSource.embedding)
+            ].compactMap { $0 }
+            guard sources.count <= 1 else { throw JobIssue("Choose only one of voice, reference, references, embedding") }
+            return sources.first
+        }
+        var identity = try source(voice, reference, references, embedding)
+        if clearVoice == true {
+            guard identity == nil else { throw JobIssue("Do not combine clear_voice with a voice source") }
+        } else if identity == nil, let defaults {
+            identity = try source(defaults.voice, defaults.reference, defaults.references, defaults.embedding)
+        }
         return SpeechRequest(text: reading ?? text, id: id, caption: caption ?? defaults?.caption,
-                             voice: inherit ? defaults?.voice : voice,
+                             voice: identity,
                              style: style ?? defaults?.style, adapter: adapter ?? defaults?.adapter,
-                             reference: inherit ? defaults?.reference : reference,
-                             references: inherit ? defaults?.references : references,
-                             embedding: inherit ? defaults?.embedding : embedding,
                              continuation: continuation, split: split, seed: seed ?? defaults?.seed ?? 0,
                              seconds: seconds ?? defaults?.seconds)
     }
 
     private enum CodingKeys: String, CodingKey {
         case text, id, speaker, reading, caption, voice, style, adapter, reference, references, embedding, continuation, split, seed, seconds
+        case clearVoice = "clear_voice"
         case lineID = "line_id"
         case takeID = "take_id"
     }

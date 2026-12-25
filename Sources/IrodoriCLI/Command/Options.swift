@@ -98,8 +98,8 @@ package struct Options: Sendable {
         var revisions = [String: String]()
         var args = args.makeIterator()
         while let arg = args.next() {
-            if arg == "--play", extra.contains("play") {
-                guard values.updateValue("true", forKey: "play") == nil else { throw Usage("Repeated --play") }
+            if ["--play", "--clear-voice"].contains(arg), extra.contains(String(arg.dropFirst(2))) {
+                guard values.updateValue("true", forKey: String(arg.dropFirst(2))) == nil else { throw Usage("Repeated \(arg)") }
                 continue
             }
             guard arg.hasPrefix("--"), let value = args.next(), !value.isEmpty else {

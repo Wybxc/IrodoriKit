@@ -64,6 +64,7 @@ private enum Schema {
             "take_id": ["type": "string", "description": "Candidate at this line. Defaults to A."],
             "speaker": ["type": "string", "description": "Named defaults from irodori_info. Item settings take precedence."],
             "caption": ["type": "string", "description": "v4 only. One description of voice and delivery, optionally with reference audio."],
+            "clear_voice": ["type": "boolean", "description": "Ignore the preset identity. Omit voice, reference, references and embedding. Other preset defaults still apply."],
             "voice": ["type": "string", "description": "v5 voice description, mutually exclusive with reference. Use only if assets.profile.capabilities.voice is true."],
             "style": ["type": "string", "description": "v5 speaking style. For v4 use caption."],
             "adapter": ["type": "string", "description": "Registered LoRA alias."],

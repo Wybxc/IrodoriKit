@@ -29,7 +29,7 @@ let package = Package(
         .executableTarget(name: "IrodoriCLI", dependencies: [
             "IrodoriCommand", "IrodoriKit", "IrodoriJobs", .product(name: "MCP", package: "swift-sdk"),
         ], exclude: ["Command"]),
-        .executableTarget(name: "IrodoriBenchmark", dependencies: ["IrodoriCommand", "IrodoriKit"],
+        .executableTarget(name: "IrodoriBenchmark", dependencies: ["IrodoriCommand", "IrodoriKit", "IrodoriJobs"],
                           path: "Benchmarks",
                           exclude: ["workloads", "Results", "analyze.py", "README.md"],
                           sources: ["main.swift"]),

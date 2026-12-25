@@ -422,7 +422,7 @@ func sampleWithFallback<Input: Sendable, Output: Sendable>(
 /// Bound padded work and memory including text, speaker, style and tag CFG replicas.
 func canPack(_ frames: [Int], request: SpeechRequest, context: Int = 0) -> Bool {
     guard frames.count > 1 else { return true }
-    let branches = 3 + (request.recordings.isEmpty && request.embedding == nil && request.caption == nil && request.voice == nil ? 0 : 1) + (request.style == nil ? 0 : 1)
+    let branches = 3 + (request.caption == nil && request.voice == nil ? 0 : 1) + (request.style == nil ? 0 : 1)
     let longest = frames.max()!
     let rows = frames.count * branches
     // Before encoding we only know latent lengths. Afterwards also cap padded

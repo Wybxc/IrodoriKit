@@ -23,6 +23,7 @@ irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen
 
 --text-file FILE       Read UTF-8 text (- for stdin). Auto splits overflow into one WAV with 300 ms gaps.
 --split single         Keep a single pass. Explicit seconds or continuation always use one pass.
+--clear-voice          Ignore the preset voice source while retaining delivery, adapter and timing.
 --ref NAME / --ref-wav FILE  Repeat in order for one speaker (48 kHz, up to 120 s combined).
 --continuation-wav FILE | --continuation NAME  v5 previous audio, requires --original-text TEXT.
                        Supply only the new speech in --text. Output excludes the previous audio.
@@ -49,7 +50,7 @@ private enum Command: String {
         case .registerModel: ["connect", "path", "revision", "label"]
         case .doctor: ["model-id"]
         case .speak: ["connect", "model-id", "text", "text-file", "split", "reading", "id", "speaker", "line-id", "take-id",
-                      "caption", "voice", "ref", "ref-wav", "ref-embed", "speaker-embedding", "continuation-wav", "continuation", "original-text", "style", "lora", "seed", "seconds", "out", "play"]
+                      "caption", "voice", "clear-voice", "ref", "ref-wav", "ref-embed", "speaker-embedding", "continuation-wav", "continuation", "original-text", "style", "lora", "seed", "seconds", "out", "play"]
         case .batch: ["connect", "input", "model-id"]
         case .run, .submit: ["connect", "model-id", "input", "plan", "request-id", "parent-job-id",
                             "retry-of", "order", "analyze", "format"]
@@ -147,6 +148,7 @@ private struct Invocation {
         line.speaker = flags["speaker"]
         line.reading = flags["reading"]
         line.caption = flags["caption"]
+        line.clearVoice = flags["clear-voice"] == nil ? nil : true
         line.voice = flags["voice"]
         line.style = flags["style"]
         line.adapter = flags["lora"]

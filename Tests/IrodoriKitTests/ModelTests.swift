@@ -43,12 +43,12 @@ func v4Tokenizer() async throws {
     #expect(microBatchRanges([next, next], limit: 2).count == 2)
     #expect(v5.exclusiveInputs == [[.voice, .reference, .references, .embedding]])
     #expect(throws: IrodoriTTSError.self) {
-        try v5.validate(.init(text: "朝", voice: "穏やかに", reference: "host"))
+        try config.capabilities.validate(.init(text: "朝", voice: .description("穏やかに")))
     }
     #expect(config.sampler.cfgMinTVoice == 0.5 && config.sampler.maxSeconds == 30)
     for generator in [GeneratorKind.rf, .pdd, .meanflow] {
         config.generator = generator
-        try config.capabilities.validate(.init(text: "朝", caption: "穏やかに", reference: "host"))
+        try config.capabilities.validate(.init(text: "朝", caption: "穏やかに", voice: .recordings(["host"])))
         #expect(throws: IrodoriTTSError.self) {
             try config.capabilities.validate(.init(text: "朝", style: "穏やかに"))
         }
@@ -212,7 +212,7 @@ func v4Tokenizer() async throws {
     #expect(throws: IrodoriTTSError.self) { try speakerEmbedding(file, width: 4, dtype: .float32) }
     let capabilities = IrodoriTTSConfig().capabilities
     #expect(throws: IrodoriTTSError.self) {
-        try capabilities.validate(.init(text: "声", references: ["a"], embedding: "b"))
+        try capabilities.validate(.init(text: "声", voice: .recordings([])))
     }
 }
 

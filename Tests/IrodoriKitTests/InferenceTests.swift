@@ -90,7 +90,7 @@ func localInference() async throws {
     let plain = SpeechRequest(text: "明日また会いましょう。", id: "base", seed: 101, seconds: 2.1)
     if engine.profile.generator == .meanflow {
         var unsupported = plain
-        unsupported.voice = "落ち着いた声"
+        unsupported.voice = .description("落ち着いた声")
         await #expect(throws: IrodoriTTSError.self) { try await engine.synthesize(unsupported) }
     }
     if engine.profile.capabilities.supportsContinuation {
@@ -169,8 +169,8 @@ func localInference() async throws {
             #expect(next.normalizedText == "次の朝。")
             #expect(next.samples.count == 52800)
         }
-        pair[0].reference = "short"
-        pair[1].reference = "long"
+        pair[0].voice = .recordings(["short"])
+        pair[1].voice = .recordings(["long"])
         for clip in try await comparePair(pair) {
             let execution = try #require(clip.metrics.sampling)
             #expect(execution.actualRows == 2 && execution.peakBranches >= 3)
