@@ -20,7 +20,7 @@ public struct ModelProfile: Codable, Equatable, Sendable {
 /// Names correspond to request fields. Local availability of a recording is separate.
 public struct ModelCapabilities: Codable, Equatable, Sendable {
     public enum Input: String, Codable, Sendable {
-        case caption, voice, style, reference, references, embedding
+        case caption, voice, style, reference, references, embedding, continuation
     }
 
     public let supportsCaption: Bool
@@ -48,7 +48,7 @@ public struct ModelCapabilities: Codable, Equatable, Sendable {
         let voice = family == .v5 && generator != .meanflow
         return Self(supportsCaption: family == .v4, supportsVoice: voice, supportsStyle: family == .v5,
                     supportsReference: true, supportsEmbedding: true, maxReferenceSeconds: maxReferenceSeconds,
-                    supportsContinuation: false,
+                    supportsContinuation: family == .v5,
                     exclusiveInputs: [(voice ? [.voice] : []) + [.reference, .references, .embedding]])
     }
 
@@ -57,7 +57,8 @@ public struct ModelCapabilities: Codable, Equatable, Sendable {
             (.caption, request.caption, supportsCaption), (.voice, request.voice, supportsVoice),
             (.style, request.style, supportsStyle), (.reference, request.reference, supportsReference),
             (.references, request.references.map { _ in "audio" }, supportsReference),
-            (.embedding, request.embedding, supportsEmbedding)
+            (.embedding, request.embedding, supportsEmbedding),
+            (.continuation, request.continuation?.audio, supportsContinuation)
         ]
         let supplied = fields.filter { $0.1 != nil }
         for (input, _, supported) in supplied where !supported {

@@ -221,7 +221,7 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
                 aliases["embedding/" + name] = engine.embeddings[name]?.standardizedFileURL.path
                 files["embedding/" + name] = engine.embeddings[name]
             }
-            for name in request.recordings {
+            for name in request.recordings + (request.continuation.map { [$0.audio] } ?? []) {
                 aliases["reference/" + name] = engine.references[name]?.standardizedFileURL.path
                 aliases["encoder"] = engine.referenceEncoder?.standardizedFileURL.path
                 files["reference/" + name] = engine.references[name]

@@ -257,6 +257,7 @@ struct IrodoriTTSConfig: Codable, Sendable {
     var minFrames: Int = 25
     var maxReferenceSeconds: Double = 120
     var referenceFrames: Int { Int((maxReferenceSeconds * 25).rounded(.up)) }
+    var maxPrefixFrames: Int = 1500
     var maxClipFrames: Int = 1500
     var maxStyleLength: Int = 256
     var maxVoiceLength: Int = 256
@@ -281,6 +282,7 @@ struct IrodoriTTSConfig: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case minFrames = "min_frames"
         case maxReferenceSeconds = "ref_max_seconds"
+        case maxPrefixFrames = "max_prefix_frames"
         case maxClipFrames = "max_clip_frames"
         case maxCaptionLength = "max_caption_length"
         case maxStyleLength = "max_style_length"
@@ -299,6 +301,7 @@ struct IrodoriTTSConfig: Codable, Sendable {
             maxReferenceSeconds = min(cap, 120)
         }
         minFrames = try c.decodeIfPresent(Int.self, forKey: .minFrames) ?? 25
+        maxPrefixFrames = try c.decodeIfPresent(Int.self, forKey: .maxPrefixFrames) ?? 1500
         maxClipFrames = try c.decodeIfPresent(Int.self, forKey: .maxClipFrames) ?? 1500
         maxStyleLength = try c.decodeIfPresent(Int.self, forKey: .maxStyleLength) ?? 256
         maxVoiceLength = try c.decodeIfPresent(Int.self, forKey: .maxVoiceLength) ?? 256
@@ -339,7 +342,7 @@ struct IrodoriTTSConfig: Codable, Sendable {
 
     private func validate() throws {
         guard sampleRate == 48_000, audioDownsampleFactor == 1920,
-              minFrames > 0, maxClipFrames >= minFrames, maxClipFrames <= 1500 else {
+              maxPrefixFrames > 0, minFrames > 0, maxClipFrames >= minFrames, maxClipFrames <= 1500 else {
             throw IrodoriTTSError.generation("Invalid Irodori audio settings")
         }
         guard (dit.flowParameterization == "rf_velocity" && sampler.numSteps == 40)

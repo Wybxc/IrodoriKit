@@ -99,6 +99,8 @@ struct Prepared: Sendable {
     let request: SpeechRequest
     let normalizedText: String
     let text: [Int32]
+    let newText: [Int32]?
+    let history: [Float]
     let plain: [Int32]?
     let voice: [Int32]?
     let style: [Int32]?
@@ -106,7 +108,7 @@ struct Prepared: Sendable {
     let interval: StageInterval
 
     func compatible(with first: Prepared) -> Bool {
-        request.adapter == first.request.adapter && (plain == nil) == (first.plain == nil)
+        history.isEmpty && first.history.isEmpty && request.adapter == first.request.adapter && (plain == nil) == (first.plain == nil)
             && (reference != nil || request.embedding != nil) == (first.reference != nil || first.request.embedding != nil) && (voice == nil) == (first.voice == nil)
             && (style == nil) == (first.style == nil)
     }
@@ -151,6 +153,16 @@ actor Frontend {
         return values
     }
 
+    private func history(_ source: AudioContinuation) throws -> [Float] {
+        guard let url = options.references[source.audio], let folder = options.referenceEncoder else {
+            throw IrodoriTTSError.generation("Missing continuation recording or encoder")
+        }
+        if referenceEncoder == nil { referenceEncoder = try ReferenceEncoder(folder: folder) }
+        guard let referenceEncoder else { throw IrodoriTTSError.generation("Missing encoder") }
+        let values = try referenceEncoder.encode(url, config: config, history: true)
+        return Array(values.suffix(min(config.maxPrefixFrames, config.maxClipFrames) * config.dit.latentDim))
+    }
+
     func prepare(_ request: SpeechRequest) throws -> Prepared {
         try Task.checkCancellation()
         let start = ProcessInfo.processInfo.systemUptime
@@ -189,14 +201,17 @@ actor Frontend {
         try config.capabilities.validate(request)
         let v4 = config.family == .v4
         let normalized = v4 ? irodoriNormalizeTextUpstream(request.text, family: .v4) : irodoriV5Normalize(request.text)
-        let text = normalized.irodoriPythonStripped()
-        guard !text.isEmpty else { throw IrodoriTTSError.tokenizer("Empty transcript") }
+        let target = normalized.irodoriPythonStripped()
+        let original = request.continuation.map { irodoriV5Normalize($0.originalText) } ?? ""
+        let text = (original + normalized).irodoriPythonStripped()
+        guard !target.isEmpty else { throw IrodoriTTSError.tokenizer("Empty transcript") }
         let stripped = annotation.stringByReplacingMatches(
             in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "")
         let s = config.sampler
         let guideTags = !v4 && config.generator == .rf && (s.cfgScaleTag != s.cfgScaleText || s.cfgMinTTag > s.cfgMinT)
         let plain = guideTags && stripped != text && !stripped.irodoriPythonStripped().isEmpty
             ? try ids(stripped, config.maxTextLength) : nil
+        let combined = try ids(text, config.maxTextLength)
         var reference: [Float]?
         if !request.recordings.isEmpty {
             var joined = [Float]()
@@ -213,7 +228,9 @@ actor Frontend {
             guard values.count >= patch else { throw IrodoriTTSError.generation("Reference shorter than one speaker patch") }
             reference = Array(values.prefix(values.count - values.count % patch))
         }
-        return try Prepared(request: request, normalizedText: text, text: ids(text, config.maxTextLength), plain: plain,
+        return try Prepared(request: request, normalizedText: target, text: combined,
+                            newText: request.continuation == nil ? nil : ids(target, config.maxTextLength),
+                            history: request.continuation.map(history) ?? [], plain: plain,
                             voice: v4 ? caption("", request.caption, config.maxCaptionLength)
                                       : caption("Voice: ", request.voice, config.maxVoiceLength),
                             style: caption("Style: ", request.style, config.maxStyleLength),
@@ -234,9 +251,10 @@ extension IrodoriTTSModel {
         }
         let tokens = MLXArray(input.text).reshaped(1, -1)
         let transcript = encode(tokens)
+        let target = input.newText.map { MLXArray($0).reshaped(1, -1) }
         let plain = input.plain.map { encode(MLXArray($0).reshaped(1, -1)) }
         return IrodoriConditions(
-            durationIDs: tokens, durationText: transcript, text: transcript, speaker: speaker,
+            durationIDs: target ?? tokens, durationText: target.map(encode) ?? transcript, text: transcript, speaker: speaker,
             voice: caption(input.voice, model.captionEncoder, model.captionNorm),
             style: model.styleEncoder.flatMap { encoder in
                 model.styleNorm.flatMap { caption(input.style, encoder, $0) }

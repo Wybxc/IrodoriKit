@@ -37,6 +37,10 @@ func v4Tokenizer() async throws {
     var config = try IrodoriTTSConfig.fromMetadata(["config_json": dit, "text_encoder_config_json": "{}"])
     #expect(config.family == .v4 && config.maxTextLength == 256 && config.maxCaptionLength == 512)
     let v5 = IrodoriTTSConfig().profile.capabilities
+    let next = SpeechRequest(text: "次", continuation: .init(audio: "a", originalText: "前"))
+    try v5.validate(next)
+    #expect(throws: IrodoriTTSError.self) { try config.capabilities.validate(next) }
+    #expect(microBatchRanges([next, next], limit: 2).count == 2)
     #expect(v5.exclusiveInputs == [[.voice, .reference, .references, .embedding]])
     #expect(throws: IrodoriTTSError.self) {
         try v5.validate(.init(text: "朝", voice: "穏やかに", reference: "host"))

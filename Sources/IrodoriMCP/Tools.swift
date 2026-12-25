@@ -67,6 +67,14 @@ private enum Schema {
             "voice": ["type": "string", "description": "v5 voice description, mutually exclusive with reference. Use only if assets.profile.capabilities.voice is true."],
             "style": ["type": "string", "description": "v5 speaking style. For v4 use caption."],
             "adapter": ["type": "string", "description": "Registered LoRA alias."],
+            "continuation": [
+                "type": "object", "required": ["audio", "original_text"], "additionalProperties": false,
+                "description": "v5 only. Continue a registered recording. Put only new speech in text. Returns only the new audio.",
+                "properties": [
+                    "audio": ["type": "string", "description": "Alias from service.references."],
+                    "original_text": ["type": "string", "minLength": 1, "description": "Accurate transcript with punctuation and tags."],
+                ],
+            ],
             "embedding": ["type": "string", "description": "Speaker Inversion alias from service.embeddings. Replaces voice and reference audio."],
             "references": ["type": "array", "minItems": 1, "items": ["type": "string"],
                            "description": "Ordered aliases from service.references for one authorized voice. Use instead of reference, embedding or voice. Combined cap in max_reference_seconds."],

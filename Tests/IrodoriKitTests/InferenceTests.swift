@@ -79,7 +79,7 @@ func localInference() async throws {
     let temporary = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: temporary) }
     let encoder = root.appending(path: "reference")
-    if report.profile?.generator == .rf && FileManager.default.fileExists(atPath: encoder.path) {
+    if decoder == .standard && report.profile?.generator == .rf && FileManager.default.fileExists(atPath: encoder.path) {
         try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
         options.referenceEncoder = encoder
         options.references = ["short": temporary.appending(path: "s.wav"), "long": temporary.appending(path: "l.wav")]
@@ -157,6 +157,12 @@ func localInference() async throws {
         try clips[1].wav().write(to: long)
         pair[0].text = engine.profile.family == .v4 ? "🤭こんにちは。" : "[happy]こんにちは。"
         pair[1].text = engine.profile.family == .v4 ? "👂また明日の朝にここで会いましょう。" : "[sad]また明日の朝にここで会いましょう。"
+        if engine.profile.capabilities.supportsContinuation {
+            let history = AudioContinuation(audio: "short", originalText: clips[0].normalizedText)
+            let next = try await engine.synthesize(.init(text: "次の朝。", continuation: history, seconds: 1.1))
+            #expect(next.normalizedText == "次の朝。")
+            #expect(next.samples.count == 52800)
+        }
         pair[0].reference = "short"
         pair[1].reference = "long"
         for clip in try await comparePair(pair) {

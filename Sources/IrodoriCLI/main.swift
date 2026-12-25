@@ -22,6 +22,8 @@ irodori cancel --connect SOCKET --job-id JOB
 irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen WAVs
 
 --ref NAME / --ref-wav FILE  Repeat in order for one speaker (48 kHz, up to 120 s combined).
+--continuation-wav FILE | --continuation NAME  v5 previous audio, requires --original-text TEXT.
+                       Supply only the new speech in --text. Output excludes the previous audio.
 --ref-embed FILE       Speaker Inversion instead of recordings or --voice. No encoder required.
 --caption DESCRIPTION  v4 voice and delivery, optionally with --ref. For v5 use --voice or --style.
 --connect SOCKET       Share the service of irodori-mcp --listen SOCKET
@@ -45,7 +47,7 @@ private enum Command: String {
         case .registerModel: ["connect", "path", "revision", "label"]
         case .doctor: ["model-id"]
         case .speak: ["connect", "model-id", "text", "reading", "id", "speaker", "line-id", "take-id",
-                      "caption", "voice", "ref", "ref-wav", "ref-embed", "speaker-embedding", "style", "lora", "seed", "seconds", "out", "play"]
+                      "caption", "voice", "ref", "ref-wav", "ref-embed", "speaker-embedding", "continuation-wav", "continuation", "original-text", "style", "lora", "seed", "seconds", "out", "play"]
         case .batch: ["connect", "input", "model-id"]
         case .run, .submit: ["connect", "model-id", "input", "plan", "request-id", "parent-job-id",
                             "retry-of", "order", "analyze", "format"]
@@ -137,6 +139,9 @@ private struct Invocation {
         line.adapter = flags["lora"]
         if !options.recordingNames.isEmpty { line.references = options.recordingNames }
         line.embedding = flags["speaker-embedding"]
+        if flags["continuation"] != nil || flags["original-text"] != nil {
+            line.continuation = try AudioContinuation(audio: required("continuation"), originalText: required("original-text"))
+        }
         line.seed = try number("seed")
         line.seconds = try number("seconds")
         return ShortBatch(items: [line], mode: mode, modelID: flags["model-id"])

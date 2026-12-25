@@ -24,6 +24,9 @@ extension IrodoriTTSConfig {
         }
         var root = [String: Any]()
         root["ref_max_seconds"] = dit["ref_max_seconds"]
+        if let sampling = dit["sampling"] as? [String: Any] {
+            for key in ["max_clip_frames", "min_frames", "max_prefix_frames"] { root[key] = sampling[key] }
+        }
         root["sampler"] = dit["sampling"]
         root["model_version"] = version
         root["max_caption_length"] = dit["max_caption_len"]

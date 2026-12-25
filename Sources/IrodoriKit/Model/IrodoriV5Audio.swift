@@ -77,10 +77,13 @@ final class ReferenceEncoder {
         model = try MLModel(contentsOf: root.appending(path: "dacvae_encode_stats.mlmodelc"), configuration: config)
     }
 
-    func encode(_ url: URL, config: IrodoriTTSConfig) throws -> [Float] {
+    func encode(_ url: URL, config: IrodoriTTSConfig, history: Bool = false) throws -> [Float] {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         let format = file.processingFormat
-        let count = min(file.length, Int64(config.referenceFrames * 1920))
+        // History needs the end, keeping the original frame grid and final partial hop.
+        // Bound normalization to the last two minutes even for a very long recording.
+        if history { file.framePosition = max(0, (file.length / 1920 - 3000) * 1920) }
+        let count = history ? file.length - file.framePosition : min(file.length, Int64(config.referenceFrames * 1920))
         guard format.sampleRate == 48000, (1...2).contains(format.channelCount),
               count >= 1920,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else {
@@ -94,8 +97,8 @@ final class ReferenceEncoder {
         guard mono.contains(where: { abs($0) > 1e-6 }) else {
             throw IrodoriTTSError.generation("Silent reference")
         }
-        let input = try irodoriV5CodecInput(mono, hop: 1920, targetDB: config.sampler.refNormalizeDB,
-                                            ensureMax: config.sampler.refEnsureMax)
+        let input = try irodoriV5CodecInput(mono, hop: 1920, targetDB: history ? -16 : config.sampler.refNormalizeDB,
+                                            ensureMax: history || config.sampler.refEnsureMax)
         let frames = input.count / 1920
         var latent = [Float](repeating: 0, count: frames * 32)
         for cursor in stride(from: 0, to: frames, by: 80) {

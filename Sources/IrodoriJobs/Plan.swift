@@ -30,6 +30,7 @@ public struct Line: Codable, Sendable {
     // Decode absent text as a per-item problem so neighbouring takes survive.
     public var references: [String]?
     public var embedding: String?
+    public var continuation: AudioContinuation?
     public var text: String?
     public var id, lineID, takeID, speaker, reading: String?
     public var caption, voice, style, adapter, reference: String?
@@ -38,7 +39,8 @@ public struct Line: Codable, Sendable {
 
     public init(text: String, id: String? = nil, lineID: String? = nil, takeID: String? = nil,
                 speaker: String? = nil, reading: String? = nil, caption: String? = nil, voice: String? = nil, style: String? = nil,
-                adapter: String? = nil, reference: String? = nil, references: [String]? = nil, embedding: String? = nil, seed: Int? = nil, seconds: Float? = nil) {
+                adapter: String? = nil, reference: String? = nil, references: [String]? = nil, embedding: String? = nil, continuation: AudioContinuation? = nil, seed: Int? = nil, seconds: Float? = nil) {
+        self.continuation = continuation
         self.text = text
         self.id = id
         self.lineID = lineID
@@ -78,6 +80,7 @@ public struct Line: Codable, Sendable {
         voice = try fields.decodeIfPresent(String.self, forKey: .voice)
         style = try fields.decodeIfPresent(String.self, forKey: .style)
         adapter = try fields.decodeIfPresent(String.self, forKey: .adapter)
+        continuation = try fields.decodeIfPresent(AudioContinuation.self, forKey: .continuation)
         references = try fields.decodeIfPresent([String].self, forKey: .references)
         embedding = try fields.decodeIfPresent(String.self, forKey: .embedding)
         reference = try fields.decodeIfPresent(String.self, forKey: .reference)
@@ -106,12 +109,12 @@ public struct Line: Codable, Sendable {
                              reference: inherit ? defaults?.reference : reference,
                              references: inherit ? defaults?.references : references,
                              embedding: inherit ? defaults?.embedding : embedding,
-                             seed: seed ?? defaults?.seed ?? 0,
+                             continuation: continuation, seed: seed ?? defaults?.seed ?? 0,
                              seconds: seconds ?? defaults?.seconds)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case text, id, speaker, reading, caption, voice, style, adapter, reference, references, embedding, seed, seconds
+        case text, id, speaker, reading, caption, voice, style, adapter, reference, references, embedding, continuation, seed, seconds
         case lineID = "line_id"
         case takeID = "take_id"
     }

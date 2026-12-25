@@ -8,6 +8,7 @@ private struct Latent: Sendable {
     let normalizedText: String
     let values: [Float]
     let samples48k: Int
+    let history: [Float]
     let prepare, adapter, encode, duration, sample: StageInterval
     let precision: String
     let sampling: SamplingExecution
@@ -73,11 +74,17 @@ private actor Sampler {
         let start = ProcessInfo.processInfo.systemUptime
         try network.select(inputs[0].request.adapter.flatMap { options.adapters[$0] })
         let adapter = StageInterval(from: start)
-        let conditions = try inputs.map { network.conditionsFor($0, speaker: try speaker($0)) }
+        var conditions = try inputs.map { network.conditionsFor($0, speaker: try speaker($0)) }
         eval(conditions.flatMap { c in [c.text, c.speaker, c.voice, c.style, c.plain].compactMap { $0 } })
         let encode = StageInterval(from: adapter.end)
         let lengths = try zip(conditions, inputs).map { c, input in
-            try network.targetLength(c, seconds: input.request.seconds, continuing: false)
+            try network.targetLength(c, seconds: input.request.seconds, continuing: !input.history.isEmpty)
+        }
+        for i in inputs.indices where !inputs[i].history.isEmpty {
+            let capacity = config.maxClipFrames - lengths[i].frames
+            let tail = inputs[i].history.suffix(capacity * config.dit.latentDim)
+            let latent = MLXArray(Array(tail)).reshaped(1, -1, config.dit.latentDim)
+            try conditions[i].addPrefix(latent, model: network.model)
         }
         let duration = StageInterval(from: encode.end)
         let frames = lengths.map(\.frames)
@@ -116,7 +123,7 @@ private actor Sampler {
                 throw IrodoriTTSError.generation("Invalid sampled latent")
             }
             return Latent(id: input.request.id, normalizedText: input.normalizedText, values: values,
-                          samples48k: samples, prepare: input.interval, adapter: adapter, encode: encode,
+                          samples48k: samples, history: Array(input.history.suffix(25 * 32)), prepare: input.interval, adapter: adapter, encode: encode,
                           duration: duration, sample: sample, precision: precision,
                           sampling: execution)
         }
@@ -154,14 +161,18 @@ private actor Decoder {
         let start = ProcessInfo.processInfo.systemUptime
         var pcm: [Float]
         var stage3: DecoderExecution?
+        let values = latent.history.isEmpty ? latent.values : latent.history + latent.values
         switch graph {
         case .standard(let decoder):
-            let result = try decoder.render(latent.values, cancellation: cancellation)
+            let result = try decoder.render(values, cancellation: cancellation)
             pcm = result.samples
             stage3 = result.execution
-        case .fast(let decoder): pcm = try decoder.render(latent.values)
+        case .fast(let decoder): pcm = try decoder.render(values)
         }
         try Task.checkCancellation()
+        let discard = latent.history.count / 32 * (sampleRate / 25)
+        guard discard <= pcm.count else { throw IrodoriTTSError.generation("Missing decoder context") }
+        if discard > 0 { pcm.removeFirst(discard) }
         let count = (latent.samples48k * sampleRate + 24000) / 48000
         guard count > 0, count <= pcm.count, pcm.allSatisfy(\.isFinite) else {
             throw IrodoriTTSError.generation("Invalid waveform from Core ML")
@@ -358,7 +369,7 @@ func microBatchRanges(_ requests: [SpeechRequest], limit: Int) -> [Range<Int>] {
         var end = start + 1
         while end < min(start + limit, requests.count) {
             let next = requests[end]
-            guard next.adapter == first.adapter, (first.seconds == nil) == (next.seconds == nil) else { break }
+            guard first.continuation == nil, next.continuation == nil, next.adapter == first.adapter, (first.seconds == nil) == (next.seconds == nil) else { break }
             if first.seconds != nil {
                 let frames = requests[start...end].compactMap { $0.seconds.map { Int(ceil($0 * 25)) } }
                 if !canPack(frames, request: first) { break }

@@ -4,6 +4,22 @@ public enum IrodoriRuntime {
     public static let version = "0.7.0-dev"
 }
 
+/// An existing recording and its transcript. The request text is only the new part.
+public struct AudioContinuation: Codable, Sendable {
+    public let audio: String
+    public let originalText: String
+
+    public init(audio: String, originalText: String) {
+        self.audio = audio
+        self.originalText = originalText
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case audio
+        case originalText = "original_text"
+    }
+}
+
 /// An alias is resolved against the engine's startup configuration, never as a client path.
 public struct SpeechRequest: Codable, Sendable {
     public var text: String
@@ -15,13 +31,14 @@ public struct SpeechRequest: Codable, Sendable {
     public var reference: String?
     public var references: [String]?
     public var embedding: String?
+    public var continuation: AudioContinuation?
     package var recordings: [String] { references ?? reference.map { [$0] } ?? [] }
     public var seed: Int?
     public var seconds: Float?
 
     public init(text: String, id: String? = nil, caption: String? = nil, voice: String? = nil, style: String? = nil,
                 adapter: String? = nil, reference: String? = nil, references: [String]? = nil,
-                embedding: String? = nil, seed: Int? = nil, seconds: Float? = nil) {
+                embedding: String? = nil, continuation: AudioContinuation? = nil, seed: Int? = nil, seconds: Float? = nil) {
         self.text = text
         self.id = id
         self.caption = caption
@@ -31,6 +48,7 @@ public struct SpeechRequest: Codable, Sendable {
         self.reference = reference
         self.references = references
         self.embedding = embedding
+        self.continuation = continuation
         self.seed = seed
         self.seconds = seconds
     }
@@ -48,6 +66,12 @@ public struct SpeechRequest: Codable, Sendable {
             throw IrodoriTTSError.generation("Unknown speaker embedding alias")
         }
         if references?.isEmpty == true { throw IrodoriTTSError.generation("Expected at least one recording") }
+        if let continuation {
+            guard !continuation.originalText.irodoriPythonStripped().isEmpty, continuation.originalText.utf8.count <= 16384,
+                  options.references[continuation.audio] != nil, options.referenceEncoder != nil else {
+                throw IrodoriTTSError.generation("Continuation requires a transcript, a registered recording and an encoder")
+            }
+        }
         for reference in recordings {
             guard options.references[reference] != nil, options.referenceEncoder != nil else {
                 throw IrodoriTTSError.generation("Unknown reference or missing reference encoder")

@@ -115,6 +115,11 @@ package struct Options: Sendable {
                     }
                     recordingNames.append(alias)
                 }
+            } else if extra.contains(key), key == "continuation-wav" {
+                guard values.updateValue("history", forKey: "continuation") == nil,
+                      references.updateValue(URL(fileURLWithPath: value), forKey: "history") == nil else {
+                    throw Usage("Conflicting continuation recording")
+                }
             } else if extra.contains(key), key == "ref-embed" {
                 guard values.updateValue("inversion", forKey: "speaker-embedding") == nil,
                       embeddings.updateValue(URL(fileURLWithPath: value), forKey: "inversion") == nil else {
