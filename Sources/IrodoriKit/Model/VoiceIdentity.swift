@@ -44,7 +44,7 @@ struct ReferenceFeatures {
         let settings = config.sampler
         let level = settings.refNormalizeDB.map { String($0.bitPattern) } ?? "none"
         let source = revision == "local" ? encoder.standardizedFileURL.path : revision
-        let key = "dacvae-v1/\(digest)/\(level)/\(settings.refEnsureMax)/\(source)"
+        let key = "dacvae-v2/\(config.referenceFrames)/\(digest)/\(level)/\(settings.refEnsureMax)/\(source)"
         let name = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         file = directory.appending(path: "dacvae-v1/" + name + ".json")
     }
@@ -52,7 +52,7 @@ struct ReferenceFeatures {
     func read() -> [Float]? {
         guard let data = try? Data(contentsOf: file),
               let values = try? JSONDecoder().decode([Float].self, from: data),
-              (1...750).contains(values.count / 32), values.count.isMultiple(of: 32) else { return nil }
+              (1...3000).contains(values.count / 32), values.count.isMultiple(of: 32) else { return nil }
         return values
     }
 

@@ -255,6 +255,8 @@ public enum ModelFamily: Int, Codable, Sendable {
 
 struct IrodoriTTSConfig: Codable, Sendable {
     var minFrames: Int = 25
+    var maxReferenceSeconds: Double = 120
+    var referenceFrames: Int { Int((maxReferenceSeconds * 25).rounded(.up)) }
     var maxClipFrames: Int = 1500
     var maxStyleLength: Int = 256
     var maxVoiceLength: Int = 256
@@ -272,12 +274,13 @@ struct IrodoriTTSConfig: Codable, Sendable {
     var profile: ModelProfile {
         ModelProfile(family: family, generator: generator, samplingSteps: sampler.numSteps, capabilities: capabilities)
     }
-    var capabilities: ModelCapabilities { .small(family: family, generator: generator) }
+    var capabilities: ModelCapabilities { .small(family: family, generator: generator, maxReferenceSeconds: maxReferenceSeconds) }
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
         case minFrames = "min_frames"
+        case maxReferenceSeconds = "ref_max_seconds"
         case maxClipFrames = "max_clip_frames"
         case maxCaptionLength = "max_caption_length"
         case maxStyleLength = "max_style_length"
@@ -292,6 +295,9 @@ struct IrodoriTTSConfig: Codable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        if let cap = try c.decodeIfPresent(Double.self, forKey: .maxReferenceSeconds), cap > 0 {
+            maxReferenceSeconds = min(cap, 120)
+        }
         minFrames = try c.decodeIfPresent(Int.self, forKey: .minFrames) ?? 25
         maxClipFrames = try c.decodeIfPresent(Int.self, forKey: .maxClipFrames) ?? 1500
         maxStyleLength = try c.decodeIfPresent(Int.self, forKey: .maxStyleLength) ?? 256

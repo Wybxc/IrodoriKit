@@ -10,7 +10,7 @@ irodori doctor                              Check local setup without loading we
 irodori prepare decoder --input DIR [--type standard|fast] [--output DIR]
 irodori prepare encoder --input DIR [--output DIR]
 irodori speak --text TEXT [--reading TEXT] [--speaker KEY] [--line-id ID] [--take-id ID]
-              [--ref NAME] [--caption DESCRIPTION] [--voice DESCRIPTION] [--style STYLE] [--lora NAME] [--seed N] [--seconds S]
+              [--ref NAME ... | --ref-wav FILE ... | --ref-embed FILE | --speaker-embedding NAME] [--caption DESCRIPTION] [--voice DESCRIPTION] [--style STYLE] [--lora NAME] [--seed N] [--seconds S]
               [--out FILE.wav] [--play]
 irodori batch --input FILE                  JSON array or JSONL, - for stdin
 irodori run (--input FILE | --plan NAME | --retry-of JOB) [job options]
@@ -21,6 +21,8 @@ irodori resume --job-id JOB [--after N]     Resume locally using the original op
 irodori cancel --connect SOCKET --job-id JOB
 irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen WAVs
 
+--ref NAME / --ref-wav FILE  Repeat in order for one speaker (48 kHz, up to 120 s combined).
+--ref-embed FILE       Speaker Inversion instead of recordings or --voice. No encoder required.
 --caption DESCRIPTION  v4 voice and delivery, optionally with --ref. For v5 use --voice or --style.
 --connect SOCKET       Share the service of irodori-mcp --listen SOCKET
 --model-id ID          Select a model for this call without changing the service default
@@ -43,7 +45,7 @@ private enum Command: String {
         case .registerModel: ["connect", "path", "revision", "label"]
         case .doctor: ["model-id"]
         case .speak: ["connect", "model-id", "text", "reading", "id", "speaker", "line-id", "take-id",
-                      "caption", "voice", "ref", "style", "lora", "seed", "seconds", "out", "play"]
+                      "caption", "voice", "ref", "ref-wav", "ref-embed", "speaker-embedding", "style", "lora", "seed", "seconds", "out", "play"]
         case .batch: ["connect", "input", "model-id"]
         case .run, .submit: ["connect", "model-id", "input", "plan", "request-id", "parent-job-id",
                             "retry-of", "order", "analyze", "format"]
@@ -133,7 +135,8 @@ private struct Invocation {
         line.voice = flags["voice"]
         line.style = flags["style"]
         line.adapter = flags["lora"]
-        line.reference = flags["ref"]
+        if !options.recordingNames.isEmpty { line.references = options.recordingNames }
+        line.embedding = flags["speaker-embedding"]
         line.seed = try number("seed")
         line.seconds = try number("seconds")
         return ShortBatch(items: [line], mode: mode, modelID: flags["model-id"])

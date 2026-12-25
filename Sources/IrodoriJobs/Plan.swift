@@ -3,16 +3,20 @@ import Foundation
 import IrodoriKit
 
 public struct Speaker: Codable, Sendable {
+    public let references: [String]?
+    public let embedding: String?
     public let version: String?
     public let adapter, reference, caption, voice, style: String?
     public let seconds: Float?
     public let seed: Int?
 
-    public init(version: String? = nil, adapter: String? = nil, reference: String? = nil,
+    public init(version: String? = nil, adapter: String? = nil, reference: String? = nil, references: [String]? = nil, embedding: String? = nil,
                 caption: String? = nil, voice: String? = nil, style: String? = nil, seconds: Float? = nil, seed: Int? = nil) {
         self.version = version
         self.adapter = adapter
         self.reference = reference
+        self.references = references
+        self.embedding = embedding
         self.caption = caption
         self.voice = voice
         self.style = style
@@ -24,6 +28,8 @@ public struct Speaker: Codable, Sendable {
 /// Shared by short calls, JSON arrays, JSON Lines and durable jobs.
 public struct Line: Codable, Sendable {
     // Decode absent text as a per-item problem so neighbouring takes survive.
+    public var references: [String]?
+    public var embedding: String?
     public var text: String?
     public var id, lineID, takeID, speaker, reading: String?
     public var caption, voice, style, adapter, reference: String?
@@ -32,7 +38,7 @@ public struct Line: Codable, Sendable {
 
     public init(text: String, id: String? = nil, lineID: String? = nil, takeID: String? = nil,
                 speaker: String? = nil, reading: String? = nil, caption: String? = nil, voice: String? = nil, style: String? = nil,
-                adapter: String? = nil, reference: String? = nil, seed: Int? = nil, seconds: Float? = nil) {
+                adapter: String? = nil, reference: String? = nil, references: [String]? = nil, embedding: String? = nil, seed: Int? = nil, seconds: Float? = nil) {
         self.text = text
         self.id = id
         self.lineID = lineID
@@ -44,6 +50,8 @@ public struct Line: Codable, Sendable {
         self.style = style
         self.adapter = adapter
         self.reference = reference
+        self.references = references
+        self.embedding = embedding
         self.seed = seed
         self.seconds = seconds
     }
@@ -70,6 +78,8 @@ public struct Line: Codable, Sendable {
         voice = try fields.decodeIfPresent(String.self, forKey: .voice)
         style = try fields.decodeIfPresent(String.self, forKey: .style)
         adapter = try fields.decodeIfPresent(String.self, forKey: .adapter)
+        references = try fields.decodeIfPresent([String].self, forKey: .references)
+        embedding = try fields.decodeIfPresent(String.self, forKey: .embedding)
         reference = try fields.decodeIfPresent(String.self, forKey: .reference)
         seed = try fields.decodeIfPresent(Int.self, forKey: .seed)
         seconds = try fields.decodeIfPresent(Float.self, forKey: .seconds)
@@ -89,17 +99,19 @@ public struct Line: Codable, Sendable {
         }
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               text.utf8.count <= 16384 else { throw JobIssue("Expected nonblank text up to 16384 bytes") }
-        let description = voice ?? (reference == nil ? defaults?.voice : nil)
-        let recording = reference ?? (voice == nil ? defaults?.reference : nil)
+        let inherit = voice == nil && reference == nil && references == nil && embedding == nil
         return SpeechRequest(text: reading ?? text, id: id, caption: caption ?? defaults?.caption,
-                             voice: description,
+                             voice: inherit ? defaults?.voice : voice,
                              style: style ?? defaults?.style, adapter: adapter ?? defaults?.adapter,
-                             reference: recording, seed: seed ?? defaults?.seed ?? 0,
+                             reference: inherit ? defaults?.reference : reference,
+                             references: inherit ? defaults?.references : references,
+                             embedding: inherit ? defaults?.embedding : embedding,
+                             seed: seed ?? defaults?.seed ?? 0,
                              seconds: seconds ?? defaults?.seconds)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case text, id, speaker, reading, caption, voice, style, adapter, reference, seed, seconds
+        case text, id, speaker, reading, caption, voice, style, adapter, reference, references, embedding, seed, seconds
         case lineID = "line_id"
         case takeID = "take_id"
     }

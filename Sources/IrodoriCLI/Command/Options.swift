@@ -63,6 +63,7 @@ package struct Options: Sendable {
                            Leave at 0 on untested chips. Shared servers set this at startup.
     --codec DIR            Override bundled or user decoder with a local directory
     --adapter NAME=DIR     Register a PEFT directory (repeatable)
+    --embedding NAME=FILE  Register a Speaker Inversion .speaker.safetensors file
     --reference NAME=FILE  Register a 48 kHz recording (repeatable)
     --encoder DIR          Reference encoder folder or local upstream snapshot
     --reference-cache DIR  Persist encoded reference features here (off by default)
@@ -83,12 +84,15 @@ package struct Options: Sendable {
     --queue-limit N        Maximum outstanding jobs, including the active one (default 8)
     """
 
+    package private(set) var recordingNames: [String] = []
+
     package init(_ args: [String], extra: Set<String> = [], inspectInstallation: Bool = false) throws {
         let common: Set<String> = ["models", "default-model", "decoder", "codec", "output", "mode",
                                    "speakers", "plans", "decoder-revision", "tokenizer-revision",
                                    "reference-cache", "encoder-revision", "encoder", "tokenizer", "dtype", "micro-batch", "gpu-decode"]
         var values = [String: String]()
         var adapters = [String: URL]()
+        var embeddings = [String: URL]()
         var references = [String: URL]()
         var named = [String: URL]()
         var revisions = [String: String]()
@@ -102,20 +106,35 @@ package struct Options: Sendable {
                 throw Usage("Expected --option value for \(arg)")
             }
             let key = String(arg.dropFirst(2))
-            if key == "model-revision" {
+            if extra.contains(key), key == "ref" || key == "ref-wav" {
+                if key == "ref" { recordingNames.append(value) }
+                else {
+                    let alias = "clip-\(recordingNames.count)"
+                    guard references.updateValue(URL(fileURLWithPath: value), forKey: alias) == nil else {
+                        throw Usage("Conflicting recording alias \(alias)")
+                    }
+                    recordingNames.append(alias)
+                }
+            } else if extra.contains(key), key == "ref-embed" {
+                guard values.updateValue("inversion", forKey: "speaker-embedding") == nil,
+                      embeddings.updateValue(URL(fileURLWithPath: value), forKey: "inversion") == nil else {
+                    throw Usage("Conflicting speaker embedding")
+                }
+            } else if key == "model-revision" {
                 let pair = value.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 let id = pair.count == 2 ? String(pair[0]) : ""
                 guard let label = pair.last, !label.isEmpty, pair.count == 1 || !id.isEmpty,
                       revisions.updateValue(String(label), forKey: id) == nil else {
                     throw Usage("Use --model-revision [ID=]REV once per model")
                 }
-            } else if key == "adapter" || key == "reference" || key == "model" {
+            } else if key == "adapter" || key == "embedding" || key == "reference" || key == "model" {
                 let pair = value.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 guard pair.count == 2, !pair[0].isEmpty, !pair[1].isEmpty else { throw Usage("Use \(arg) NAME=PATH") }
                 let name = String(pair[0])
                 let file = URL(fileURLWithPath: String(pair[1]))
                 let prior = switch key {
                 case "model": named.updateValue(file, forKey: name)
+                case "embedding": embeddings.updateValue(file, forKey: name)
                 case "adapter": adapters.updateValue(file, forKey: name)
                 default: references.updateValue(file, forKey: name)
                 }
@@ -127,7 +146,7 @@ package struct Options: Sendable {
             }
         }
         let root = CommandPaths.models(values["models"])
-        hasRegistrations = !adapters.isEmpty || !references.isEmpty || !named.isEmpty || !revisions.isEmpty
+        hasRegistrations = !adapters.isEmpty || !references.isEmpty || !embeddings.isEmpty || !named.isEmpty || !revisions.isEmpty
         let directory = named.isEmpty || values["models"] != nil ? root : nil
         // A local setup check can report missing files before installation.
         // A running server must not advertise an absent checkpoint as a target.
@@ -174,7 +193,7 @@ package struct Options: Sendable {
         var engine = EngineOptions(
             model: root,
             codec: codec,
-            decoder: decoder, adapters: adapters, references: references,
+            decoder: decoder, adapters: adapters, references: references, embeddings: embeddings,
             referenceEncoder: values["encoder"].map { URL(fileURLWithPath: $0) }
                 ?? (references.isEmpty ? nil : CommandPaths.assets.appending(path: "reference")),
             referenceCache: values["reference-cache"].map { URL(fileURLWithPath: $0) },

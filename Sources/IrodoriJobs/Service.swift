@@ -39,7 +39,7 @@ public struct ServiceInfo: Codable, Sendable {
 
 public struct ServiceState: Codable, Sendable {
     public let loadedModelID, loadingModelID: String?
-    public let adapters, references, speakers: [String]
+    public let adapters, references, embeddings, speakers: [String]
     public let speakerVersions: [String: String]
     public let decoder: String
     public let decoderSource: String
@@ -55,7 +55,7 @@ public struct ServiceState: Codable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case loadedModelID = "loaded_model_id", loadingModelID = "loading_model_id"
-        case adapters, references, speakers, decoder, sampleRate, mode, jobs, plans, busy
+        case adapters, references, embeddings, speakers, decoder, sampleRate, mode, jobs, plans, busy
         case decoderSource = "decoder_source", decoderVersion = "decoder_version"
         case decoderFingerprint = "decoder_fingerprint", decoderIssue = "decoder_issue"
         case gpuDecodeFraction = "gpu_decode_fraction"
@@ -130,6 +130,7 @@ public actor InferenceService {
         let state = ServiceState(
             loadedModelID: resident?.id, loadingModelID: loadingID,
             adapters: options.engine.adapters.keys.sorted(), references: options.engine.references.keys.sorted(),
+            embeddings: options.engine.embeddings.keys.sorted(),
             speakers: options.speakers.keys.sorted(), speakerVersions: options.speakerVersions,
             decoder: options.engine.decoder.rawValue, decoderSource: options.engine.decoderSource,
             decoderVersion: assets?.revision, decoderFingerprint: assets?.fingerprint, decoderIssue: issue,

@@ -27,6 +27,43 @@ private actor Sampler {
         network = loaded
     }
 
+    // The actor fixes the checkpoint and precision. Only keep a few recent voices.
+    private struct CachedSpeaker {
+        let adapter: String?
+        let audio: [Float]?
+        let digest: String?
+        let state: MLXArray
+    }
+    private var speakers = [CachedSpeaker]()
+
+    private func speaker(_ input: Prepared) throws -> MLXArray? {
+        let file = input.request.embedding.flatMap { options.embeddings[$0] }
+        guard file != nil || input.reference != nil else { return nil }
+        let digest = file.flatMap { options.fileDigests.digest(of: $0) }
+        if file != nil && digest == nil { throw CocoaError(.fileReadNoSuchFile) }
+        if let index = speakers.firstIndex(where: {
+            $0.adapter == input.request.adapter && $0.digest == digest && $0.audio == input.reference
+        }) {
+            let cached = speakers.remove(at: index)
+            speakers.append(cached)
+            return cached.state
+        }
+        let model = network.model
+        let state: MLXArray
+        if let file {
+            state = try speakerEmbedding(file, width: config.dit.speakerDim, dtype: model.inProj.weight.dtype)
+        } else if let audio = input.reference {
+            let latent = MLXArray(audio).reshaped(1, -1, config.dit.latentDim)
+            let patches = irodoriV5Patch(latent, size: config.dit.speakerPatchSize)
+            let x = model.speakerNorm(model.speakerEncoder(patches, mask: nil))
+            state = concatenated([x.mean(axis: 1, keepDims: true), x], axis: 1)
+        } else { return nil }
+        eval(state)
+        if speakers.count == 4 { speakers.removeFirst() }
+        speakers.append(CachedSpeaker(adapter: input.request.adapter, audio: input.reference, digest: digest, state: state))
+        return state
+    }
+
     func generate(_ input: Prepared, requestedRows: Int = 1) throws -> Latent {
         try generateGroup([input], requestedRows: requestedRows)[0]
     }
@@ -36,7 +73,7 @@ private actor Sampler {
         let start = ProcessInfo.processInfo.systemUptime
         try network.select(inputs[0].request.adapter.flatMap { options.adapters[$0] })
         let adapter = StageInterval(from: start)
-        let conditions = inputs.map(network.conditionsFor)
+        let conditions = try inputs.map { network.conditionsFor($0, speaker: try speaker($0)) }
         eval(conditions.flatMap { c in [c.text, c.speaker, c.voice, c.style, c.plain].compactMap { $0 } })
         let encode = StageInterval(from: adapter.end)
         let lengths = try zip(conditions, inputs).map { c, input in
@@ -303,7 +340,7 @@ func sampleWithFallback<Input: Sendable, Output: Sendable>(
 /// Bound padded work and memory including text, speaker, style and tag CFG replicas.
 func canPack(_ frames: [Int], request: SpeechRequest, context: Int = 0) -> Bool {
     guard frames.count > 1 else { return true }
-    let branches = 3 + (request.reference == nil && request.caption == nil && request.voice == nil ? 0 : 1) + (request.style == nil ? 0 : 1)
+    let branches = 3 + (request.recordings.isEmpty && request.embedding == nil && request.caption == nil && request.voice == nil ? 0 : 1) + (request.style == nil ? 0 : 1)
     let longest = frames.max()!
     let rows = frames.count * branches
     // Before encoding we only know latent lengths. Afterwards also cap padded

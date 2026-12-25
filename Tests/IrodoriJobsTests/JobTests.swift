@@ -58,6 +58,10 @@ private func finished(_ id: String, on service: InferenceService) async throws -
     let engine = EngineOptions(model: dir, codec: dir, adapters: ["a": dir],
                                references: ["mic": dir.appending(path: "mic.wav")], referenceEncoder: dir)
     let config = try ServiceConfiguration(engine: engine, output: dir, speakers: ["host": host], plans: dir)
+    let direct = try Line(text: "朝", speaker: "host", embedding: "si").resolve(in: config)
+    #expect(direct.recordings.isEmpty && direct.embedding == "si" && direct.style == "自然に")
+    let clips = try Line(text: "朝", speaker: "host", references: ["b", "a"]).resolve(in: config)
+    #expect(clips.reference == nil && clips.recordings == ["b", "a"])
     let file = dir.appending(path: "a.jsonl")
     try Data("""
         {"line_id":"7","take_id":"A","text":"AI","reading":"エーアイ","speaker":"host","style":"静かに"}

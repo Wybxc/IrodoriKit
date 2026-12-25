@@ -80,10 +80,11 @@ final class ReferenceEncoder {
     func encode(_ url: URL, config: IrodoriTTSConfig) throws -> [Float] {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         let format = file.processingFormat
+        let count = min(file.length, Int64(config.referenceFrames * 1920))
         guard format.sampleRate == 48000, (1...2).contains(format.channelCount),
-              file.length >= 1920, file.length <= 30 * 48000,
-              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(file.length)) else {
-            throw IrodoriTTSError.generation("Use a 48 kHz mono or stereo reference between 40 ms and 30 s")
+              count >= 1920,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else {
+            throw IrodoriTTSError.generation("Use a 48 kHz mono or stereo reference of at least 40 ms")
         }
         try file.read(into: buffer)
         guard let channels = buffer.floatChannelData else { throw IrodoriTTSError.generation("Invalid reference") }

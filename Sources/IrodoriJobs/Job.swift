@@ -216,7 +216,12 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
                 files["adapter/\(name)/config"] = folder?.appending(path: "adapter_config.json")
                 files["adapter/\(name)/weights"] = folder?.appending(path: "adapter_model.safetensors")
             }
-            if let name = line.reference ?? (line.voice == nil ? speaker?.reference : nil) {
+            guard let request = try? line.resolve(in: options) else { continue }
+            if let name = request.embedding {
+                aliases["embedding/" + name] = engine.embeddings[name]?.standardizedFileURL.path
+                files["embedding/" + name] = engine.embeddings[name]
+            }
+            for name in request.recordings {
                 aliases["reference/" + name] = engine.references[name]?.standardizedFileURL.path
                 aliases["encoder"] = engine.referenceEncoder?.standardizedFileURL.path
                 files["reference/" + name] = engine.references[name]

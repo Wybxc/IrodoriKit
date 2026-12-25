@@ -37,7 +37,7 @@ func v4Tokenizer() async throws {
     var config = try IrodoriTTSConfig.fromMetadata(["config_json": dit, "text_encoder_config_json": "{}"])
     #expect(config.family == .v4 && config.maxTextLength == 256 && config.maxCaptionLength == 512)
     let v5 = IrodoriTTSConfig().profile.capabilities
-    #expect(v5.exclusiveInputs == [[.voice, .reference]])
+    #expect(v5.exclusiveInputs == [[.voice, .reference, .references, .embedding]])
     #expect(throws: IrodoriTTSError.self) {
         try v5.validate(.init(text: "朝", voice: "穏やかに", reference: "host"))
     }
@@ -195,5 +195,19 @@ func v4Tokenizer() async throws {
             #expect(padded.asArray(Float.self) == [0, -.infinity, 0, -.infinity, 0, 0, -.infinity, 0])
             #expect(mask.asArray(Float.self) == [0, 0, 0, -.infinity, 0, 0, -.infinity, 0])
         }
+    }
+}
+
+@Test func directSpeakerState() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".speaker.safetensors")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let values: [Float] = [1, 2, 3, 4, 5, 6]
+    try MLX.save(arrays: ["speaker_embedding": MLXArray(values).reshaped(2, 3)], url: file)
+    let state = try speakerEmbedding(file, width: 3, dtype: .float16)
+    #expect(state.shape == [1, 2, 3] && state.asArray(Float.self) == values)
+    #expect(throws: IrodoriTTSError.self) { try speakerEmbedding(file, width: 4, dtype: .float32) }
+    let capabilities = IrodoriTTSConfig().capabilities
+    #expect(throws: IrodoriTTSError.self) {
+        try capabilities.validate(.init(text: "声", references: ["a"], embedding: "b"))
     }
 }

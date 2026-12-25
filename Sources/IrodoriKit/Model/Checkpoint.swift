@@ -23,6 +23,7 @@ extension IrodoriTTSConfig {
             throw IrodoriTTSError.weights("Missing text_encoder_config_json. Put the matching text_encoder_config.json beside the checkpoint.")
         }
         var root = [String: Any]()
+        root["ref_max_seconds"] = dit["ref_max_seconds"]
         root["sampler"] = dit["sampling"]
         root["model_version"] = version
         root["max_caption_length"] = dit["max_caption_len"]

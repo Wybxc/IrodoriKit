@@ -107,7 +107,7 @@ struct Prepared: Sendable {
 
     func compatible(with first: Prepared) -> Bool {
         request.adapter == first.request.adapter && (plain == nil) == (first.plain == nil)
-            && (reference == nil) == (first.reference == nil) && (voice == nil) == (first.voice == nil)
+            && (reference != nil || request.embedding != nil) == (first.reference != nil || first.request.embedding != nil) && (voice == nil) == (first.voice == nil)
             && (style == nil) == (first.style == nil)
     }
 }
@@ -133,6 +133,7 @@ actor Frontend {
         guard let digest = options.fileDigests.digest(of: url) else {
             throw CocoaError(.fileReadNoSuchFile)
         }
+        if references.count >= 64, references[digest] == nil { references.removeAll(keepingCapacity: true) }
         if let entry = references[digest] { return entry }
         let cache = options.referenceCache.map {
             ReferenceFeatures(directory: $0, digest: digest, encoder: encoder,
@@ -196,7 +197,17 @@ actor Frontend {
         let guideTags = !v4 && config.generator == .rf && (s.cfgScaleTag != s.cfgScaleText || s.cfgMinTTag > s.cfgMinT)
         let plain = guideTags && stripped != text && !stripped.irodoriPythonStripped().isEmpty
             ? try ids(stripped, config.maxTextLength) : nil
-        var reference = try request.reference.map(reference)
+        var reference: [Float]?
+        if !request.recordings.isEmpty {
+            var joined = [Float]()
+            let capacity = config.referenceFrames * cfg.latentDim
+            for name in request.recordings {
+                try Task.checkCancellation()
+                joined += try self.reference(name).prefix(capacity - joined.count)
+                if joined.count == capacity { break }
+            }
+            reference = joined
+        }
         if v4, let values = reference {
             let patch = cfg.speakerPatchSize * cfg.latentDim
             guard values.count >= patch else { throw IrodoriTTSError.generation("Reference shorter than one speaker patch") }
@@ -211,8 +222,7 @@ actor Frontend {
 }
 
 extension IrodoriTTSModel {
-    func conditionsFor(_ input: Prepared) -> IrodoriConditions {
-        let cfg = config.dit
+    func conditionsFor(_ input: Prepared, speaker: MLXArray?) -> IrodoriConditions {
         func caption(_ value: [Int32]?, _ proj: IrodoriPretrainedConditionProjector, _ norm: EchoRMSNorm) -> MLXArray? {
             guard let value else { return nil }
             let backbone = model.pretrainedCaptionBackbone ?? model.pretrainedTextBackbone
@@ -225,11 +235,6 @@ extension IrodoriTTSModel {
         let tokens = MLXArray(input.text).reshaped(1, -1)
         let transcript = encode(tokens)
         let plain = input.plain.map { encode(MLXArray($0).reshaped(1, -1)) }
-        let ref = input.reference.map { MLXArray($0).reshaped(1, -1, 32) }
-        let speaker = ref.map {
-            let x = model.speakerNorm(model.speakerEncoder(irodoriV5Patch($0, size: cfg.speakerPatchSize), mask: nil))
-            return concatenated([x.mean(axis: 1, keepDims: true), x], axis: 1)
-        }
         return IrodoriConditions(
             durationIDs: tokens, durationText: transcript, text: transcript, speaker: speaker,
             voice: caption(input.voice, model.captionEncoder, model.captionNorm),

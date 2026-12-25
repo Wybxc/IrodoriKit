@@ -20,13 +20,15 @@ public struct ModelProfile: Codable, Equatable, Sendable {
 /// Names correspond to request fields. Local availability of a recording is separate.
 public struct ModelCapabilities: Codable, Equatable, Sendable {
     public enum Input: String, Codable, Sendable {
-        case caption, voice, style, reference
+        case caption, voice, style, reference, references, embedding
     }
 
     public let supportsCaption: Bool
     public let supportsVoice: Bool
     public let supportsStyle: Bool
     public let supportsReference: Bool
+    public let supportsEmbedding: Bool
+    public let maxReferenceSeconds: Double
     public let supportsContinuation: Bool
     /// At most one field in each group may be supplied.
     public let exclusiveInputs: [[Input]]
@@ -36,21 +38,26 @@ public struct ModelCapabilities: Codable, Equatable, Sendable {
         case supportsVoice = "voice"
         case supportsStyle = "style"
         case supportsReference = "reference"
+        case supportsEmbedding = "embedding"
+        case maxReferenceSeconds = "max_reference_seconds"
         case supportsContinuation = "continuation"
         case exclusiveInputs = "exclusive_inputs"
     }
 
-    static func small(family: ModelFamily, generator: GeneratorKind) -> Self {
+    static func small(family: ModelFamily, generator: GeneratorKind, maxReferenceSeconds: Double = 120) -> Self {
         let voice = family == .v5 && generator != .meanflow
         return Self(supportsCaption: family == .v4, supportsVoice: voice, supportsStyle: family == .v5,
-                    supportsReference: true, supportsContinuation: false,
-                    exclusiveInputs: voice ? [[.voice, .reference]] : [])
+                    supportsReference: true, supportsEmbedding: true, maxReferenceSeconds: maxReferenceSeconds,
+                    supportsContinuation: false,
+                    exclusiveInputs: [(voice ? [.voice] : []) + [.reference, .references, .embedding]])
     }
 
     public func validate(_ request: SpeechRequest) throws {
         let fields: [(Input, String?, Bool)] = [
             (.caption, request.caption, supportsCaption), (.voice, request.voice, supportsVoice),
-            (.style, request.style, supportsStyle), (.reference, request.reference, supportsReference)
+            (.style, request.style, supportsStyle), (.reference, request.reference, supportsReference),
+            (.references, request.references.map { _ in "audio" }, supportsReference),
+            (.embedding, request.embedding, supportsEmbedding)
         ]
         let supplied = fields.filter { $0.1 != nil }
         for (input, _, supported) in supplied where !supported {
@@ -114,6 +121,9 @@ extension EngineOptions {
         }
         for (name, url) in references.sorted(by: { $0.key < $1.key }) {
             if !FileManager.default.isReadableFile(atPath: url.path) { missing.append("recording/" + name) }
+        }
+        for (name, file) in embeddings where !FileManager.default.isReadableFile(atPath: file.path) {
+            missing.append("embedding/" + name)
         }
         for (name, folder) in adapters.sorted(by: { $0.key < $1.key }) {
             for file in ["adapter_config.json", "adapter_model.safetensors"] {

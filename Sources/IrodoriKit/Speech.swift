@@ -1,7 +1,7 @@
 import Foundation
 
 public enum IrodoriRuntime {
-    public static let version = "0.6.0"
+    public static let version = "0.7.0-dev"
 }
 
 /// An alias is resolved against the engine's startup configuration, never as a client path.
@@ -13,11 +13,15 @@ public struct SpeechRequest: Codable, Sendable {
     public var style: String?
     public var adapter: String?
     public var reference: String?
+    public var references: [String]?
+    public var embedding: String?
+    package var recordings: [String] { references ?? reference.map { [$0] } ?? [] }
     public var seed: Int?
     public var seconds: Float?
 
     public init(text: String, id: String? = nil, caption: String? = nil, voice: String? = nil, style: String? = nil,
-                adapter: String? = nil, reference: String? = nil, seed: Int? = nil, seconds: Float? = nil) {
+                adapter: String? = nil, reference: String? = nil, references: [String]? = nil,
+                embedding: String? = nil, seed: Int? = nil, seconds: Float? = nil) {
         self.text = text
         self.id = id
         self.caption = caption
@@ -25,6 +29,8 @@ public struct SpeechRequest: Codable, Sendable {
         self.style = style
         self.adapter = adapter
         self.reference = reference
+        self.references = references
+        self.embedding = embedding
         self.seed = seed
         self.seconds = seconds
     }
@@ -38,7 +44,11 @@ public struct SpeechRequest: Codable, Sendable {
         if let adapter, options.adapters[adapter] == nil {
             throw IrodoriTTSError.generation("Unknown adapter alias")
         }
-        if let reference {
+        if let embedding, options.embeddings[embedding] == nil {
+            throw IrodoriTTSError.generation("Unknown speaker embedding alias")
+        }
+        if references?.isEmpty == true { throw IrodoriTTSError.generation("Expected at least one recording") }
+        for reference in recordings {
             guard options.references[reference] != nil, options.referenceEncoder != nil else {
                 throw IrodoriTTSError.generation("Unknown reference or missing reference encoder")
             }
@@ -81,6 +91,7 @@ public struct EngineOptions: Sendable {
     public var gpuDecodeFraction: Double = 0
     public var codec: URL
     public var adapters: [String: URL]
+    public var embeddings: [String: URL]
     public var references: [String: URL]
     public var referenceEncoder: URL?
     /// Opt in to reusing encoded voice conditioning across processes.
@@ -90,7 +101,8 @@ public struct EngineOptions: Sendable {
     package var decoderSource = "explicit"
 
     public init(model: URL, codec: URL, decoder: AudioDecoder = .standard,
-                adapters: [String: URL] = [:], references: [String: URL] = [:], referenceEncoder: URL? = nil,
+                adapters: [String: URL] = [:], references: [String: URL] = [:], embeddings: [String: URL] = [:],
+                referenceEncoder: URL? = nil,
                 referenceCache: URL? = nil, referenceEncoderRevision: String = "local",
                 tokenizer: URL? = nil, dtype: WeightDType? = nil) {
         self.model = model
@@ -99,6 +111,7 @@ public struct EngineOptions: Sendable {
         self.decoder = decoder
         self.codec = codec
         self.adapters = adapters
+        self.embeddings = embeddings
         self.references = references
         self.referenceEncoder = referenceEncoder
         self.referenceCache = referenceCache
