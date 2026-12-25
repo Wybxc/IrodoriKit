@@ -64,6 +64,24 @@ Repeat with `fp32` and `fast` as appropriate. To exercise loading FP32 weights a
 
 Before a release, run both Swift example modes. From a clean directory outside the checkout, follow the [first installation](Docs/CLI/GettingStarted.md), inspect the resolved paths and test both playback and named WAV export. Verify a long enough clip to exercise the 768-wide graph (at least 2.56 seconds). Compare a direct snapshot with a prepared installation at the same seed. For scheduling or numerical changes, include the relevant [paired benchmark](Benchmarks/README.md) and distinguish timing, waveform agreement and perceived quality. Keep latency thresholds and power assertions out of tests.
 
+## Reproduce continuation parity
+
+To exercise automatic splitting, set `TEST_RUNNER_IRODORI_SPLIT_MODEL` to an absolute v5 Small RF FP16 export directory containing `config.json`, `model.safetensors` and `tokenizer/`. Set `TEST_RUNNER_IRODORI_CODEC` to the absolute Standard decoder directory. Run the Xcode test above. The test changes only a temporary copy of the duration window.
+
+For the [v5 FP32 comparison](Docs/Internals/Inference.md#continue-and-split), create a private scratch directory. Link the original v5 Small PDD2, PDD4 and MF checkpoints there as `2step.safetensors`, `4step.safetensors`, `MF.safetensors` and the shared tokenizer as `tokenizer/`. Activate a Python environment with the dependencies of [upstream at 7f0f5ff](https://github.com/Aratako/Irodori-TTS/tree/7f0f5ff6230574677b7cdfe6152fce781a02e3f4). From the IrodoriKit root run the following in a fresh shell.
+
+```sh
+export TEST_RUNNER_IRODORI_PARITY=/absolute/path/to/scratch
+export TEST_RUNNER_MLX_ENABLE_TF32=0
+xcodebuild test -scheme IrodoriKit-Package -configuration Release \
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath .build/tests \
+  -xcconfig Config/MLX.xcconfig -disableAutomaticPackageResolution \
+  -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO ENABLE_TESTABILITY=YES
+PYTHONPATH=/absolute/path/to/Irodori-TTS python Tests/EndToEnd/continuation_parity.py "$TEST_RUNNER_IRODORI_PARITY"
+```
+
+The Swift test writes a synthetic embedding and three probe files into the scratch directory. The Python check uses the same encoded text, embedding, history and noise. Both prefix and final latent relative L2 errors must be below 0.001 for each checkpoint.
+
 ## Check the Swift client
 
 The [example package](Examples/SwiftClient) depends on the working tree through its own manifest. This catches integration issues outside the library's test target. Start in the repository root. The build needs no model files.

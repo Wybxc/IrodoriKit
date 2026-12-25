@@ -28,7 +28,7 @@ For v5 the duration predictor sees only the new text. The DiT sees both transcri
 
 [LongText.swift](../../Sources/IrodoriKit/Model/LongText.swift) handles only transcript and predicted-duration overflow. Each take advances its seed in final segment order, including after refinement. With no explicit speaker audio or embedding, the first segment supplies reference latents to the rest. All parts share the original take's cancellation and journal boundary.
 
-A local FP32 check on M5 Pro used the [upstream PyTorch code](https://github.com/Aratako/Irodori-TTS/tree/7f0f5ff6230574677b7cdfe6152fce781a02e3f4) with the same 103 synthetic history frames, 16-token test embedding, encoded text states and initial noise as Swift. For a 48-frame target, relative L2 error was 7.71e-7 for the prefix and 2.23e-6 (PDD2), 2.02e-6 (PDD4), 2.09e-6 (MF) for final v5 latents. This isolates prefix encoding and sampling. It does not establish voice similarity or waveform equivalence.
+A [reproducible FP32 check](../../CONTRIBUTING.md#reproduce-continuation-parity) on M5 Pro used the [upstream PyTorch code](https://github.com/Aratako/Irodori-TTS/tree/7f0f5ff6230574677b7cdfe6152fce781a02e3f4) with the same 103 synthetic history frames, 16-token test embedding, encoded text states and initial noise as Swift. For a 48-frame target, relative L2 error was 7.71e-7 for the prefix and 2.36e-6 (PDD2), 1.67e-6 (PDD4), 1.71e-6 (MF) for final v5 latents. This isolates prefix encoding and sampling. It does not establish voice similarity or waveform equivalence.
 
 ## Select a voice without accumulating changes
 

@@ -409,13 +409,19 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     let dir = try scratch()
     defer { try? FileManager.default.removeItem(at: dir) }
     let recording = dir.appending(path: "mic.wav")
+    let second = dir.appending(path: "second.wav")
+    let history = dir.appending(path: "before.wav")
+    let embedding = dir.appending(path: "host.speaker.safetensors")
+    for file in [second, history, embedding] { try Data(file.lastPathComponent.utf8).write(to: file) }
     let adapter = dir.appending(path: "adapter_model.safetensors")
     try Data("first".utf8).write(to: recording)
     try Data("voice".utf8).write(to: adapter)
     let config = try ServiceConfiguration(engine: .init(model: dir, codec: dir, adapters: ["a": dir],
-                                                         references: ["mic": recording], referenceEncoder: dir),
+                                                         references: ["mic": recording, "b": second, "prev": history],
+                                                         embeddings: ["host": embedding], referenceEncoder: dir),
                                           output: dir)
-    let lines = [Line(text: "こんにちは", adapter: "a", reference: "mic")]
+    let lines = [Line(text: "こんにちは", adapter: "a", references: ["mic", "b"], split: .auto),
+                 Line(text: "朝", embedding: "host", continuation: .init(audio: "prev", originalText: "夜。"))]
     let plan = try JobPlan(Submission(), lines: lines, options: config)
     let id: String
     do {
@@ -424,13 +430,13 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     }
     let saved = try JobPlan.read(jobID: id, output: dir)
     #expect(saved.schemaVersion == .v1)
-    #expect(saved.configuration.revisions?.voiceSHA256.count == 2)
+    #expect(saved.configuration.revisions?.voiceSHA256.count == 5)
     var different = config.engine
     different.dtype = .fp32
     let changed = try ServiceConfiguration(engine: different, output: dir)
     let bindings = try JobConfiguration(options: changed, lines: lines)
     #expect(!saved.configuration.matches(bindings))
-    for file in [recording, adapter] {
+    for file in [recording, second, history, embedding, adapter] {
         let original = try Data(contentsOf: file)
         try Data("other".utf8).write(to: file, options: .atomic)
         let service = InferenceService(config) { _ in FakeSpeechEngine() }
@@ -440,7 +446,7 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
         try original.write(to: file, options: .atomic)
     }
     let service = InferenceService(config) { _ in FakeSpeechEngine() }
-    #expect(try await finished(id, on: service).ready == 1)
+    #expect(try await finished(id, on: service).ready == 2)
     await service.shutdown()
     let future = String(decoding: try JobJSON.data(plan), as: UTF8.self)
         .replacingOccurrences(of: #""schema_version":1"#, with: #""schema_version":99"#)

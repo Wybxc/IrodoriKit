@@ -96,6 +96,12 @@ func localInference() async throws {
     if engine.profile.capabilities.supportsContinuation {
         let first = try await engine.synthesizeSegment(.init(text: "朝。", seconds: 1.04))
         let next = try await engine.synthesizeSegment(.init(text: "昼。", seconds: 1), following: first.history)
+        let wrong = CodecSpec(id: .init(rawValue: "other"), family: .dacvae,
+                              latentDimension: 32, sampleRate: 48000, hopLength: 1920)
+        let incompatible = SpeechHistory(transcript: "朝。", frames: try CodecFrames(first.history.frames.values, spec: wrong))
+        await #expect(throws: IrodoriTTSError.self) {
+            try await engine.synthesizeSegment(plain, following: incompatible)
+        }
         #expect(next.speech.metrics.historyFrames == 26)
         #expect(next.speech.samples.count == decoder.sampleRate)
     }
@@ -217,4 +223,40 @@ func localInference() async throws {
         }
     }
     #expect(StandardDecoder.split(width: 12_000, aneWidth: 576, fraction: 0.4) == 12_000 - 3 * 1516 - 10)
+}
+
+/// Use the local Small export with a shorter prediction window to exercise real overflow cheaply.
+@Test(.enabled(if: ProcessInfo.processInfo.environment["IRODORI_SPLIT_MODEL"] != nil))
+func splitTakePreservesVoiceAndOrder() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let model = URL(fileURLWithPath: try #require(env["IRODORI_SPLIT_MODEL"]))
+    let codec = URL(fileURLWithPath: try #require(env["IRODORI_CODEC"]))
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let fm = FileManager.default
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: dir) }
+    for name in ["model.safetensors", "tokenizer"] {
+        try fm.createSymbolicLink(at: dir.appending(path: name), withDestinationURL: model.appending(path: name))
+    }
+    let data = try Data(contentsOf: model.appending(path: "config.json"))
+    var config = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    var sampler = try #require(config["sampler"] as? [String: Any])
+    sampler["max_seconds"] = 1.8
+    config["sampler"] = sampler
+    try JSONSerialization.data(withJSONObject: config).write(to: dir.appending(path: "config.json"))
+    let engine = try await IrodoriEngine(.init(model: dir, codec: codec))
+    let lines = [SpeechRequest(text: "明日は晴れ。今日は雨。昨日は曇り。", id: "story"),
+                 SpeechRequest(text: "朝。", id: "next", seconds: 1)]
+    let baseline = try await engine.synthesize(lines[0])
+    let results = Collector()
+    try await engine.batch(lines, mode: .pipeline) { i, clip in await results.record(i, clip) }
+    let clips = await results.clips
+    try #require(clips.map(\.id) == lines.map(\.id))
+    let chunks = try #require(clips[0].metrics.chunks)
+    try #require(chunks.count == 3)
+    #expect(chunks.first?.referenceFrames == nil)
+    #expect(chunks.dropFirst().allSatisfy { $0.referenceFrames == chunks[0].frames })
+    #expect(clips[1].metrics.referenceFrames == nil)
+    #expect(baseline.samples.count == clips[0].samples.count)
+    #expect(difference(baseline, clips[0]) < 0.0001)
 }
