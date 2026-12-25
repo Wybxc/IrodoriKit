@@ -31,6 +31,7 @@ public struct SpeechRequest: Codable, Sendable {
     public var reference: String?
     public var references: [String]?
     public var embedding: String?
+    public var split: TextSplit?
     public var continuation: AudioContinuation?
     package var recordings: [String] { references ?? reference.map { [$0] } ?? [] }
     public var seed: Int?
@@ -38,7 +39,8 @@ public struct SpeechRequest: Codable, Sendable {
 
     public init(text: String, id: String? = nil, caption: String? = nil, voice: String? = nil, style: String? = nil,
                 adapter: String? = nil, reference: String? = nil, references: [String]? = nil,
-                embedding: String? = nil, continuation: AudioContinuation? = nil, seed: Int? = nil, seconds: Float? = nil) {
+                embedding: String? = nil, continuation: AudioContinuation? = nil, split: TextSplit? = nil,
+                seed: Int? = nil, seconds: Float? = nil) {
         self.text = text
         self.id = id
         self.caption = caption
@@ -48,16 +50,17 @@ public struct SpeechRequest: Codable, Sendable {
         self.reference = reference
         self.references = references
         self.embedding = embedding
+        self.split = split
         self.continuation = continuation
         self.seed = seed
         self.seconds = seconds
     }
 
     package func validate(_ options: EngineOptions) throws {
-        guard !text.irodoriPythonStripped().isEmpty, text.utf8.count <= 16384,
+        guard !text.irodoriPythonStripped().isEmpty, text.utf8.count <= 196608,
               (caption?.utf8.count ?? 0) <= 4096, (voice?.utf8.count ?? 0) <= 4096, (style?.utf8.count ?? 0) <= 4096,
               (id?.utf8.count ?? 0) <= 128 else {
-            throw IrodoriTTSError.generation("Provide a nonblank transcript up to 16384 bytes, captions up to 4096 bytes and id up to 128 bytes")
+            throw IrodoriTTSError.generation("Provide a nonblank transcript up to 196608 bytes, captions up to 4096 bytes and id up to 128 bytes")
         }
         if let adapter, options.adapters[adapter] == nil {
             throw IrodoriTTSError.generation("Unknown adapter alias")
@@ -148,6 +151,7 @@ public struct StageInterval: Codable, Sendable {
     public let start: Double
     public let end: Double
     public var seconds: Double { end - start }
+    init(start: Double, end: Double) { self.start = start; self.end = end }
     init(from start: Double) {
         self.start = start
         end = ProcessInfo.processInfo.systemUptime
@@ -192,6 +196,10 @@ public struct InferenceMetrics: Codable, Sendable {
     public internal(set) var sampling: SamplingExecution?
     /// Absent for Fast Decoder and older recordings.
     public internal(set) var stage3: DecoderExecution?
+    /// Real intervals for each pass. Outer stage times sum work on a compact timeline.
+    public internal(set) var chunks: [InferenceMetrics]?
+    public internal(set) var referenceFrames: Int?
+    public internal(set) var historyFrames: Int?
 }
 
 public struct Speech: Sendable {

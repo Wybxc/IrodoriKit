@@ -30,6 +30,7 @@ public struct Line: Codable, Sendable {
     // Decode absent text as a per-item problem so neighbouring takes survive.
     public var references: [String]?
     public var embedding: String?
+    public var split: TextSplit?
     public var continuation: AudioContinuation?
     public var text: String?
     public var id, lineID, takeID, speaker, reading: String?
@@ -39,7 +40,9 @@ public struct Line: Codable, Sendable {
 
     public init(text: String, id: String? = nil, lineID: String? = nil, takeID: String? = nil,
                 speaker: String? = nil, reading: String? = nil, caption: String? = nil, voice: String? = nil, style: String? = nil,
-                adapter: String? = nil, reference: String? = nil, references: [String]? = nil, embedding: String? = nil, continuation: AudioContinuation? = nil, seed: Int? = nil, seconds: Float? = nil) {
+                adapter: String? = nil, reference: String? = nil, references: [String]? = nil, embedding: String? = nil, continuation: AudioContinuation? = nil,
+                split: TextSplit? = nil, seed: Int? = nil, seconds: Float? = nil) {
+        self.split = split
         self.continuation = continuation
         self.text = text
         self.id = id
@@ -80,6 +83,7 @@ public struct Line: Codable, Sendable {
         voice = try fields.decodeIfPresent(String.self, forKey: .voice)
         style = try fields.decodeIfPresent(String.self, forKey: .style)
         adapter = try fields.decodeIfPresent(String.self, forKey: .adapter)
+        split = try fields.decodeIfPresent(TextSplit.self, forKey: .split)
         continuation = try fields.decodeIfPresent(AudioContinuation.self, forKey: .continuation)
         references = try fields.decodeIfPresent([String].self, forKey: .references)
         embedding = try fields.decodeIfPresent(String.self, forKey: .embedding)
@@ -101,7 +105,7 @@ public struct Line: Codable, Sendable {
             return value
         }
         guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              text.utf8.count <= 16384 else { throw JobIssue("Expected nonblank text up to 16384 bytes") }
+              text.utf8.count <= 196608 else { throw JobIssue("Expected nonblank text up to 196608 bytes") }
         let inherit = voice == nil && reference == nil && references == nil && embedding == nil
         return SpeechRequest(text: reading ?? text, id: id, caption: caption ?? defaults?.caption,
                              voice: inherit ? defaults?.voice : voice,
@@ -109,12 +113,12 @@ public struct Line: Codable, Sendable {
                              reference: inherit ? defaults?.reference : reference,
                              references: inherit ? defaults?.references : references,
                              embedding: inherit ? defaults?.embedding : embedding,
-                             continuation: continuation, seed: seed ?? defaults?.seed ?? 0,
+                             continuation: continuation, split: split, seed: seed ?? defaults?.seed ?? 0,
                              seconds: seconds ?? defaults?.seconds)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case text, id, speaker, reading, caption, voice, style, adapter, reference, references, embedding, continuation, seed, seconds
+        case text, id, speaker, reading, caption, voice, style, adapter, reference, references, embedding, continuation, split, seed, seconds
         case lineID = "line_id"
         case takeID = "take_id"
     }

@@ -4,8 +4,10 @@ extension IrodoriTTSModel {
     /// The target and the history share the training window. Manual lengths
     /// can end between codec frames, so keep a separate sample count.
     func targetLength(
-        _ c: IrodoriConditions, seconds: Float?, continuing: Bool
+        _ c: IrodoriConditions, input: Prepared
     ) throws -> (frames: Int, samples: Int) {
+        let seconds = input.request.seconds
+        let continuing = !input.history.isEmpty
         let hop = config.audioDownsampleFactor
         let capacity = config.maxClipFrames - (continuing ? config.minFrames : 0)
         let s = config.sampler
@@ -34,6 +36,9 @@ extension IrodoriTTSModel {
         guard predicted.isFinite else { throw IrodoriTTSError.generation("Non-finite duration") }
         let lower = max(1, Int(ceil(minSamples / Float(hop))))
         let upper = max(1, maxSamples / hop)
+        if input.request.canSplit && predicted.rounded(.toNearestOrEven) > Float(upper) {
+            throw NeedsSplit(request: input.request, normalized: input.normalizedText)
+        }
         let frames = max(lower, Int(min(Float(upper), max(0, predicted.rounded(.toNearestOrEven)))))
         return (frames, min(frames * hop, maxSamples))
     }

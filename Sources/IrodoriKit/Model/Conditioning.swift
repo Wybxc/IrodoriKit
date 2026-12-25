@@ -3,7 +3,7 @@ import MLX
 import MLXNN
 import Tokenizers
 
-private let annotation = try! NSRegularExpression(pattern: #"\[[^\[\]]*\]|<[^<>]*>"#)
+let annotation = try! NSRegularExpression(pattern: #"\[[^\[\]]*\]|<[^<>]*>"#)
 
 func irodoriV5Normalize(_ input: String) -> String {
     var protected = input
@@ -163,10 +163,13 @@ actor Frontend {
         return Array(values.suffix(min(config.maxPrefixFrames, config.maxClipFrames) * config.dit.latentDim))
     }
 
-    func prepare(_ request: SpeechRequest) throws -> Prepared {
+    func prepare(_ request: SpeechRequest, part: String? = nil, anchor: [Float]? = nil) throws -> Prepared {
         try Task.checkCancellation()
         let start = ProcessInfo.processInfo.systemUptime
         let cfg = config.dit
+        let v4 = config.family == .v4
+        let normalized = part ?? (v4 ? irodoriNormalizeTextUpstream(request.text, family: .v4) : irodoriV5Normalize(request.text))
+        let target = normalized.irodoriPythonStripped()
         func ids(_ value: String, _ limit: Int, transcript: Bool = true) throws -> [Int32] {
             let tokenizer = transcript ? tokenizers.text : tokenizers.caption
             // UnigramTokenizer resolves only its base vocabulary. Scoped tags
@@ -189,6 +192,9 @@ actor Frontend {
                     throw IrodoriTTSError.tokenizer("Unknown token")
                 }
             }
+            if transcript && tokens.count > limit && request.canSplit {
+                throw NeedsSplit(request: request, normalized: target)
+            }
             guard !tokens.isEmpty, tokens.count <= limit else {
                 throw IrodoriTTSError.tokenizer("Expected 1...\(limit) tokens, got \(tokens.count)")
             }
@@ -199,9 +205,6 @@ actor Frontend {
             return try ids(label + value, limit, transcript: false)
         }
         try config.capabilities.validate(request)
-        let v4 = config.family == .v4
-        let normalized = v4 ? irodoriNormalizeTextUpstream(request.text, family: .v4) : irodoriV5Normalize(request.text)
-        let target = normalized.irodoriPythonStripped()
         let original = request.continuation.map { irodoriV5Normalize($0.originalText) } ?? ""
         let text = (original + normalized).irodoriPythonStripped()
         guard !target.isEmpty else { throw IrodoriTTSError.tokenizer("Empty transcript") }
@@ -212,7 +215,7 @@ actor Frontend {
         let plain = guideTags && stripped != text && !stripped.irodoriPythonStripped().isEmpty
             ? try ids(stripped, config.maxTextLength) : nil
         let combined = try ids(text, config.maxTextLength)
-        var reference: [Float]?
+        var reference = anchor
         if !request.recordings.isEmpty {
             var joined = [Float]()
             let capacity = config.referenceFrames * cfg.latentDim

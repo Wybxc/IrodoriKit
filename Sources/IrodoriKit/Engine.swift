@@ -7,6 +7,8 @@ private struct Latent: Sendable {
     let id: String?
     let normalizedText: String
     let values: [Float]
+    let referenceFrames: Int?
+    let prefixFrames: Int?
     let samples48k: Int
     let history: [Float]
     let prepare, adapter, encode, duration, sample: StageInterval
@@ -78,7 +80,7 @@ private actor Sampler {
         eval(conditions.flatMap { c in [c.text, c.speaker, c.voice, c.style, c.plain].compactMap { $0 } })
         let encode = StageInterval(from: adapter.end)
         let lengths = try zip(conditions, inputs).map { c, input in
-            try network.targetLength(c, seconds: input.request.seconds, continuing: !input.history.isEmpty)
+            try network.targetLength(c, input: input)
         }
         for i in inputs.indices where !inputs[i].history.isEmpty {
             let capacity = config.maxClipFrames - lengths[i].frames
@@ -123,6 +125,8 @@ private actor Sampler {
                 throw IrodoriTTSError.generation("Invalid sampled latent")
             }
             return Latent(id: input.request.id, normalizedText: input.normalizedText, values: values,
+                          referenceFrames: input.reference.map { $0.count / 32 },
+                          prefixFrames: input.history.isEmpty ? nil : conditions[i].start,
                           samples48k: samples, history: Array(input.history.suffix(25 * 32)), prepare: input.interval, adapter: adapter, encode: encode,
                           duration: duration, sample: sample, precision: precision,
                           sampling: execution)
@@ -181,7 +185,8 @@ private actor Decoder {
         let metrics = InferenceMetrics(prepare: latent.prepare, adapter: latent.adapter, encode: latent.encode,
                                        duration: latent.duration, sample: latent.sample, decode: StageInterval(from: start),
                                        frames: latent.values.count / 32, precision: latent.precision,
-                                       sampling: latent.sampling, stage3: stage3)
+                                       sampling: latent.sampling, stage3: stage3,
+                                       referenceFrames: latent.referenceFrames, historyFrames: latent.prefixFrames)
         return Speech(id: latent.id, normalizedText: latent.normalizedText, samples: pcm,
                       sampleRate: sampleRate, metrics: metrics)
     }
@@ -225,9 +230,53 @@ public final class IrodoriEngine: Sendable {
 
     public func synthesize(_ request: SpeechRequest) async throws -> Speech {
         try request.validate(options)
-        let input = try await frontend.prepare(request)
-        let latent = try await sampler.generate(input)
-        return try await decoder.render(latent)
+        return try await renderOne(request)
+    }
+
+    private func renderOne(_ request: SpeechRequest) async throws -> Speech {
+        do {
+            let input = try await frontend.prepare(request)
+            return try await decoder.render(sampler.generate(input))
+        } catch let overflow as NeedsSplit {
+            return try await renderLong(overflow)
+        }
+    }
+
+    private func renderLong(_ overflow: NeedsSplit) async throws -> Speech {
+        let scale = sampler.config.sampler.durationScale
+        var parts = try LongText.parts(overflow.normalized, scale: scale)
+        let original = overflow.request
+        var anchor: [Float]?
+        var samples = [Float]()
+        var metrics = [InferenceMetrics]()
+        let rate = options.decoder.sampleRate
+        while metrics.count < parts.count {
+            try Task.checkCancellation()
+            let index = metrics.count
+            var request = original
+            request.text = parts[index]
+            request.seed = ((original.seed ?? 0) &+ index) & Int.max
+            if anchor != nil { request.voice = nil }
+            do {
+                let prepared = try await frontend.prepare(request, part: parts[index], anchor: anchor)
+                let latent = try await sampler.generate(prepared)
+                if index == 0 && original.recordings.isEmpty && original.embedding == nil {
+                    // Stay in latent space. The first take fixes this candidate's voice.
+                    let frames = min(sampler.config.referenceFrames, (latent.samples48k + 1919) / 1920)
+                    anchor = Array(latent.values.prefix(frames * 32))
+                }
+                let clip = try await decoder.render(latent)
+                if index > 0 { samples += repeatElement(Float.zero, count: rate * 3 / 10) }
+                samples += clip.samples
+                metrics.append(clip.metrics)
+            } catch let smaller as NeedsSplit {
+                let refined = try LongText.parts(smaller.normalized, scale: scale)
+                guard parts.count + refined.count - 1 <= LongText.maxChunks else { throw LongText.tooLong }
+                parts.replaceSubrange(index...index, with: refined)
+            }
+        }
+        return Speech(id: original.id, normalizedText: overflow.normalized, samples: samples,
+                      sampleRate: rate, metrics: .joined(metrics))
     }
 
     /// Ordered, bounded batch. The sink applies backpressure and may throw to stop production.
@@ -257,9 +306,7 @@ public final class IrodoriEngine: Sendable {
         } else {
             for (index, request) in requests.enumerated() {
                 let result = try await capture {
-                    let input = try await self.frontend.prepare(request)
-                    let latent = try await self.sampler.generate(input)
-                    return try await self.decoder.render(latent)
+                    try await self.renderOne(request)
                 }
                 try Task.checkCancellation()
                 try await emit(index, result)
@@ -309,7 +356,10 @@ public final class IrodoriEngine: Sendable {
     private func deliver(_ slots: [Slot], at start: Int,
                          emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
         for (i, slot) in slots.enumerated() {
-            let result = try await capture { try await self.decoder.render(slot.get()) }
+            let result = try await capture {
+                do { return try await self.decoder.render(slot.get()) }
+                catch let overflow as NeedsSplit { return try await self.renderLong(overflow) }
+            }
             try Task.checkCancellation()
             try await emit(start + i, result)
         }

@@ -67,6 +67,8 @@ private enum Schema {
             "voice": ["type": "string", "description": "v5 voice description, mutually exclusive with reference. Use only if assets.profile.capabilities.voice is true."],
             "style": ["type": "string", "description": "v5 speaking style. For v4 use caption."],
             "adapter": ["type": "string", "description": "Registered LoRA alias."],
+            "split": ["type": "string", "enum": ["auto", "single"],
+                      "description": "Auto splits long transcripts into one WAV per take. Explicit seconds and continuation use one pass."],
             "continuation": [
                 "type": "object", "required": ["audio", "original_text"], "additionalProperties": false,
                 "description": "v5 only. Continue a registered recording. Put only new speech in text. Returns only the new audio.",

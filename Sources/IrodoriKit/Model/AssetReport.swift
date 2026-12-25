@@ -27,6 +27,7 @@ public struct ModelCapabilities: Codable, Equatable, Sendable {
     public let supportsVoice: Bool
     public let supportsStyle: Bool
     public let supportsReference: Bool
+    public let supportsLongText: Bool
     public let supportsEmbedding: Bool
     public let maxReferenceSeconds: Double
     public let supportsContinuation: Bool
@@ -38,6 +39,7 @@ public struct ModelCapabilities: Codable, Equatable, Sendable {
         case supportsVoice = "voice"
         case supportsStyle = "style"
         case supportsReference = "reference"
+        case supportsLongText = "long_text"
         case supportsEmbedding = "embedding"
         case maxReferenceSeconds = "max_reference_seconds"
         case supportsContinuation = "continuation"
@@ -47,7 +49,7 @@ public struct ModelCapabilities: Codable, Equatable, Sendable {
     static func small(family: ModelFamily, generator: GeneratorKind, maxReferenceSeconds: Double = 120) -> Self {
         let voice = family == .v5 && generator != .meanflow
         return Self(supportsCaption: family == .v4, supportsVoice: voice, supportsStyle: family == .v5,
-                    supportsReference: true, supportsEmbedding: true, maxReferenceSeconds: maxReferenceSeconds,
+                    supportsReference: true, supportsLongText: true, supportsEmbedding: true, maxReferenceSeconds: maxReferenceSeconds,
                     supportsContinuation: family == .v5,
                     exclusiveInputs: [(voice ? [.voice] : []) + [.reference, .references, .embedding]])
     }

@@ -9,7 +9,7 @@ irodori register-model --connect SOCKET --path PATH [--revision REV] [--label NA
 irodori doctor                              Check local setup without loading weights
 irodori prepare decoder --input DIR [--type standard|fast] [--output DIR]
 irodori prepare encoder --input DIR [--output DIR]
-irodori speak --text TEXT [--reading TEXT] [--speaker KEY] [--line-id ID] [--take-id ID]
+irodori speak (--text TEXT | --text-file FILE) [--split auto|single] [--reading TEXT] [--speaker KEY] [--line-id ID] [--take-id ID]
               [--ref NAME ... | --ref-wav FILE ... | --ref-embed FILE | --speaker-embedding NAME] [--caption DESCRIPTION] [--voice DESCRIPTION] [--style STYLE] [--lora NAME] [--seed N] [--seconds S]
               [--out FILE.wav] [--play]
 irodori batch --input FILE                  JSON array or JSONL, - for stdin
@@ -21,6 +21,8 @@ irodori resume --job-id JOB [--after N]     Resume locally using the original op
 irodori cancel --connect SOCKET --job-id JOB
 irodori picks --input FILE --output DIR     Resolve a picks.json array to chosen WAVs
 
+--text-file FILE       Read UTF-8 text (- for stdin). Auto splits overflow into one WAV with 300 ms gaps.
+--split single         Keep a single pass. Explicit seconds or continuation always use one pass.
 --ref NAME / --ref-wav FILE  Repeat in order for one speaker (48 kHz, up to 120 s combined).
 --continuation-wav FILE | --continuation NAME  v5 previous audio, requires --original-text TEXT.
                        Supply only the new speech in --text. Output excludes the previous audio.
@@ -46,7 +48,7 @@ private enum Command: String {
         case .info: ["connect", "model-id"]
         case .registerModel: ["connect", "path", "revision", "label"]
         case .doctor: ["model-id"]
-        case .speak: ["connect", "model-id", "text", "reading", "id", "speaker", "line-id", "take-id",
+        case .speak: ["connect", "model-id", "text", "text-file", "split", "reading", "id", "speaker", "line-id", "take-id",
                       "caption", "voice", "ref", "ref-wav", "ref-embed", "speaker-embedding", "continuation-wav", "continuation", "original-text", "style", "lora", "seed", "seconds", "out", "play"]
         case .batch: ["connect", "input", "model-id"]
         case .run, .submit: ["connect", "model-id", "input", "plan", "request-id", "parent-job-id",
@@ -127,7 +129,18 @@ private struct Invocation {
         if command == .batch {
             return try ShortBatch(items: read(required("input")), mode: mode, modelID: flags["model-id"])
         }
-        var line = Line(text: try required("text"))
+        let text: String
+        if let path = flags["text-file"] {
+            guard flags["text"] == nil, let contents = String(data: try input(path), encoding: .utf8) else {
+                throw Usage("Use one UTF-8 --text-file or --text")
+            }
+            text = contents
+        } else { text = try required("text") }
+        var line = Line(text: text)
+        if let raw = flags["split"] {
+            guard let split = TextSplit(rawValue: raw) else { throw Usage("Use --split auto or single") }
+            line.split = split
+        }
         line.id = flags["id"]
         line.lineID = flags["line-id"]
         line.takeID = flags["take-id"]

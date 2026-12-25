@@ -215,3 +215,15 @@ func v4Tokenizer() async throws {
         try capabilities.validate(.init(text: "声", references: ["a"], embedding: "b"))
     }
 }
+
+@Test func splitProtectsDeliveryAndMakesProgress() throws {
+    let span = "<slow>内緒。<soft>ゆっくり。</soft>次も。</slow>"
+    #expect(try LongText.parts("前。" + span + "後。", scale: 20) == ["前。", span, "後。"])
+    #expect(throws: IrodoriTTSError.self) { try LongText.parts(span, scale: 20) }
+    let lines = ["今日は晴れ。", "[calm]「明日は雨だ!」と彼は言った。", span, "本当に?"]
+    #expect(try LongText.parts(lines.joined(), scale: 7.5) == [lines[0], lines[1], span + lines[3]])
+    #expect(try LongText.parts("Only 3.14. One more.", scale: 12) == ["Only 3.14.", "One more."])
+    #expect(throws: IrodoriTTSError.self) {
+        try LongText.parts(String(repeating: "話。", count: 513), scale: 100)
+    }
+}
