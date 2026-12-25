@@ -44,7 +44,7 @@ hf download mlx-community/Irodori-TTS-v5-Small-fp16 \
 
 ### Get the standard decoder
 
-For **0.6 Homebrew and full archives**, skip this step. For a source build, a standalone app or a runtime-only archive, use the [independently versioned DACVAE package](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/tree/v1.0.0). It includes six compiled graphs. No conversion tools are needed.
+For **0.7 Homebrew and full archives**, skip this step. For a source build, a standalone app or a runtime-only archive, use the [independently versioned DACVAE package](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/tree/v1.0.0). It includes six compiled graphs. No conversion tools are needed.
 
 Download the [1.0.0 archive](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML/resolve/0ed67ce21be674eafa3cc05812bfc2d24c05b090/archives/standard-macos.tar.gz) in a browser or use the following commands in a new directory. Keep the extracted tree intact. Set `DECODER` to another new directory to manage the files yourself.
 

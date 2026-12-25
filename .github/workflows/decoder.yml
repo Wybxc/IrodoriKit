@@ -31,5 +31,9 @@ jobs:
           echo "$SHA  decoder.tgz" | shasum -a 256 -c -
           mkdir decoder
           tar -xzf decoder.tgz -C decoder
+          # Only the original immutable archive predates the explicit codec ID.
+          if [[ "$SHA" != c4b53a2507c6b91896abad684957558c41be47bbb721e9b4bc4b06340b30bf4d ]]; then
+            jq -e --arg id "$(jq -er .codec_id Config/Decoder.json)" '.codec_id == $id' decoder/manifest.json
+          fi
           swiftc -O -package-name IrodoriKit Sources/IrodoriKit/{Error,Codec/{CodecSpec,CodecAssets,CoreML,StandardDecoder}}.swift Tests/EndToEnd/DecoderProbe.swift -o probe
           ./probe decoder

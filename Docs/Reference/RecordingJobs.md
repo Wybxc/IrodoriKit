@@ -55,7 +55,7 @@ The last five states end a live polling loop once all results have been read. `b
 For example, if the second completion is the third input, a page can contain this event.
 
 ```json
-{"schema_version":1,"seq":2,"index":2,"line_id":"001","take_id":"B","state":"ready","file":"0002.wav","frames":100800}
+{"schema_version":2,"seq":2,"index":2,"line_id":"001","take_id":"B","state":"ready","file":"0002.wav","frames":100800}
 ```
 
 For `ready` join the job's `directory` and the relative `file`. At `sample_rate` 48,000 these 100,800 PCM frames last 2.1 seconds. `failed` events contain an error. `cancelled` events have no new audio. An entire job can fail before every input receives an event.
@@ -112,11 +112,11 @@ Pick one ready take per `line_id` in the desired output order. `irodori picks` a
 
 ## Versioning and recovery
 
-Current records use `schema_version: 1`. Allow additional fields within a supported schema. Readers accept the original unversioned format. Earlier jobs lack a separate input digest. Replays compare the original saved lines and available selections, so an old named script must still be readable or be supplied inline. A resumed legacy job can have both unversioned and versioned events. An unknown version produces an error.
+Version 0.7 uses `schema_version: 2`. Resolved takes store a typed voice source. An earlier plan could otherwise lose its recording or embedding on recovery. The service skips old job directories, reserves their request IDs and refuses to resume or retry them. Finish those jobs with the original runtime or submit the original script with a new request ID. Existing WAVs stay in place. External readers should check the version before interpreting a record.
 
 The service resolves the model when it accepts a job. New receipts, status responses and final manifests include `model_id` and `model_revision`. A different ID changes the request key even if two names refer to the same file. Set `model_id` once for the recording round. `retry_of` preserves the original target. Use a new job for a different model.
 
-The plan stores `configuration.model_id`, `configuration.model_revision` and the recognized `configuration.model_version`. When the checkpoint is present, `checkpoint_stamp` records lightweight file metadata for dispatch and recovery. A job created from a [registered path](../MCP/Models.md#register-a-path) also stores an absolute `model_path` locally in `plan.json` so a restart can recover the binding. Keep this file private. A named job requires its original name and binding. Legacy jobs without an ID need one unambiguous match. A blocked job does not prevent other compatible work from running.
+The plan stores `configuration.model_id`, `configuration.model_revision` and the recognized `configuration.model_version`. When the checkpoint is present, `checkpoint_stamp` records lightweight file metadata for dispatch and recovery. A job created from a [registered path](../MCP/Models.md#register-a-path) also stores an absolute `model_path` locally in `plan.json` so a restart can recover the binding. Keep this file private. A named job requires its original name and binding. A blocked job does not prevent other compatible work from running.
 
 The plan records runtime precision in `precision` and storage type in `storage_precision` when known. For an official decoder, a matching verified version and graph fingerprint survive relocation. An unpackaged decoder keeps its path and revision label. The plan also records model, tokenizer, decoder, applicable encoder and runtime revision labels, relevant bindings and available voice file digests. [Label custom assets](../Models/CustomModels.md#label-custom-assets-for-jobs) and keep them unchanged while the service runs. A changed checkpoint file, binding, recorded digest or runtime can prevent resumption. Even a byte-identical replacement can change file identity. Matching metadata cannot prove byte equality. Restore the original files before restarting a blocked job. Older jobs lack some checks. The service can report a missing revision label from a readable saved plan without rewriting completed manifests.
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
+
+Finish pending jobs before upgrading. [Schema 2](Docs/Reference/RecordingJobs.md#versioning-and-recovery) rejects old plans so a resumed take cannot silently lose its voice. Keep completed WAVs or resubmit the original script with a new request ID. See the [upgrade guide](Docs/CLI/Installation.md#upgrade-from-060).
 
 - **Breaking Swift API** — pass a single `SpeechRequest.voice` as `.description(text)`, `.recordings(names)` or `.embedding(name)`. The CLI, MCP and job inputs keep flat fields. Use `clear_voice` to suppress only a preset’s identity.
 - Validate codec identity across checkpoints, decoder assets, history and reference features. A Fast-only codec directory selects Fast automatically. Reference duration defaults to 30 seconds when the checkpoint omits its limit.

@@ -60,10 +60,10 @@ public struct ServiceConfiguration: Sendable {
         let id: String?
         if CodecAssets(engine.decoder).manifest(in: engine.codec) != nil {
             let assets = try engine.decoderAssets()
-            guard let version = assets.revision, let digest = assets.fingerprint else {
+            guard let artifact = assets.artifact else {
                 throw JobIssue("Decoder manifest disappeared")
             }
-            id = "irodorikit-dacvae-coreml@\(version):\(digest)"
+            id = "\(artifact.id)@\(artifact.version):\(artifact.fingerprint)"
         } else { id = nil }
         return try inventory.decoder.withLock { original in
             let current = id ?? "local"

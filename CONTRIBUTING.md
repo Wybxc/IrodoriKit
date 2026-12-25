@@ -138,9 +138,10 @@ Upload the reviewed tree as a Hugging Face candidate. Run [the macOS 15 check](.
 |---|---|
 | 0.5 | RF, MeanFlow and PDD |
 | 0.6 | v4.1 and v5 in a single service, shared model profiles |
-| 0.7 | Upstream feature coverage and conditioning inputs |
-| 0.8 | Performance, quantization and resource management |
-| 0.9 | Consolidate public interfaces and remove experimental designs |
+| 0.7 | Codec identity, voice sources, continuation and long text |
+| 0.8 | Long-form delivery and identity for embeddings and reference encoders |
+| 0.9 | Performance, quantization and resource management |
+| 0.10 | Consolidate public interfaces and remove experimental designs |
 | 1.0 | Establish the compatibility policy |
 
 These milestones can change. Revisit the abstractions as each model or feature lands.

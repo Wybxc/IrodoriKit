@@ -39,7 +39,7 @@ Model limits apply **after** normalization and tokenization as well. v4.1 Small 
 
 ## Continue a recording
 
-Use a [build from main](../../CONTRIBUTING.md#build) for continuation, embeddings, multiple references and automatic splitting. With v5, supply a 48 kHz recording, its accurate transcript and only the new words as `text`. Include punctuation and delivery tags in the original transcript. The engine joins the two texts without inserting a separator, predicts the duration of the new words and returns only the new audio.
+With v5, supply a 48 kHz recording, its accurate transcript and only the new words as `text`. Include punctuation and delivery tags in the original transcript. The engine joins the two texts without inserting a separator, predicts the duration of the new words and returns only the new audio.
 
 ```sh
 irodori speak --encoder ./encoder --continuation-wav previous.wav \

@@ -57,7 +57,7 @@ A retry creates a new plan under the original settings, excluding previously rea
 
 ## Evolve the format
 
-[JobFormat.swift](../../Sources/IrodoriJobs/JobFormat.swift) checks the schema version and identities of assets used by the plan. Runtime and model component revisions are labels. Recorded voice file digests must still match. A dependency that was missing at submission can be restored without changing a previously recorded digest.
+[JobFormat.swift](../../Sources/IrodoriJobs/JobFormat.swift) requires schema 2 for job records and checks the format and identities of assets used by the plan. Runtime and model component revisions are labels. Recorded voice file digests must still match. A dependency that was missing at submission can be restored without changing a previously recorded digest.
 
 Headers predating `submission` can have only an execution digest in `key`. The replay path compares caller input with the original source lines and settings in the saved plan. It cannot infer whether every resolved field was supplied explicitly. An earlier plan may lack a checkpoint stamp, a model ID or the original named file reference. A writer must be able to read earlier events in a resumed job. Unknown versions fail decoding. When changing the format, exercise replay, partial writes and cancellation with the [job tests](../../Tests/IrodoriJobsTests).
 

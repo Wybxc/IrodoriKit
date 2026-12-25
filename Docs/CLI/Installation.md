@@ -4,7 +4,7 @@ Both commands require Apple Silicon and macOS 15 or later. [Homebrew quick start
 
 ## Choose a package
 
-- **Homebrew** — `brew install wybxc/tap/irodorikit`. The 0.6 formula installs the [pinned standard decoder](../Models/Setup.md#get-the-standard-decoder) under `libexec/assets/decoder`. Upgrades and uninstall manage it with the keg. No files are copied to your home directory.
+- **Homebrew** — `brew install wybxc/tap/irodorikit`. The 0.7 formula installs the [pinned standard decoder](../Models/Setup.md#get-the-standard-decoder) under `libexec/assets/decoder`. Upgrades and uninstall manage it with the keg. No files are copied to your home directory.
 - **Manual** — choose the full arm64 archive for the same decoder, or the smaller runtime archive for your own graphs. Both include the two commands and MLX resources.
 
 All versions need a separate speech checkpoint and tokenizer.
@@ -20,7 +20,11 @@ irodori-mcp --version
 irodori --version
 ```
 
-Restart any MCP clients and shared services so they use the new binary. Keep the same data directory, model files and voice registrations. Confirm `irodori --version` and `irodori-mcp --version` both print `0.6.0`.
+Restart any MCP clients and shared services so they use the new binary. Keep the same data directory, model files and voice registrations. Confirm `irodori --version` and `irodori-mcp --version` both print `0.7.0`.
+
+### Upgrade from 0.6.0
+
+The decoder package is unchanged. Finish pending jobs before upgrading. Version 0.7 requires [job schema 2](../Reference/RecordingJobs.md#versioning-and-recovery) and skips older jobs during recovery. To regenerate a recording, submit the original script with a fresh request ID. CLI and MCP line fields are unchanged. Swift apps should [update voice sources](../Swift/Inference.md#voice-sources-and-continuation).
 
 ### Upgrade from 0.5.0
 
@@ -71,10 +75,10 @@ If you pass model flags, also review the [0.4.0 changes](#upgrade-from-031).
 
 ## Release archive
 
-From [v0.6.0](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.6.0), download the full archive and its matching SHA-256 sidecar. Substitute the downloaded version. Move the entire folder together. Symlinks to either command work from other directories.
+From [v0.7.0](https://github.com/Wybxc/IrodoriKit/releases/tag/v0.7.0), download the full archive and its matching SHA-256 sidecar. Substitute the downloaded version. Move the entire folder together. Symlinks to either command work from other directories.
 
 ```sh
-VERSION=0.6.0
+VERSION=0.7.0
 FILE="IrodoriKit-$VERSION-macos-arm64-full.tar.gz"
 shasum -a 256 -c "$FILE.sha256" && tar -xzf "$FILE"
 "./IrodoriKit-$VERSION/bin/irodori" info

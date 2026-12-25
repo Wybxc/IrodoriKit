@@ -1,14 +1,16 @@
 import Foundation
 import IrodoriKit
 
-/// A missing version denotes the original unversioned format. Refuse newer
-/// formats before updating an unfamiliar snapshot or journal.
+/// v2 requires a single typed voice source on resolved takes.
 public enum JobSchemaVersion: Int, Codable, Sendable {
-    case v1 = 1
+    case v2 = 2
+
+    static let incompatible = JobIssue(
+        "Unsupported job schema_version. Finish with the original runtime or resubmit the script with a new request_id.")
 
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(Int.self)
-        guard let version = Self(rawValue: raw) else { throw JobIssue("Unsupported job schema_version \(raw)") }
+        guard let version = Self(rawValue: raw) else { throw Self.incompatible }
         self = version
     }
 }

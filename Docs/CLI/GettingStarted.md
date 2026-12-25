@@ -11,11 +11,11 @@ brew install wybxc/tap/irodorikit
 irodori --version
 ```
 
-Check that the command prints `0.6.0`. Homebrew installs `irodori` and `irodori-mcp` together. The commands run without Xcode.
+Check that the command prints `0.7.0`. Homebrew installs `irodori` and `irodori-mcp` together. The commands run without Xcode.
 
 ## Prepare the default assets
 
-**Decoder availability.** The 0.6 Homebrew formula and full archive include the [standard 48 kHz decoder](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML). Source builds and runtime-only downloads can use the same standalone asset.
+**Decoder availability.** The 0.7 Homebrew formula and full archive include the [standard 48 kHz decoder](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML). Source builds and runtime-only downloads can use the same standalone asset.
 
 Choose a [checkpoint and tokenizer](../Models/Setup.md#get-the-fp16-model-and-tokenizer). The following downloads the FP16 speech model without Python or the Hugging Face CLI. Review the [upstream terms](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) before use.
 

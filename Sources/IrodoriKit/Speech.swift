@@ -1,7 +1,7 @@
 import Foundation
 
 public enum IrodoriRuntime {
-    public static let version = "0.7.0-dev"
+    public static let version = "0.7.0"
 }
 
 /// Opaque v5 codec frames for the most recent generated segment.

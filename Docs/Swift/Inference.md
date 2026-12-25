@@ -1,6 +1,6 @@
 # Use the inference engine
 
-These examples use the development branch. For the released string-based voice API, see [v0.6.0](https://github.com/Wybxc/IrodoriKit/blob/v0.6.0/Docs/Swift/Inference.md).
+These examples use 0.7. For the previous string-based voice API, see [v0.6.0](https://github.com/Wybxc/IrodoriKit/blob/v0.6.0/Docs/Swift/Inference.md).
 
 Use `IrodoriKit` when your application owns the audio and the lifetime of each request. The [starter project](GettingStarted.md) supplies `model` and `codec` URLs. The examples here use those URLs and import `Foundation` and `IrodoriKit`.
 
@@ -102,9 +102,9 @@ When finished, let work return, release retained clips and drop the last engine 
 
 [Request fields](../Reference/SpeechRequests.md) · [Deployment](Deployment.md) · [Scheduling details](../Internals/Scheduling.md)
 
-## Voice sources and continuation on main
+## Voice sources and continuation
 
-Use a checkout of main for these APIs. Register URLs in `EngineOptions` before creating the engine. Only recordings need a reference encoder. Use the alias in the request.
+Register URLs in `EngineOptions` before creating the engine. Only recordings need a reference encoder. Use the alias in the request.
 
 ```swift
 var settings = EngineOptions(model: model, codec: codec)

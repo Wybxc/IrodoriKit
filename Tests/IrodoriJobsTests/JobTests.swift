@@ -340,7 +340,7 @@ func queuedModelsStayBoundAcrossSwitchesAndRetries() async throws {
     #expect(try await service.submit(request).jobID == id)
     let result = try await finished(id, on: service)
     #expect(result.state == .completedWithErrors)
-    #expect(result.schemaVersion == .v1 && result.events.allSatisfy { $0.schemaVersion == .v1 })
+    #expect(result.schemaVersion == .v2 && result.events.allSatisfy { $0.schemaVersion == .v2 })
     #expect(result.events.map(\.state) == [.ready, .failed, .ready])
     #expect(result.events[1].error?.code == "missing_asset")
     let page = try await service.status(.init(id, limit: 2))
@@ -413,6 +413,45 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     await resident.shutdown()
 }
 
+@Test func oldVoicePlansStayUntouchedAndReserveTheirRequestIDs() async throws {
+    let dir = try scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let config = try configuration(dir)
+    let request = Submission(items: [.init(text: "朝")], requestID: "old")
+    let id: String
+    do {
+        let store = try JobStore(output: dir)
+        let plan = try JobPlan(request, lines: [.init(text: "朝", reference: "host")], options: config)
+        id = try store.create(plan, requestID: "old", submission: nil).status.jobID
+    }
+    let folder = dir.appending(path: "jobs/\(id)")
+    for version in [1, 0] {
+        let state = folder.appending(path: "state.json")
+        for name in ["state.json", "plan.json"] {
+            let url = folder.appending(path: name)
+            var record = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            record["schema_version"] = version == 1 ? 1 : nil
+            if name == "plan.json" {
+                var items = try #require(record["items"] as? [[String: Any]])
+                items[0]["effective"] = ["text": "朝", "reference": "host", "seed": 0]
+                record["items"] = items
+            }
+            try JSONSerialization.data(withJSONObject: record).write(to: url)
+        }
+        let before = try Data(contentsOf: state)
+        #expect(throws: JobIssue.self) { try JobPlan.read(jobID: id, output: dir) }
+        let engine = FakeSpeechEngine()
+        let service = InferenceService(config) { _ in engine }
+        await #expect(throws: JobIssue.self) { try await service.submit(request) }
+        await #expect(throws: JobIssue.self) { try await service.status(.init(id)) }
+        let fresh = try await service.submit(.init(items: [.init(text: "新")]))
+        #expect(try await finished(fresh.jobID, on: service).ready == 1)
+        await service.shutdown()
+        #expect(await engine.rendered == ["新"])
+        #expect(try Data(contentsOf: state) == before)
+    }
+}
+
 @Test func versionsAndSamePathVoiceChanges() async throws {
     let dir = try scratch()
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -437,7 +476,7 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
         id = try store.create(plan, requestID: nil, submission: nil).status.jobID
     }
     let saved = try JobPlan.read(jobID: id, output: dir)
-    #expect(saved.schemaVersion == .v1)
+    #expect(saved.schemaVersion == .v2)
     #expect(saved.configuration.revisions?.voiceSHA256.count == 5)
     var different = config.engine
     different.dtype = .fp32
@@ -456,9 +495,11 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     let service = InferenceService(config) { _ in FakeSpeechEngine() }
     #expect(try await finished(id, on: service).ready == 2)
     await service.shutdown()
-    let future = String(decoding: try JobJSON.data(plan), as: UTF8.self)
-        .replacingOccurrences(of: #""schema_version":1"#, with: #""schema_version":99"#)
-    #expect(throws: JobIssue.self) { try JSONDecoder().decode(JobPlan.self, from: Data(future.utf8)) }
+    let encoded = String(decoding: try JobJSON.data(plan), as: UTF8.self)
+    for version in [1, 99] {
+        let invalid = encoded.replacingOccurrences(of: #""schema_version":2"#, with: "\"schema_version\":\(version)")
+        #expect(throws: JobIssue.self) { try JSONDecoder().decode(JobPlan.self, from: Data(invalid.utf8)) }
+    }
 }
 
 @Test func packagedDecoderIdentitySurvivesRelocationButRejectsChangedGraphs() throws {

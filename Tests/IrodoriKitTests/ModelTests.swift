@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import MLX
 import Testing
@@ -244,4 +245,36 @@ func v4Tokenizer() async throws {
     #expect(throws: IrodoriTTSError.self) {
         try IrodoriTTSConfig.fromMetadata(["config_json": other, "text_encoder_config_json": "{}"])
     }
+}
+
+@Test func normalizationUsesTheRightRecordingWindow() throws {
+    let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".wav")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let rate = 48_000
+    let format = try #require(AVAudioFormat(standardFormatWithSampleRate: Double(rate), channels: 1))
+    let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(rate)))
+    buffer.frameLength = buffer.frameCapacity
+    let channel = try #require(buffer.floatChannelData?[0])
+    func record(first: Float, last: Float) throws {
+        let file = try AVAudioFile(forWriting: url, settings: format.settings)
+        for second in 0..<16 {
+            let amplitude = second < 8 ? first : last
+            for i in 0..<rate { channel[i] = amplitude * sin(Float(i % 48) * .pi / 24) }
+            try file.write(from: buffer)
+        }
+    }
+    var config = IrodoriTTSConfig()
+    config.maxReferenceSeconds = 1
+    config.maxPrefixFrames = 25
+    try record(first: 0.01, last: 0.5)
+    let single = try ReferenceEncoder.prepare(url, config: config)
+    let group = try ReferenceEncoder.prepare(url, config: config, grouped: true)
+    #expect(single.count == rate)
+    #expect(single[12] > 0.15 && single[12] < 0.30)
+    #expect(group.count < 8 * rate)
+    #expect(group[12] > 0 && group[12] < 0.01)
+    try record(first: 0.5, last: 0.01)
+    let history = try ReferenceEncoder.prepare(url, config: config, history: true)
+    #expect(history.count < 8 * rate)
+    #expect(abs(history[history.count - 36] - group[12]) < 0.0001)
 }

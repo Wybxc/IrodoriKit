@@ -59,7 +59,7 @@ public struct JobError: Codable, Sendable {
 }
 
 public struct JobEvent: Codable, Sendable {
-    public internal(set) var schemaVersion: JobSchemaVersion? = .v1
+    public internal(set) var schemaVersion: JobSchemaVersion = .v2
     public enum State: String, Codable, Sendable { case ready, failed, cancelled }
     public let seq: Int
     public let index: Int
@@ -91,7 +91,7 @@ public struct JobSampling: Codable, Sendable, Equatable {
 }
 
 public struct JobStatus: Codable, Sendable {
-    public internal(set) var schemaVersion: JobSchemaVersion? = .v1
+    public internal(set) var schemaVersion: JobSchemaVersion = .v2
     public internal(set) var modelID, modelRevision: String?
     public let jobID: String
     public let requestID, parentJobID, retryOf: String?
@@ -255,7 +255,7 @@ public struct JobConfiguration: Codable, Sendable, Equatable {
 }
 
 public struct JobPlan: Codable, Sendable {
-    public internal(set) var schemaVersion: JobSchemaVersion? = .v1
+    public internal(set) var schemaVersion: JobSchemaVersion = .v2
     public internal(set) var configuration: JobConfiguration
     // Only path registrations need a locator. Keep it out of receipts and clip metadata.
     var modelPath: String?
@@ -354,6 +354,9 @@ enum JobJSON {
     }
 
     static func read<T: Decodable>(_ type: T.Type, _ url: URL) throws -> T {
-        try JSONDecoder().decode(type, from: Data(contentsOf: url))
+        do { return try JSONDecoder().decode(type, from: Data(contentsOf: url)) }
+        catch DecodingError.keyNotFound(let key, _) where key.stringValue == "schema_version" {
+            throw JobSchemaVersion.incompatible
+        }
     }
 }

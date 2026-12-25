@@ -37,7 +37,7 @@ A speaker's `version` is a string. Omit it to derive a short identifier from the
 
 ## Choose a speaker source
 
-The following additions require a [build from main](../../CONTRIBUTING.md#build). Released v0.6.0 supports one recording up to 30 seconds.
+Use 0.7 or later for embeddings and multiple recordings. Version 0.6 supports one recording up to 30 seconds.
 
 **Speaker Inversion** uses a trained upstream `.speaker.safetensors` file with `speaker_embedding` shaped `[tokens, 768]` or `[1, tokens, 768]` for Small. Use the base model used during training. A matching width alone cannot guarantee voice transfer between checkpoints. This loads an existing embedding with the default masked speaker guidance. No reference encoder or training tools are needed.
 

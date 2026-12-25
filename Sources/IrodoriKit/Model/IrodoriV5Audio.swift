@@ -72,11 +72,11 @@ final class ReferenceEncoder {
         model = try MLModel(contentsOf: root.appending(path: "dacvae_encode_stats.mlmodelc"), configuration: config)
     }
 
-    func encode(_ url: URL, config: IrodoriTTSConfig, history: Bool = false, grouped: Bool = false) throws -> [Float] {
+    static func prepare(_ url: URL, config: IrodoriTTSConfig, history: Bool = false, grouped: Bool = false) throws -> [Float] {
         let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
         let format = file.processingFormat
         let spec = config.codec
-        let hop = spec.hopLength, width = spec.latentDimension
+        let hop = spec.hopLength
         guard format.sampleRate == Double(spec.sampleRate), (1...2).contains(format.channelCount),
               file.length >= hop else {
             throw IrodoriTTSError.generation("Use a 48 kHz mono or stereo recording of at least 40 ms")
@@ -114,7 +114,13 @@ final class ReferenceEncoder {
         let target = history ? -16 : config.sampler.refNormalizeDB
         var gain = target.map { pow(10, (Double($0) - meter.finish()) / 20) } ?? 1
         if target != nil || config.sampler.refEnsureMax { gain = min(gain, 1 / meter.peak) }
-        let input = try irodoriV5CodecInput(mono, hop: hop, gain: Float(gain))
+        return try irodoriV5CodecInput(mono, hop: hop, gain: Float(gain))
+    }
+
+    func encode(_ url: URL, config: IrodoriTTSConfig, history: Bool = false, grouped: Bool = false) throws -> [Float] {
+        let input = try Self.prepare(url, config: config, history: history, grouped: grouped)
+        let hop = config.codec.hopLength, width = config.codec.latentDimension
+        let keep = history ? min(config.maxPrefixFrames, config.maxClipFrames) : config.referenceFrames
         let frames = input.count / hop
         var latent = [Float](repeating: 0, count: frames * width)
         for cursor in stride(from: 0, to: frames, by: 80) {

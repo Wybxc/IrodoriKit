@@ -39,7 +39,7 @@ checksums = {p.relative_to(root).as_posix(): digest(p) for p in paths}
 identity = "".join(f"{value}  {key}\n" for key, value in sorted(checksums.items()))
 manifest = {
     "schema_version": 1, "id": "irodorikit-dacvae-coreml", "version": args.version,
-    "type": "standard", "sample_rate": 48000, "precision": "fp16",
+    "codec_id": "dacvae-48khz-v1", "type": "standard", "sample_rate": 48000, "precision": "fp16",
     "source": {"repository": "AILogDev/Irodori-TTS-v5-Small-MF-CoreML", "revision": "v0.1.0",
                "commit": "4dfcd5888e17ae8158e746dd6441a4103da42e63"},
     "optimizations": ["polyphase-stage1", "polyphase-stage2", "stage3-w576"],

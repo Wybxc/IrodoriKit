@@ -12,9 +12,8 @@ struct SubmissionIdentity: Codable, Sendable {
 }
 
 struct JobHeader: Codable, Sendable {
-    var schema_version: JobSchemaVersion? = .v1
+    var schema_version: JobSchemaVersion = .v2
     let created: Double
-    var key: String? // Preserve the execution digest in older state files.
     var submission: SubmissionIdentity?
     var status: JobStatus
 }
@@ -29,6 +28,13 @@ final class JobStore {
     }
     let root: URL
     private let lock: FileHandle
+    // Keep old jobs off the runnable queue while reserving their request IDs.
+    private struct Receipt: Decodable {
+        struct Status: Decodable { let request_id: String? }
+        let schema_version: Int?
+        let status: Status
+    }
+    private var incompatible = Set<String>()
     private(set) var headers = [String: JobHeader]()
     private(set) var requests = [String: String]()
 
@@ -46,7 +52,15 @@ final class JobStore {
             let file = root.appending(path: name).appending(path: "state.json")
             // A crash before this last atomic write never published a job.
             guard FileManager.default.fileExists(atPath: file.path) else { continue }
-            let header = try JobJSON.read(JobHeader.self, file)
+            let header: JobHeader
+            do { header = try JobJSON.read(JobHeader.self, file) }
+            catch {
+                let receipt = try JobJSON.read(Receipt.self, file)
+                guard receipt.schema_version != JobSchemaVersion.v2.rawValue else { throw error }
+                incompatible.insert(name)
+                if let request = receipt.status.request_id { requests[request] = name }
+                continue
+            }
             headers[name] = header
             if let request = header.status.requestID { requests[request] = name }
         }
@@ -57,6 +71,7 @@ final class JobStore {
     }
 
     func header(_ id: String) throws -> JobHeader {
+        if incompatible.contains(id) { throw JobSchemaVersion.incompatible }
         guard var header = headers[id] else { throw JobIssue("Unknown job_id") }
         if header.status.modelRevision == nil {
             header.status.recoverRevision(in: folder(id))
@@ -152,7 +167,7 @@ extension JobStatus {
 }
 
 private struct ClipDetail: Encodable {
-    let schemaVersion = JobSchemaVersion.v1
+    let schemaVersion = JobSchemaVersion.v2
     let jobID: String
     let index: Int
     let take: Take

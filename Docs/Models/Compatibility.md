@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Check the **speech generator**, **audio decoder** and any **adapter** separately. IrodoriKit targets Apple Silicon on macOS 15 or later. Version 0.6.0 supports v5 Small rectified flow (RF, 40 steps), PDD4, PDD2 and MeanFlow.
+Check the **speech generator**, **audio decoder** and any **adapter** separately. IrodoriKit targets Apple Silicon on macOS 15 or later. Version 0.7.0 supports v5 Small rectified flow (RF, 40 steps), PDD4, PDD2 and MeanFlow.
 
 ## Generators
 
@@ -29,7 +29,7 @@ Check the **speech generator**, **audio decoder** and any **adapter** separately
 | [PDD4](https://huggingface.co/dena-ai/Irodori-TTS-v4.1-Small-PDD-4step/tree/9bde6eee37bb859446b5d8c6e1b1865b56b9df56) | 4 | `--dtype fp16` |
 | [PDD2](https://huggingface.co/dena-ai/Irodori-TTS-v4.1-Small-PDD-2step/tree/6262e32e3ac7f4218c4b95cbaa1029eaf086afa1) | 2 | `--dtype fp16` |
 
-Inspection reports `profile.family` as `4`. On main, both families accept [one or more 48 kHz recordings](../Reference/Voices.md#choose-a-speaker-source) up to 120 seconds combined, or a matching Speaker Inversion file. Only v5 has a prefix encoder for continuation. The 0.6.0 release accepts a single 40 ms to 30 s recording. The layout alone cannot establish a minor release. See the [v4.1 Small checks](../Performance/V4.md) for measured coverage. Use a matching v4.1 adapter and tokenizer. All four variants accept `caption`, including MF. Quantized exports remain unsupported.
+Inspection reports `profile.family` as `4`. Both families accept [one or more 48 kHz recordings](../Reference/Voices.md#choose-a-speaker-source) up to 120 seconds combined, or a matching Speaker Inversion file. Only v5 has a prefix encoder for continuation. The 0.7.0 release accepts a single 40 ms to 30 s recording. The layout alone cannot establish a minor release. See the [v4.1 Small checks](../Performance/V4.md) for measured coverage. Use a matching v4.1 adapter and tokenizer. All four variants accept `caption`, including MF. Quantized exports remain unsupported.
 
 ### Checkpoint layout
 

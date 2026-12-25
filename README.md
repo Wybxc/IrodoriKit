@@ -2,7 +2,7 @@
 
 **Native Japanese speech synthesis for Apple Silicon, from a single line to a complete recording session.**
 
-**Development branch** · [Speaker Inversion and multiple recordings](Docs/Reference/Voices.md#choose-a-speaker-source), [v5 continuation and long text](Docs/Reference/SpeechRequests.md#continue-a-recording) require a [source build](CONTRIBUTING.md#build). For the Homebrew release see [v0.6.0](https://github.com/Wybxc/IrodoriKit/tree/v0.6.0).
+**New in 0.7** · [Speaker Inversion and multiple recordings](Docs/Reference/Voices.md#choose-a-speaker-source), [v5 continuation and long text](Docs/Reference/SpeechRequests.md#continue-a-recording)
 
 Run [Irodori-TTS v5 Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) locally on macOS 15 or later. MLX samples speech on the GPU and Core ML decodes the audio. Inference works offline without Python.
 
@@ -24,7 +24,7 @@ Install both commands and their Metal resources with [Homebrew](https://github.c
 brew install wybxc/tap/irodorikit
 ```
 
-**Decoder availability.** The 0.6 Homebrew formula and full archive include the [standard 48 kHz decoder](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML). Source builds and runtime-only downloads can use the same standalone asset.
+**Decoder availability.** The 0.7 Homebrew formula and full archive include the [standard 48 kHz decoder](https://huggingface.co/wybxc/IrodoriKit-DACVAE-CoreML). Source builds and runtime-only downloads can use the same standalone asset.
 
 Choose a [checkpoint and tokenizer](Docs/Models/Setup.md#get-the-fp16-model-and-tokenizer). The following downloads the FP16 speech model without Python or the Hugging Face CLI. Review the [upstream terms](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) before use.
 
@@ -72,7 +72,7 @@ Ask the agent to audition one line with `irodori_speak`. For a script, `irodori_
 Add the library with Swift Package Manager. Your app supplies the model and decoder URLs.
 
 ```swift
-.package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.6.0"))
+.package(url: "https://github.com/Wybxc/IrodoriKit.git", .upToNextMinor(from: "0.7.0"))
 ```
 
 ```swift
