@@ -6,14 +6,15 @@ import Testing
 
 private actor FakeSpeechEngine: SpeechEngine {
     nonisolated let precision = "fp16"
-    private(set) var rendered = [String]()
+    private(set) var requests = [SpeechRequest]()
+    var rendered: [String] { requests.map(\.text) }
     private var failedOnce = false
 
     func renderValidated(_ requests: [SpeechRequest], mode: BatchMode,
                          emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
         for (i, request) in requests.enumerated() {
             try Task.checkCancellation()
-            rendered.append(request.text)
+            self.requests.append(request)
             if request.text == "hold" {
                 // A cancellable suspension, independent of device speed.
                 try await Task.sleep(for: .seconds(60))
@@ -368,9 +369,14 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     let dir = try scratch()
     defer { try? FileManager.default.removeItem(at: dir) }
     let file = try checkpoint(in: dir)
-    let config = try ServiceConfiguration(engine: .init(model: file, codec: dir), output: dir)
+    let fileURL = dir.appending(path: "host.speaker.safetensors")
+    try Data("voice".utf8).write(to: fileURL)
+    let config = try ServiceConfiguration(engine: .init(model: file, codec: dir, embeddings: ["host": fileURL]),
+                                          output: dir, speakers: ["host": Speaker(embedding: "host", style: "自然に")])
     let first = InferenceService(config) { _ in FakeSpeechEngine() }
-    let request = Submission(items: [.init(text: "一"), .init(text: "hold"), .init(text: "三")], requestID: "resume")
+    let request = Submission(items: [.init(text: "一", speaker: "host", clearVoice: true),
+                                     .init(text: "hold", speaker: "host", split: .auto),
+                                     .init(text: "三")], requestID: "resume")
     let job = try await first.submit(request)
     let other = try await first.submit(.init(items: [.init(text: "別")]))
     #expect(try await first.status(.init(job.jobID, wait: 5000)).ready == 1)
@@ -394,6 +400,8 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     let stopped = try await next.cancel(job.jobID)
     #expect(stopped.state == .cancelled && stopped.ready == 1 && stopped.cancelled == 2)
     #expect(await engine.rendered == ["hold"])
+    let restored = try #require(await engine.requests.first)
+    #expect(restored.voice == .embedding("host") && restored.style == "自然に" && restored.split == .auto)
     #expect(try InferenceService.offlineStatus(.init(other.jobID), output: dir).state == .queued)
     await next.shutdown()
     let resident = InferenceService(config) { _ in FakeSpeechEngine() }

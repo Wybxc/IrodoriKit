@@ -53,7 +53,7 @@ For local synthesis, inventory or service startup. `prepare` uses its own option
 | `--dtype fp16\|fp32` | Cast [runtime weights](../Models/Compatibility.md#precision) |
 | `--decoder standard\|fast` | Default `standard` (48 kHz). `fast` returns 24 kHz |
 | `--gpu-decode FRACTION` | Opt into GPU work in the final 48 kHz stage. Use a fraction from `0` (default) to `1`. For [optimized graphs](../Models/Setup.md#get-the-standard-decoder) and 4–5 s lines, try `0.17` on M4 or `0.40` on M5 Pro for serial work. In a pipeline start at `0` for RF and M4, `0.30` for MF/PDD4 or `0.40` for PDD2 on M5 Pro. Set on the server when shared. [Results and rounding](../Performance/Decoder.md). |
-| `--codec DIR` | Decoder directory or upstream snapshot |
+| `--codec DIR` | Decoder directory or upstream snapshot. On main, a Fast-only path selects Fast automatically unless you specify `--decoder` |
 | `--encoder DIR` | Reference encoder directory or snapshot |
 | `--reference-cache DIR` | Opt into a private [feature cache](../Reference/Voices.md#reference-cache) |
 | `--adapter NAME=DIR`, `--reference NAME=FILE`, `--embedding NAME=FILE` | Register aliases. Repeat with distinct names |
@@ -77,7 +77,7 @@ Use `--input DIR` with a local graph folder or snapshot. `prepare decoder` accep
 
 ## Synthesis options
 
-On main, read [a chapter](../Reference/SpeechRequests.md#read-long-text) with `--text-file FILE` and `--split auto`. Use repeated `--ref NAME`, `--speaker-embedding NAME` or `--continuation NAME --original-text TEXT` with registered aliases. A local command can use `--ref-wav FILE` repeatedly, `--ref-embed FILE` or `--continuation-wav FILE`. With `--connect`, register files on the server and pass aliases only.
+On main, read [a chapter](../Reference/SpeechRequests.md#read-long-text) with `--text-file FILE` and `--split auto`. Use repeated `--ref NAME`, `--speaker-embedding NAME` or `--continuation NAME --original-text TEXT` with registered aliases. A local command can use `--ref-wav FILE` repeatedly, `--ref-embed FILE` or `--continuation-wav FILE`. To ignore a speaker’s voice source but keep its other defaults, pass `--clear-voice`. With `--connect`, register files on the server and pass aliases only.
 
 `speak` uses `--text`, `--reading`, `--voice`, `--style`, `--ref`, `--lora`, `--speaker`, `--seconds`, `--seed`, `--line-id`, `--take-id` and `--id`. See the [complete flag and JSON field table](../Reference/SpeechRequests.md#field-names-and-limits). `batch` takes the same controls inside each input line.
 

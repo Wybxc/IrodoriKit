@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Breaking Swift API** — pass a single `SpeechRequest.voice` as `.description(text)`, `.recordings(names)` or `.embedding(name)`. The CLI, MCP and job inputs keep flat fields. Use `clear_voice` to suppress only a preset’s identity.
+- Validate codec identity across checkpoints, decoder assets, history and reference features. A Fast-only codec directory selects Fast automatically. Reference duration defaults to 30 seconds when the checkpoint omits its limit.
+
 - Use [Speaker Inversion or ordered recordings](Docs/Reference/Voices.md#choose-a-speaker-source) in v4.1 and v5. Reference limits now follow the checkpoint up to 120 seconds. The new cache key includes this limit.
 - [Continue v5 speech](Docs/Reference/SpeechRequests.md#continue-a-recording) from a recording and its transcript. Swift callers can reuse the previous generated segment in memory.
 - **Behavior change** — [long text](Docs/Reference/SpeechRequests.md#read-long-text) splits automatically on transcript or predicted duration overflow. Use `split: "single"` to force one pass. One take still produces one WAV.

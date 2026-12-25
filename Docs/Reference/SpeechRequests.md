@@ -19,18 +19,19 @@ The JSON column applies to CLI batch files, MCP tool arguments and encoded `Line
 | `text` | `--text` | `text` | Required nonblank script, up to 196,608 bytes |
 | `reading` | `--reading` | `Line.reading` | Optional nonblank spoken form, up to 196,608 bytes |
 | `caption` | `--caption` | `caption` | v4.1. Combined voice and delivery description, up to 4,096 bytes. May accompany a reference |
-| `voice` | `--voice` | `voice` | v5 RF and PDD. Describe the voice, up to 4,096 bytes |
+| `voice` | `--voice` | `voice: .description(...)` | v5 RF and PDD. Describe the voice, up to 4,096 bytes |
 | `style` | `--style` | `style` | v5. Describe the delivery, up to 4,096 bytes |
 | `adapter` | `--lora` | `adapter` | Registered LoRA name |
-| `reference` | `--ref` | `reference` | Registered recording name, mutually exclusive with `voice` |
-| `references` | Repeat `--ref` or local `--ref-wav FILE` | `references` | Ordered recording aliases from one speaker |
-| `embedding` | `--speaker-embedding NAME` or local `--ref-embed FILE` | `embedding` | Registered [Speaker Inversion](Voices.md#choose-a-speaker-source) identity |
+| `reference` | `--ref` | `voice: .recordings([name])` | Registered recording name, mutually exclusive with `voice` |
+| `references` | Repeat `--ref` or local `--ref-wav FILE` | `voice: .recordings(names)` | Ordered recording aliases from one speaker |
+| `embedding` | `--speaker-embedding NAME` or local `--ref-embed FILE` | `voice: .embedding(name)` | Registered [Speaker Inversion](Voices.md#choose-a-speaker-source) identity |
 | `continuation` | `--continuation NAME --original-text TEXT` | `continuation` | v5 history and transcript |
 | `split` | `--split auto` or `--split single` | `split` | Automatic splitting by default |
 | `speaker` | `--speaker` | `Line.speaker` | Named [speaker defaults](Voices.md#speaker-defaults) |
 | `seconds` | `--seconds` | `seconds` | Numeric target duration, 0.5 through 60 seconds. v4 defaults to a 30-second ceiling |
 | `seed` | `--seed` | `seed` | Integer random seed, default 0 |
 | `id` | `--id` | `id` | Optional caller label, at most 128 bytes |
+| `clear_voice` | `--clear-voice` | `Line.clearVoice` | Ignore the preset identity and retain its other defaults |
 | `line_id` | `--line-id` | `Line.lineID` | Script position in [a recording](RecordingJobs.md#identify-a-take) |
 | `take_id` | `--take-id` | `Line.takeID` | Alternative performance of a line |
 
@@ -51,7 +52,7 @@ Register `--reference previous=previous.wav` on the service for the equivalent M
 {"text":"今でもよく覚えています。","continuation":{"audio":"previous","original_text":"あの日のことは、"}}
 ```
 
-History is separate from speaker identity. It can carry the voice alone or accompany one permitted speaker source. The full text must fit the text window. The released v5 audio window is 60 seconds, including at least one second of reserved room for history, so the new target is capped at 59 seconds. The engine keeps the most recent history that fits. `metrics.historyFrames` reports the retained length at 25 Hz. For recordings over two minutes, normalization uses the final two minutes plus any partial frame. The decoder sees up to one second of left context, removed from the returned WAV.
+History is separate from speaker identity. It can carry the voice alone or accompany one permitted speaker source. The full text must fit the text window. The released v5 audio window is 60 seconds, including at least one second of reserved room for history, so the new target is capped at 59 seconds. The engine keeps the most recent history that fits. `metrics.historyFrames` reports the retained length at 25 Hz. Loudness measurement streams through the full recording before the engine selects the history tail. The decoder sees up to one second of left context, removed from the returned WAV.
 
 ## Read long text
 

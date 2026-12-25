@@ -38,6 +38,8 @@ Only `irodori_register_model` accepts a checkpoint `path`. Supply an absolute lo
 
 On main, list aliases with `irodori_info` before [selecting recordings or a speaker embedding](../Reference/Voices.md#choose-a-speaker-source). Pass registered aliases only. Ask for [continuation](../Reference/SpeechRequests.md#continue-a-recording) when the next line must follow a specific recording. Send only the new words as `text`. Use [automatic splitting](../Reference/SpeechRequests.md#read-long-text) for a long passage with one final WAV. Use separate items when you need individual takes.
 
+Use `clear_voice: true` to suppress the preset voice source for a line. Omit all four voice source fields in that case.
+
 Pass line fields directly to `irodori_speak`. For example, use `{"text":"また明日。","seconds":1.5}`. Use registered names for `speaker`, `adapter` and `reference`. The only `mode` values are `auto`, `serial` and `pipeline`. Playback and export destinations belong to the caller.
 
 ### Inventory fields
@@ -65,6 +67,7 @@ Model profiles group the family, sampler, step count and input capabilities. For
 | `assets.profile.family` | Recognized checkpoint family, independent of `serverInfo.version` |
 | `loaded` | Whether this specific ID is resident at the time of the call |
 | `assets.profile.generator`, `assets.profile.sampling_steps` | Recognized sampler and fixed count. RF uses 40, PDD uses 4 or 2, MeanFlow uses 4 |
+| `assets.profile.codec_id` | Required latent format. Compare with `service.codec_id` on main. Standard and Fast both use `dacvae-48khz-v1`. |
 | `assets.profile.capabilities` | `caption`, `voice`, `style`, `reference` (single or ordered list), `embedding`, `long_text` and `continuation` indicate runtime support. `max_reference_seconds` limits the combined recordings. A reference also needs an encoder and registered recording. |
 | `assets.profile.capabilities.exclusive_inputs` | Supply at most one field from each group, including preset defaults. For v5 RF and PDD this is `[["voice","reference","references","embedding"]]`. |
 | `precision`, `assets.precision` | Runtime precision and checkpoint storage precision, respectively |

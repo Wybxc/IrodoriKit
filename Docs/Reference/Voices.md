@@ -27,7 +27,7 @@ A speaker profile is a JSON object keyed by role name. Here `lead` and `studio` 
 Pass the profile file with `--speakers FILE` or supply `ServiceConfiguration.speakers`. An MCP client chooses from `service.speakers` in `irodori_info({})`. The request chooses the base model for the entire batch or job. [The example cast](../../Examples/speakers.json) needs no private recordings or adapters.
 
 1. Look up the named speaker, if present. An unknown name is an error.
-2. Choose at most one of `voice`, `reference`, `references` and `embedding`. Setting one on a line replaces the entire preset identity. Omit all four to inherit the preset identity.
+2. Choose at most one of `voice`, `reference`, `references` and `embedding`. Setting one on a line replaces the entire preset identity. Omit all four to inherit the preset identity. To suppress it, omit all four and set `"clear_voice":true` or pass `--clear-voice`. Caption, style, adapter and timing defaults still apply.
 3. Resolve `adapter`, `caption`, `style`, `seconds` and `seed` independently. A supplied value takes priority over the speaker value. An omitted or null field inherits. After inheritance, the seed defaults to zero and an absent duration enables prediction.
 4. Resolve any aliases against the engine's registered files. The adapter is independent of the description or recording.
 
@@ -47,7 +47,7 @@ irodori speak --ref-embed ./host.speaker.safetensors --text 'おはよう。' --
 
 For jobs or MCP, register `--embedding host=./host.speaker.safetensors` at startup and use `{"text":"おはよう。","embedding":"host"}`. A connected CLI uses `--speaker-embedding host`. You can also set `embedding` on a preset.
 
-**Multiple recordings** work best with clean clips of one authorized speaker. Try 10–30 seconds in total first. Each recording is normalized and encoded independently. Latents are concatenated in order, then capped at the model's `max_reference_seconds` (120 seconds on the released Small checkpoints). Later recordings can be partially or completely skipped. One long recording uses its beginning. At 25 frames/s, `metrics.referenceFrames` gives the length used after patch handling. v4 drops an incomplete four-frame patch at the end of the combined sequence. v5 retains it.
+**Multiple recordings** work best with clean clips of one authorized speaker. Try 10–30 seconds in total first. Each recording is normalized and encoded independently. Latents are concatenated in order, then capped at the model's `max_reference_seconds` (120 seconds on released Small checkpoints, 30 seconds when `ref_max_seconds` is absent). Later recordings can be partially or completely skipped. For a single recording, the engine takes the beginning before measuring loudness. For multiple recordings it measures each contributing clip in full before truncating the combined reference. At 25 frames/s, `metrics.referenceFrames` gives the length used after patch handling. v4 drops an incomplete four-frame patch at the end of the combined sequence. v5 retains it.
 
 ```sh
 irodori speak --encoder ./encoder --ref-wav a.wav --ref-wav b.wav --text 'おはよう。' --out multi.wav
@@ -63,7 +63,7 @@ Register a local, authorized, non-silent 48 kHz mono or stereo recording of at l
 |---|---|---|
 | CLI | `--reference studio=./studio.wav` | `--ref studio` |
 | MCP | Register on `irodori-mcp` at startup | `"reference":"studio"` |
-| Swift | `EngineOptions.references` and `referenceEncoder` | `SpeechRequest(text: "おはよう。", reference: "studio")` |
+| Swift | `EngineOptions.references` and `referenceEncoder` | `SpeechRequest(text: "おはよう。", voice: .recordings(["studio"]))` |
 
 Use recordings only with permission for the intended voice and use. Paths stay on the server Mac. Tool arguments use aliases.
 
@@ -77,7 +77,7 @@ Adapter aliases are shared by the service. A matching tensor shape only establis
 
 ## Reference cache
 
-The engine can reuse encoded audio in memory. For reuse across launches, set `--reference-cache DIR` or `EngineOptions.referenceCache` to a private directory. Keep the encoder revision accurate. The reusable features depend on the recording, encoder revision and normalization. Switching adapters still applies the selected model's speaker conditioning.
+The engine can reuse encoded audio in memory. For reuse across launches, set `--reference-cache DIR` or `EngineOptions.referenceCache` to a private directory. Keep the encoder revision accurate. The reusable features depend on the recording, codec ID, reference limit, encoder revision and normalization. Switching adapters still applies the selected model's speaker conditioning.
 
 Treat cached features as private voice data. Remove relevant cached data and restart any live engines when revoking a voice. The cache never replaces the need for authorized source material.
 

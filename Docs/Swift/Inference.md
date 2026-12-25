@@ -1,10 +1,12 @@
 # Use the inference engine
 
+These examples use the development branch. For the released string-based voice API, see [v0.6.0](https://github.com/Wybxc/IrodoriKit/blob/v0.6.0/Docs/Swift/Inference.md).
+
 Use `IrodoriKit` when your application owns the audio and the lifetime of each request. The [starter project](GettingStarted.md) supplies `model` and `codec` URLs. The examples here use those URLs and import `Foundation` and `IrodoriKit`.
 
 ## Choose the model and decoder
 
-Read `let profile = engine.profile` or use `options.inspect().profile` before loading weights. Inspection returns `nil` when the checkpoint cannot be identified. A `ModelProfile` groups `family`, `generator`, `samplingSteps` and `capabilities`. For 0.5.0 see the [tagged guide](https://github.com/Wybxc/IrodoriKit/blob/v0.5.0/Docs/Swift/Inference.md).
+Read `let profile = engine.profile` or use `options.inspect().profile` before loading weights. Inspection returns `nil` when the checkpoint cannot be identified. A `ModelProfile` groups `family`, `generator`, `samplingSteps`, `codecID` and `capabilities`. For 0.5.0 see the [tagged guide](https://github.com/Wybxc/IrodoriKit/blob/v0.5.0/Docs/Swift/Inference.md).
 
 Use `supportsCaption`, `supportsVoice`, `supportsStyle`, `supportsReference`, `supportsEmbedding`, `supportsLongText` and `supportsContinuation` to decide which controls to show. Allow at most one field per group in `exclusiveInputs`. Call `try profile.capabilities.validate(request)` to check conditioning independently of local files. For example, when `supportsCaption` is true, use `SpeechRequest(text: "🤭こんにちは。", caption: "落ち着いた女性。")`.
 
@@ -25,7 +27,7 @@ Inspection is optional. It reads local metadata without creating an engine. A su
 |---|---|
 | `model` | A directory containing `model.safetensors` or a single [upstream export](../Models/CustomModels.md) |
 | `tokenizer` | An optional override for the matching tokenizer directory |
-| `codec`, `decoder` | A [standard snapshot](../Models/Compatibility.md#decoders-and-reference-encoder) by default, or matching Fast graphs and `.fast` |
+| `codec`, `decoder` | Detect the [decoder](../Models/Compatibility.md#decoders-and-reference-encoder) from the supplied directory. Standard wins when both are present. Pass `.fast` to select Fast explicitly |
 | `gpuDecodeFraction` | Set on a mutable options value before engine creation. Defaults to `0`. For an [optimized standard decoder](../Models/Setup.md#get-the-standard-decoder), try `options.gpuDecodeFraction = 0.40` on M5 Pro for PDD2 pipelines or `0.30` for MF/PDD4. Keep RF and M4 pipelines at zero. [Measurements](../Performance/Decoder.md). |
 | `dtype` | Omit for stored FP16 or FP32. Pass `.fp16` or `.fp32` for an in-memory cast |
 | `adapters`, `references`, `embeddings` | Maps from caller-chosen aliases to adapter directories, recordings and Speaker Inversion files |
@@ -39,7 +41,7 @@ Set options before creating the engine. To change the checkpoint or decoder, con
 ```swift
 let request = SpeechRequest(
     text: "また明日。", id: "outro",
-    voice: "明るい女性の声。", style: "穏やかに。", seed: 7)
+    voice: .description("明るい女性の声。"), style: "穏やかに。", seed: 7)
 let clip = try await engine.synthesize(request)
 print(clip.normalizedText, clip.sampleRate, clip.samples.count, clip.duration)
 let data = clip.wav()
@@ -61,8 +63,8 @@ let voices = EngineOptions(
     referenceEncoder: encoderURL)
 let cast = try await IrodoriEngine(voices)
 let take = try await cast.synthesize(.init(
-    text: "いらっしゃいませ。", style: "親しみを込めて。",
-    adapter: "lead", reference: "studio", seed: 7))
+    text: "いらっしゃいませ。", voice: .recordings(["studio"]),
+    style: "親しみを込めて。", adapter: "lead", seed: 7))
 ```
 
 The next request can select another registered voice. To use the base checkpoint, omit the adapter. See [conditioning and cache rules](../Reference/Voices.md).
@@ -110,8 +112,8 @@ settings.references = ["a": firstURL, "b": secondURL]
 settings.referenceEncoder = encoderURL
 settings.embeddings = ["host": embeddingURL]
 let studio = try await IrodoriEngine(settings)
-let cloned = try await studio.synthesize(.init(text: "朝です。", references: ["a", "b"]))
-let line = try await studio.synthesize(.init(text: "昼です。", embedding: "host"))
+let cloned = try await studio.synthesize(.init(text: "朝です。", voice: .recordings(["a", "b"])))
+let line = try await studio.synthesize(.init(text: "昼です。", voice: .embedding("host")))
 ```
 
 For v5, `continuation: .init(audio: "a", originalText: "朝です。")` uses an existing recording. To continue generated speech, retain the previous segment in memory without decoding and re-encoding a WAV.
@@ -123,4 +125,4 @@ let next = try await studio.synthesizeSegment(.init(text: "今でもよく覚え
 let newAudio = next.speech.samples
 ```
 
-Each call uses one pass and returns history for that segment alone. Use the same model and voice settings. History contains private speech features. Release it when done. For long text, ordinary `synthesize` uses [automatic splitting](../Reference/SpeechRequests.md#read-long-text). Set `split: .single` to opt out.
+Each call uses one pass and returns history for that segment alone. Use the same model and voice settings. The engine rejects a history whose `codecID` differs from the model’s. History contains private speech features. Release it when done. For long text, ordinary `synthesize` uses [automatic splitting](../Reference/SpeechRequests.md#read-long-text). Set `split: .single` to opt out.

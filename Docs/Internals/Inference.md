@@ -14,11 +14,17 @@ V4.1 shares the sampler loop, scheduling and codecs. Its frontend splits rare to
 
 The model repository and training revision are unnecessary for this process. The loader needs the actual encoder configuration and a compatible local vocabulary. The command layer's [revision labels](../Models/CustomModels.md#label-custom-assets-for-jobs) identify saved jobs.
 
+## Match the codec
+
+[CodecSpec](../../Sources/IrodoriKit/Codec/CodecSpec.swift) describes the latent representation. Both supported families use `dacvae-48khz-v1` with 32 values per 1,920 samples at 48 kHz. Standard and Fast consume the same 25 frames per second and emit 48 and 24 kHz audio respectively. A history carries the codec ID even when two formats could have matching dimensions.
+
+[Decoder assets](../../Sources/IrodoriKit/Codec/DecoderAssets.swift) have a separate package version and fingerprint. The [Hugging Face pin](../../Config/Decoder.json) records the codec ID, revision and archive digest. The original schema-1 DACVAE package predates the ID and resolves by its known package name. An explicit incompatible ID fails validation. Installing updated graphs for the same latent format does not change the identity of the model’s frames.
+
 ## Prepare text and references on the CPU
 
 [Frontend](../../Sources/IrodoriKit/Model/Conditioning.swift) protects scoped tags during normalization, applies the tokenizer and inserts tag IDs from the model configuration. The prepared value carries token IDs, normalized text, the request and optional reference features.
 
-For reference audio the frontend looks up a content digest, then checks its in-memory features and optional disk cache. On a miss it loads the reference encoder lazily. The [disk key](../../Sources/IrodoriKit/Model/VoiceIdentity.swift) includes the recording digest, normalization settings and encoder revision or local path. A missing or unreadable feature entry can be recomputed. Only normalized codec latents are reusable across adapters. The speaker network still runs with the current parameters.
+For reference audio the frontend looks up a content digest, then checks its in-memory features and optional disk cache. On a miss it loads the reference encoder lazily. The [disk key](../../Sources/IrodoriKit/Model/VoiceIdentity.swift) includes the codec ID, reference limit, recording digest, normalization settings and encoder revision or local path. A missing or unreadable feature entry can be recomputed. Only normalized codec latents are reusable across adapters. The speaker network still runs with the current parameters.
 
 The frontend concatenates per-recording latents in order before applying the speaker patch policy. The sampler retains four recent speaker states per engine, keyed by the effective audio or embedding digest and adapter. Speaker Inversion supplies the complete state, bypassing the audio encoder, speaker network, normalization and summary token. The duration predictor and DiT consume the same state.
 
