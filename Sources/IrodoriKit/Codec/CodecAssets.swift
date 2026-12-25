@@ -4,7 +4,10 @@ public enum AudioDecoder: String, Codable, Sendable {
     case standard
     case fast
 
-    public var sampleRate: Int { self == .standard ? 48000 : 24000 }
+    public var codec: CodecSpec {
+        switch self { case .standard, .fast: .dacvae }
+    }
+    public var sampleRate: Int { self == .standard ? codec.sampleRate : 24_000 }
 }
 
 /// The subset of the upstream Core ML snapshots used by the Small runtime.

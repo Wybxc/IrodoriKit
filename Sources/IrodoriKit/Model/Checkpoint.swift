@@ -23,7 +23,9 @@ extension IrodoriTTSConfig {
             throw IrodoriTTSError.weights("Missing text_encoder_config_json. Put the matching text_encoder_config.json beside the checkpoint.")
         }
         var root = [String: Any]()
-        root["ref_max_seconds"] = dit["ref_max_seconds"]
+        for key in ["codec_id", "sample_rate", "audio_downsample_factor", "ref_max_seconds"] {
+            root[key] = dit[key]
+        }
         if let sampling = dit["sampling"] as? [String: Any] {
             for key in ["max_clip_frames", "min_frames", "max_prefix_frames"] { root[key] = sampling[key] }
         }
@@ -123,7 +125,6 @@ final class IrodoriTTSModel: Module {
             config = try JSONDecoder().decode(IrodoriTTSConfig.self, from: Data(contentsOf: sidecar))
         }
         guard metadata["model_version"].map({ $0 == String(config.family.rawValue) }) ?? true,
-              config.dit.latentDim == 32,
               config.dit.modelDim == 1280, config.dit.numLayers == 12 else {
             throw IrodoriTTSError.weights("Expected Irodori v4 or v5 Small")
         }
@@ -134,11 +135,12 @@ final class IrodoriTTSModel: Module {
     // owns a contiguous 32-channel slice of the final linear layer.
     static func resolveGenerator(_ config: inout IrodoriTTSConfig, input: [Int]?, output: [Int]?,
                                  bias: [Int]?, delta: [String: [Int]] = [:]) throws {
-        guard input == [1280, 32], let output, output.count == 2, output[1] == 1280 else {
+        let channels = config.codec.latentDimension
+        guard input == [1280, channels], let output, output.count == 2, output[1] == 1280 else {
             throw IrodoriTTSError.weights("Expected v4 or v5 Small input and output projections")
         }
         if config.dit.flowParameterization == "meanflow" {
-            guard output[0] == 32, bias == [32], delta == [
+            guard output[0] == channels, bias == [channels], delta == [
                 "model.deltaCondModule.layers.0.weight": [1280, 512],
                 "model.deltaCondModule.layers.2.weight": [1280, 1280],
                 "model.deltaCondModule.layers.4.weight": [3840, 1280],
@@ -149,14 +151,14 @@ final class IrodoriTTSModel: Module {
         }
         guard delta.isEmpty else { throw IrodoriTTSError.weights("Interval conditioning requires MeanFlow metadata") }
         switch output[0] {
-        case 32:
+        case channels:
             config.generator = .rf
-        case 64, 128:
+        case 2 * channels, 4 * channels:
             guard bias == [output[0]] else {
                 throw IrodoriTTSError.weights("PDD requires one matching output bias per channel")
             }
             config.generator = .pdd
-            config.sampler.numSteps = output[0] / 32
+            config.sampler.numSteps = output[0] / channels
         default:
             throw IrodoriTTSError.weights("Expected RF or a 2/4-step PDD projection")
         }

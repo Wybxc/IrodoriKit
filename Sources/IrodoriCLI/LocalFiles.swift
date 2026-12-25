@@ -23,6 +23,7 @@ func setupSummary(_ options: ServiceConfiguration, _ report: AssetReport) -> Str
     }
     if let root = engine.referenceEncoder { lines.append("Encoder      \(CodecAssets.reference.folder(in: root).path)") }
     if let profile = report.profile {
+        lines.append("Codec        \(profile.codecID.rawValue)")
         lines.append("Generator    \(profile.generator.rawValue) (\(profile.samplingSteps) steps)")
     }
     if let stored = report.precision {

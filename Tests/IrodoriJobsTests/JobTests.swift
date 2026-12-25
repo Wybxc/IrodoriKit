@@ -472,6 +472,13 @@ func interruptedQueueAndCancellationKeepCommittedClips() async throws {
     func config(_ folder: URL) throws -> ServiceConfiguration {
         try ServiceConfiguration(engine: EngineOptions(model: root, codec: folder), output: root)
     }
+    let artifact = try #require(DecoderAssets(directory: first).artifact)
+    #expect(artifact.codecID == .dacvae)
+    var wrong = manifest
+    wrong["codec_id"] = "another-format"
+    try JSONSerialization.data(withJSONObject: wrong).write(to: first.appending(path: "manifest.json"))
+    #expect(throws: IrodoriTTSError.self) { try DecoderAssets(directory: first) }
+    try JSONSerialization.data(withJSONObject: manifest).write(to: first.appending(path: "manifest.json"))
     let old = try JobConfiguration(options: config(first), lines: [])
     try FileManager.default.moveItem(at: first, to: second)
     let restored = try config(second.appending(path: "standard"))

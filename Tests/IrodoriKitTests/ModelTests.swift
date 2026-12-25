@@ -227,3 +227,21 @@ func v4Tokenizer() async throws {
         try LongText.parts(String(repeating: "話。", count: 513), scale: 100)
     }
 }
+
+@Test func codecCompatibilityAndReferenceDefaults() throws {
+    let spec = AudioDecoder.standard.codec
+    #expect(AudioDecoder.fast.codec == spec)
+    #expect(spec.frames(samples: 1921) == 2)
+    #expect(spec.outputSamples(1920, at: AudioDecoder.fast.sampleRate) == 960)
+    let wrong = CodecSpec(id: CodecID(rawValue: "other"), family: .dacvae,
+                          latentDimension: 32, sampleRate: 48000, hopLength: 1920)
+    let history = SpeechHistory(transcript: "朝", frames: try CodecFrames([Float](repeating: 0, count: 32), spec: wrong))
+    #expect(throws: IrodoriTTSError.self) { try spec.require(history.codecID) }
+    let metadata = #"{"prefix_dim":768,"model_version":5}"#
+    let config = try IrodoriTTSConfig.fromMetadata(["config_json": metadata, "text_encoder_config_json": "{}"])
+    #expect(config.referenceFrames == 750 && config.capabilities.maxReferenceSeconds == 30)
+    let other = #"{"prefix_dim":768,"model_version":5,"codec_id":"other"}"#
+    #expect(throws: IrodoriTTSError.self) {
+        try IrodoriTTSConfig.fromMetadata(["config_json": other, "text_encoder_config_json": "{}"])
+    }
+}

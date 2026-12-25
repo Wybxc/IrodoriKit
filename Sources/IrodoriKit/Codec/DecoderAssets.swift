@@ -1,7 +1,29 @@
 import CryptoKit
 import Foundation
 
+/// Identity of a verified graph package, distinct from its latent format.
+public struct CodecArtifact: Codable, Sendable {
+    public let id, version, fingerprint: String
+    public let codecID: CodecID
+}
+
+public enum CodecResolver {
+    /// Prefer Standard if both implementations are present.
+    public static func implementation(in directory: URL) -> AudioDecoder {
+        if CodecAssets.standard.missing(in: directory).isEmpty { return .standard }
+        return CodecAssets.fast.missing(in: directory).isEmpty ? .fast : .standard
+    }
+
+    public static func resolve(_ model: ModelProfile, directory: URL,
+                               implementation: AudioDecoder? = nil) throws -> DecoderAssets {
+        let decoder = try DecoderAssets(directory: directory, kind: implementation)
+        try decoder.kind.codec.require(model.codecID)
+        return decoder
+    }
+}
+
 public struct DecoderProfile: Codable, Sendable {
+    public var codec: CodecSpec { kind.codec }
     public let kind: AudioDecoder
     public let sampleRate: Int
     public let version: String?
@@ -16,10 +38,12 @@ public struct DecoderAssets: Sendable {
     public let profile: DecoderProfile
     public var kind: AudioDecoder { profile.kind }
     public var revision: String? { profile.version }
-    public let fingerprint: String?
+    public let artifact: CodecArtifact?
+    public var fingerprint: String? { artifact?.fingerprint }
 
     private struct Manifest: Decodable {
         let schema_version, sample_rate: Int
+        let codec_id: CodecID?
         let id, version, type, precision, fingerprint: String
         let stage3_windows: [Int]
         let files: [String: String]
@@ -32,9 +56,7 @@ public struct DecoderAssets: Sendable {
     }
 
     public init(directory: URL, kind: AudioDecoder? = nil) throws {
-        let inferred: AudioDecoder = CodecAssets.standard.missing(in: directory).isEmpty ? .standard :
-            (CodecAssets.fast.missing(in: directory).isEmpty ? .fast : .standard)
-        try self.init(directory: directory, kind: kind ?? inferred, cache: FileDigests())
+        try self.init(directory: directory, kind: kind ?? CodecResolver.implementation(in: directory), cache: FileDigests())
     }
 
     init(directory root: URL, kind: AudioDecoder, cache: FileDigests) throws {
@@ -45,17 +67,18 @@ public struct DecoderAssets: Sendable {
         }
         let small = codec.hasSmallStage3(in: folder)
         let graphs = codec.graphs + (small ? [CodecAssets.smallStage3] : [])
-        var version: String?
-        var identity: String?
+        var package: CodecArtifact?
         if let file = codec.manifest(in: root) {
             let m: Manifest
             do { m = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: file)) }
             catch { throw IrodoriTTSError.weights("Invalid decoder manifest at \(file.path)") }
             guard m.schema_version == 1, m.id == "irodorikit-dacvae-coreml", !m.version.isEmpty,
-                  m.type == "standard", m.sample_rate == 48000, m.precision == "fp16",
+                  m.type == kind.rawValue, m.sample_rate == kind.sampleRate, m.precision == "fp16",
                   small, m.stage3_windows == [576, 1536] else {
                 throw IrodoriTTSError.weights("Unsupported decoder manifest at \(file.path)")
             }
+            // Schema 1 of the published DACVAE package predates codec_id.
+            try kind.codec.require(m.codec_id ?? .dacvae)
             // Resolve only the known graph files, never paths supplied by a manifest.
             let names = graphs.flatMap { graph in
                 (CodecAssets.required + CodecAssets.optional).map { "standard/\(graph).mlmodelc/\($0)" }
@@ -73,12 +96,11 @@ public struct DecoderAssets: Sendable {
             }
             let hash = SHA256.hash(data: Data(records.utf8)).map { String(format: "%02x", $0) }.joined()
             guard hash == m.fingerprint else { throw IrodoriTTSError.weights("Decoder fingerprint mismatch") }
-            version = m.version
-            identity = hash
+            package = CodecArtifact(id: m.id, version: m.version, fingerprint: hash, codecID: kind.codec.id)
         }
         directory = folder
-        fingerprint = identity
-        profile = DecoderProfile(kind: kind, sampleRate: kind.sampleRate, version: version, graphs: graphs,
+        artifact = package
+        profile = DecoderProfile(kind: kind, sampleRate: kind.sampleRate, version: package?.version, graphs: graphs,
                                  stage3Windows: kind == .fast ? [] : (small ? [576, 1536] : [1536]))
     }
 }

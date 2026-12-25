@@ -8,7 +8,7 @@ extension IrodoriTTSModel {
     ) throws -> (frames: Int, samples: Int) {
         let seconds = input.request.seconds
         let continuing = !input.history.isEmpty
-        let hop = config.audioDownsampleFactor
+        let hop = config.codec.hopLength
         let capacity = config.maxClipFrames - (continuing ? config.minFrames : 0)
         let s = config.sampler
         let maxSamples = Int(min(Float(capacity * hop), floor(s.maxSeconds * Float(sampleRate))))
@@ -20,7 +20,7 @@ extension IrodoriTTSModel {
             // sample in Float. Round the bounded target to the nearest sample.
             let requested = Double(seconds) * Double(sampleRate)
             let samples = max(1, Int(min(Double(maxSamples), max(Double(minSamples), requested)).rounded()))
-            return ((samples + hop - 1) / hop, samples)
+            return (config.codec.frames(samples: samples), samples)
         }
         let estimate: Float
         switch model.durationPredictor {

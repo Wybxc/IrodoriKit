@@ -2,15 +2,16 @@ import Foundation
 import MLX
 import Tokenizers
 
-/// Contiguous [frame,32] is the only large tensor crossing the GPU/codec boundary.
+/// Contiguous codec data is the only large tensor crossing the GPU/codec boundary.
 private struct Latent: Sendable {
     let id: String?
     let normalizedText: String
-    let values: [Float]
+    let frames: CodecFrames
     let referenceFrames: Int?
     let prefixFrames: Int?
-    let samples48k: Int
-    let history: [Float]
+    let nativeSamples: Int
+    let history: CodecFrames
+    var audible: CodecFrames { frames.prefix(frames.spec.frames(samples: nativeSamples)) }
     let prepare, adapter, encode, duration, sample: StageInterval
     let precision: String
     let sampling: SamplingExecution
@@ -33,7 +34,7 @@ private actor Sampler {
     // The actor fixes the checkpoint and precision. Only keep a few recent voices.
     private struct CachedSpeaker {
         let adapter: String?
-        let audio: [Float]?
+        let audio: CodecFrames?
         let digest: String?
         let state: MLXArray
     }
@@ -56,7 +57,7 @@ private actor Sampler {
         if let file {
             state = try speakerEmbedding(file, width: config.dit.speakerDim, dtype: model.inProj.weight.dtype)
         } else if let audio = input.reference {
-            let latent = MLXArray(audio).reshaped(1, -1, config.dit.latentDim)
+            let latent = MLXArray(audio.values).reshaped(1, -1, config.dit.latentDim)
             let patches = irodoriV5Patch(latent, size: config.dit.speakerPatchSize)
             let x = model.speakerNorm(model.speakerEncoder(patches, mask: nil))
             state = concatenated([x.mean(axis: 1, keepDims: true), x], axis: 1)
@@ -84,8 +85,8 @@ private actor Sampler {
         }
         for i in inputs.indices where !inputs[i].history.isEmpty {
             let capacity = config.maxClipFrames - lengths[i].frames
-            let tail = inputs[i].history.suffix(capacity * config.dit.latentDim)
-            let latent = MLXArray(Array(tail)).reshaped(1, -1, config.dit.latentDim)
+            let tail = inputs[i].history.suffix(capacity)
+            let latent = MLXArray(tail.values).reshaped(1, -1, config.dit.latentDim)
             try conditions[i].addPrefix(latent, model: network.model)
         }
         let duration = StageInterval(from: encode.end)
@@ -121,13 +122,14 @@ private actor Sampler {
                 if end > 0 { samples = min(samples, end * config.audioDownsampleFactor) }
             }
             let values = latent.asArray(Float.self)
-            guard values.count == length.frames * 32, values.allSatisfy(\.isFinite) else {
+            let generated = try CodecFrames(values, spec: config.codec)
+            guard generated.count == length.frames, values.allSatisfy(\.isFinite) else {
                 throw IrodoriTTSError.generation("Invalid sampled latent")
             }
-            return Latent(id: input.request.id, normalizedText: input.normalizedText, values: values,
-                          referenceFrames: input.reference.map { $0.count / 32 },
+            return Latent(id: input.request.id, normalizedText: input.normalizedText, frames: generated,
+                          referenceFrames: input.reference?.count,
                           prefixFrames: input.history.isEmpty ? nil : conditions[i].start,
-                          samples48k: samples, history: Array(input.history.suffix(25 * 32)), prepare: input.interval, adapter: adapter, encode: encode,
+                          nativeSamples: samples, history: input.history.suffix(config.codec.frameRate), prepare: input.interval, adapter: adapter, encode: encode,
                           duration: duration, sample: sample, precision: precision,
                           sampling: execution)
         }
@@ -165,7 +167,8 @@ private actor Decoder {
         let start = ProcessInfo.processInfo.systemUptime
         var pcm: [Float]
         var stage3: DecoderExecution?
-        let values = latent.history.isEmpty ? latent.values : latent.history + latent.values
+        let spec = latent.frames.spec
+        let values = latent.history.isEmpty ? latent.frames.values : latent.history.values + latent.frames.values
         switch graph {
         case .standard(let decoder):
             let result = try decoder.render(values, cancellation: cancellation)
@@ -174,17 +177,17 @@ private actor Decoder {
         case .fast(let decoder): pcm = try decoder.render(values)
         }
         try Task.checkCancellation()
-        let discard = latent.history.count / 32 * (sampleRate / 25)
+        let discard = spec.outputSamples(latent.history.count * spec.hopLength, at: sampleRate)
         guard discard <= pcm.count else { throw IrodoriTTSError.generation("Missing decoder context") }
         if discard > 0 { pcm.removeFirst(discard) }
-        let count = (latent.samples48k * sampleRate + 24000) / 48000
+        let count = spec.outputSamples(latent.nativeSamples, at: sampleRate)
         guard count > 0, count <= pcm.count, pcm.allSatisfy(\.isFinite) else {
             throw IrodoriTTSError.generation("Invalid waveform from Core ML")
         }
         pcm.removeLast(pcm.count - count)
         let metrics = InferenceMetrics(prepare: latent.prepare, adapter: latent.adapter, encode: latent.encode,
                                        duration: latent.duration, sample: latent.sample, decode: StageInterval(from: start),
-                                       frames: latent.values.count / 32, precision: latent.precision,
+                                       frames: latent.frames.count, precision: latent.precision,
                                        sampling: latent.sampling, stage3: stage3,
                                        referenceFrames: latent.referenceFrames, historyFrames: latent.prefixFrames)
         return Speech(id: latent.id, normalizedText: latent.normalizedText, samples: pcm,
@@ -218,6 +221,7 @@ public final class IrodoriEngine: Sendable {
         }
         let directory = options.tokenizerDirectory
         let worker = try Sampler(options)
+        try options.decoder.codec.require(worker.config.codec.id)
         let tokenizers: LocalTokenizers
         do { tokenizers = try loadTokenizers(directory, config: worker.config) }
         catch { throw IrodoriTTSError.tokenizer("Cannot load \(directory.path). \(error.localizedDescription)") }
@@ -243,12 +247,12 @@ public final class IrodoriEngine: Sendable {
         var single = request
         single.split = .single
         try single.validate(options)
+        if let history { try sampler.config.codec.require(history.codecID) }
         let input = try await frontend.prepare(single, following: history)
         let latent = try await sampler.generate(input)
         let speech = try await decoder.render(latent)
-        let count = (latent.samples48k + 1919) / 1920
-        let frames = latent.values.prefix(count * 32).suffix(min(sampler.config.maxPrefixFrames, count) * 32)
-        return (speech, SpeechHistory(transcript: latent.normalizedText, frames: Array(frames)))
+        let frames = latent.audible.suffix(sampler.config.maxPrefixFrames)
+        return (speech, SpeechHistory(transcript: latent.normalizedText, frames: frames))
     }
 
     private func renderOne(_ request: SpeechRequest) async throws -> Speech {
@@ -264,7 +268,7 @@ public final class IrodoriEngine: Sendable {
         let scale = sampler.config.sampler.durationScale
         var parts = try LongText.parts(overflow.normalized, scale: scale)
         let original = overflow.request
-        var anchor: [Float]?
+        var anchor: CodecFrames?
         var samples = [Float]()
         var metrics = [InferenceMetrics]()
         let rate = options.decoder.sampleRate
@@ -280,8 +284,7 @@ public final class IrodoriEngine: Sendable {
                 let latent = try await sampler.generate(prepared)
                 if index == 0 && original.recordings.isEmpty && original.embedding == nil {
                     // Stay in latent space. The first take fixes this candidate's voice.
-                    let frames = min(sampler.config.referenceFrames, (latent.samples48k + 1919) / 1920)
-                    anchor = Array(latent.values.prefix(frames * 32))
+                    anchor = latent.audible.prefix(sampler.config.referenceFrames)
                 }
                 let clip = try await decoder.render(latent)
                 if index > 0 { samples += repeatElement(Float.zero, count: rate * 3 / 10) }
@@ -335,7 +338,7 @@ public final class IrodoriEngine: Sendable {
     private func pipeline(_ requests: [SpeechRequest],
                           emit: @Sendable (Int, Result<Speech, Error>) async throws -> Void) async throws {
         let width = options.samplingLimit(generator: profile.generator, mode: .pipeline)
-        let groups = microBatchRanges(requests, limit: width)
+        let groups = microBatchRanges(requests, limit: width, codec: sampler.config.codec)
         guard let first = groups.first else { return }
         var inputs = try await prepare(requests[first])
         var pending: [Slot] = []
@@ -429,7 +432,7 @@ func canPack(_ frames: [Int], request: SpeechRequest, context: Int = 0) -> Bool 
 }
 
 /// Group adjacent lines only. Predicted durations are checked again inside the sampler.
-func microBatchRanges(_ requests: [SpeechRequest], limit: Int) -> [Range<Int>] {
+func microBatchRanges(_ requests: [SpeechRequest], limit: Int, codec: CodecSpec = .dacvae) -> [Range<Int>] {
     var groups: [Range<Int>] = []
     var start = 0
     while start < requests.count {
@@ -439,7 +442,7 @@ func microBatchRanges(_ requests: [SpeechRequest], limit: Int) -> [Range<Int>] {
             let next = requests[end]
             guard first.continuation == nil, next.continuation == nil, next.adapter == first.adapter, (first.seconds == nil) == (next.seconds == nil) else { break }
             if first.seconds != nil {
-                let frames = requests[start...end].compactMap { $0.seconds.map { Int(ceil($0 * 25)) } }
+                let frames = requests[start...end].compactMap { $0.seconds.map { codec.frames(seconds: Double($0)) } }
                 if !canPack(frames, request: first) { break }
             }
             end += 1

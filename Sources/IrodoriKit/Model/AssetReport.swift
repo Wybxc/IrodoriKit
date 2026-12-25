@@ -6,6 +6,7 @@ public enum GeneratorKind: String, Codable, Sendable {
 
 /// Checkpoint identity and runtime support, independent of service state.
 public struct ModelProfile: Codable, Equatable, Sendable {
+    public let codecID: CodecID
     public let family: ModelFamily
     public let generator: GeneratorKind
     public let samplingSteps: Int
@@ -13,6 +14,7 @@ public struct ModelProfile: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case family, generator, capabilities
+        case codecID = "codec_id"
         case samplingSteps = "sampling_steps"
     }
 }
@@ -46,7 +48,7 @@ public struct ModelCapabilities: Codable, Equatable, Sendable {
         case exclusiveInputs = "exclusive_inputs"
     }
 
-    static func small(family: ModelFamily, generator: GeneratorKind, maxReferenceSeconds: Double = 120) -> Self {
+    static func small(family: ModelFamily, generator: GeneratorKind, maxReferenceSeconds: Double = 30) -> Self {
         let voice = family == .v5 && generator != .meanflow
         return Self(supportsCaption: family == .v4, supportsVoice: voice, supportsStyle: family == .v5,
                     supportsReference: true, supportsLongText: true, supportsEmbedding: true, maxReferenceSeconds: maxReferenceSeconds,

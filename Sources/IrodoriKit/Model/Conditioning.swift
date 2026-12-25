@@ -100,11 +100,11 @@ struct Prepared: Sendable {
     let normalizedText: String
     let text: [Int32]
     let newText: [Int32]?
-    let history: [Float]
+    let history: CodecFrames
     let plain: [Int32]?
     let voice: [Int32]?
     let style: [Int32]?
-    let reference: [Float]?
+    let reference: CodecFrames?
     let interval: StageInterval
 
     func compatible(with first: Prepared) -> Bool {
@@ -128,13 +128,14 @@ actor Frontend {
         self.options = options
     }
 
-    private func reference(_ name: String) throws -> [Float] {
+    private func reference(_ name: String, grouped: Bool) throws -> [Float] {
         guard let url = options.references[name], let encoder = options.referenceEncoder else {
             throw IrodoriTTSError.generation("Unknown reference alias")
         }
-        guard let digest = options.fileDigests.digest(of: url) else {
+        guard let hash = options.fileDigests.digest(of: url) else {
             throw CocoaError(.fileReadNoSuchFile)
         }
+        let digest = (grouped ? "full/" : "single/") + hash
         if references.count >= 64, references[digest] == nil { references.removeAll(keepingCapacity: true) }
         if let entry = references[digest] { return entry }
         let cache = options.referenceCache.map {
@@ -147,23 +148,23 @@ actor Frontend {
         }
         if referenceEncoder == nil { referenceEncoder = try ReferenceEncoder(folder: encoder) }
         guard let referenceEncoder else { throw IrodoriTTSError.generation("Missing reference encoder") }
-        let values = try referenceEncoder.encode(url, config: config)
+        let values = try referenceEncoder.encode(url, config: config, grouped: grouped)
         cache?.save(values)
         references[digest] = values
         return values
     }
 
-    private func history(_ source: AudioContinuation) throws -> [Float] {
+    private func history(_ source: AudioContinuation) throws -> CodecFrames {
         guard let url = options.references[source.audio], let folder = options.referenceEncoder else {
             throw IrodoriTTSError.generation("Missing continuation recording or encoder")
         }
         if referenceEncoder == nil { referenceEncoder = try ReferenceEncoder(folder: folder) }
         guard let referenceEncoder else { throw IrodoriTTSError.generation("Missing encoder") }
         let values = try referenceEncoder.encode(url, config: config, history: true)
-        return Array(values.suffix(min(config.maxPrefixFrames, config.maxClipFrames) * config.dit.latentDim))
+        return try CodecFrames(values, spec: config.codec).suffix(min(config.maxPrefixFrames, config.maxClipFrames))
     }
 
-    func prepare(_ request: SpeechRequest, part: String? = nil, anchor: [Float]? = nil,
+    func prepare(_ request: SpeechRequest, part: String? = nil, anchor: CodecFrames? = nil,
                  following: SpeechHistory? = nil) throws -> Prepared {
         try Task.checkCancellation()
         let start = ProcessInfo.processInfo.systemUptime
@@ -222,19 +223,19 @@ actor Frontend {
             let capacity = config.referenceFrames * cfg.latentDim
             for name in request.recordings {
                 try Task.checkCancellation()
-                joined += try self.reference(name).prefix(capacity - joined.count)
+                joined += try self.reference(name, grouped: request.recordings.count > 1).prefix(capacity - joined.count)
                 if joined.count == capacity { break }
             }
-            reference = joined
+            reference = try CodecFrames(joined, spec: config.codec)
         }
         if v4, let values = reference {
-            let patch = cfg.speakerPatchSize * cfg.latentDim
+            let patch = cfg.speakerPatchSize
             guard values.count >= patch else { throw IrodoriTTSError.generation("Reference shorter than one speaker patch") }
-            reference = Array(values.prefix(values.count - values.count % patch))
+            reference = values.prefix(values.count - values.count % patch)
         }
         return try Prepared(request: request, normalizedText: target, text: combined,
                             newText: request.continuation == nil && following == nil ? nil : ids(target, config.maxTextLength),
-                            history: following?.frames ?? request.continuation.map(history) ?? [], plain: plain,
+                            history: following?.frames ?? request.continuation.map(history) ?? CodecFrames([], spec: config.codec), plain: plain,
                             voice: v4 ? caption("", request.caption, config.maxCaptionLength)
                                       : caption("Voice: ", request.voice, config.maxVoiceLength),
                             style: caption("Style: ", request.style, config.maxStyleLength),

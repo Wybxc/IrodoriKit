@@ -96,7 +96,7 @@ Only maintainers need Xcode, uv and coremltools for conversion. Start with the [
 SOURCE="$(hf download AILogDev/Irodori-TTS-v5-Small-MF-CoreML \
   --revision 4dfcd5888e17ae8158e746dd6441a4103da42e63 --include 'fp16/decoder*.mlmodelc/*' --quiet)"
 uv run Examples/optimize_decoder.py --input "$SOURCE" --output "$STAGE/standard"
-swiftc -O -package-name IrodoriKit Sources/IrodoriKit/{Error,Codec/{CodecAssets,CoreML,StandardDecoder}}.swift \
+swiftc -O -package-name IrodoriKit Sources/IrodoriKit/{Error,Codec/{CodecSpec,CodecAssets,CoreML,StandardDecoder}}.swift \
   Tests/EndToEnd/DecoderProbe.swift -o "$STAGE/../decoder-probe"
 "$STAGE/../decoder-probe" "$STAGE"
 uv run --python 3.12 Examples/archive_decoder.py "$STAGE" --version "$VERSION" \

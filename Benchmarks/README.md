@@ -145,7 +145,7 @@ Frequency and activity readings are system-wide. `pcpu_mhz` covers the full tria
 Run from the repository root on Apple Silicon. Supply the extracted optimized decoder and the original five-graph directory. Omit the second directory and count for the shorter package check without an upstream comparison.
 
 ```sh
-swiftc -O -package-name IrodoriKit Sources/IrodoriKit/{Error,Codec/{CodecAssets,CoreML,StandardDecoder}}.swift Tests/EndToEnd/DecoderProbe.swift -o /tmp/irodori-probe
+swiftc -O -package-name IrodoriKit Sources/IrodoriKit/{Error,Codec/{CodecSpec,CodecAssets,CoreML,StandardDecoder}}.swift Tests/EndToEnd/DecoderProbe.swift -o /tmp/irodori-probe
 /tmp/irodori-probe "$OPT" "$UPSTREAM" 4 > decoder.csv
 ```
 

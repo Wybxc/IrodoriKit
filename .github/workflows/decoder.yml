@@ -31,5 +31,5 @@ jobs:
           echo "$SHA  decoder.tgz" | shasum -a 256 -c -
           mkdir decoder
           tar -xzf decoder.tgz -C decoder
-          swiftc -O -package-name IrodoriKit Sources/IrodoriKit/{Error,Codec/{CodecAssets,CoreML,StandardDecoder}}.swift Tests/EndToEnd/DecoderProbe.swift -o probe
+          swiftc -O -package-name IrodoriKit Sources/IrodoriKit/{Error,Codec/{CodecSpec,CodecAssets,CoreML,StandardDecoder}}.swift Tests/EndToEnd/DecoderProbe.swift -o probe
           ./probe decoder

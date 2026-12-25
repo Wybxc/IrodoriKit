@@ -39,20 +39,24 @@ package final class FileDigests: Sendable {
 /// again under the current adapter. Cache failures never invalidate synthesis.
 struct ReferenceFeatures {
     private let file: URL
+    private let spec: CodecSpec
+    private let limit: Int
 
     init(directory: URL, digest: String, encoder: URL, revision: String, config: IrodoriTTSConfig) {
+        spec = config.codec
+        limit = config.referenceFrames
         let settings = config.sampler
         let level = settings.refNormalizeDB.map { String($0.bitPattern) } ?? "none"
         let source = revision == "local" ? encoder.standardizedFileURL.path : revision
-        let key = "dacvae-v2/\(config.referenceFrames)/\(digest)/\(level)/\(settings.refEnsureMax)/\(source)"
+        let key = "v3/\(spec.id.rawValue)/\(config.maxReferenceSeconds)/\(digest)/\(level)/\(settings.refEnsureMax)/\(source)"
         let name = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-        file = directory.appending(path: "dacvae-v2/" + name + ".json")
+        file = directory.appending(path: spec.id.rawValue + "/v3/" + name + ".json")
     }
 
     func read() -> [Float]? {
         guard let data = try? Data(contentsOf: file),
               let values = try? JSONDecoder().decode([Float].self, from: data),
-              (1...3000).contains(values.count / 32), values.count.isMultiple(of: 32) else { return nil }
+              (1...limit).contains(values.count / spec.latentDimension), values.count.isMultiple(of: spec.latentDimension) else { return nil }
         return values
     }
 

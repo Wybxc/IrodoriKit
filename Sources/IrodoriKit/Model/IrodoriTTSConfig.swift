@@ -16,7 +16,7 @@ struct IrodoriDiTConfig: Codable, Sendable {
     var flowParameterization: String = "rf_velocity"
 
     // Shared Semantic-DACVAE latent space
-    var latentDim: Int = 32
+    var latentDim: Int = CodecSpec.dacvae.latentDimension
     var latentPatchSize: Int = 1
 
     // DiT backbone
@@ -109,7 +109,7 @@ struct IrodoriDiTConfig: Codable, Sendable {
         durationArchitecture = try c.decodeIfPresent(String.self, forKey: .durationArchitecture)
         prefixDim = try c.decodeIfPresent(Int.self, forKey: .prefixDim)
         flowParameterization = try c.decodeIfPresent(String.self, forKey: .flowParameterization) ?? "rf_velocity"
-        latentDim = try c.decodeIfPresent(Int.self, forKey: .latentDim) ?? 32
+        latentDim = try c.decodeIfPresent(Int.self, forKey: .latentDim) ?? CodecSpec.dacvae.latentDimension
         latentPatchSize = try c.decodeIfPresent(Int.self, forKey: .latentPatchSize) ?? 1
         modelDim = try c.decodeIfPresent(Int.self, forKey: .modelDim) ?? 1280
         numLayers = try c.decodeIfPresent(Int.self, forKey: .numLayers) ?? 12
@@ -254,9 +254,11 @@ public enum ModelFamily: Int, Codable, Sendable {
 }
 
 struct IrodoriTTSConfig: Codable, Sendable {
-    var minFrames: Int = 25
-    var maxReferenceSeconds: Double = 120
-    var referenceFrames: Int { Int((maxReferenceSeconds * 25).rounded(.up)) }
+    var codecID: CodecID = .dacvae
+    var codec: CodecSpec { .dacvae }
+    var minFrames: Int = CodecSpec.dacvae.frameRate
+    var maxReferenceSeconds: Double = 30
+    var referenceFrames: Int { codec.frames(seconds: maxReferenceSeconds) }
     var maxPrefixFrames: Int = 1500
     var maxClipFrames: Int = 1500
     var maxStyleLength: Int = 256
@@ -264,22 +266,23 @@ struct IrodoriTTSConfig: Codable, Sendable {
     var maxCaptionLength: Int = 512
     var modelVersion: Int? = nil
     var family: ModelFamily { modelVersion == 4 ? .v4 : .v5 }
-    var sampleRate: Int = 48_000
+    var sampleRate: Int = CodecSpec.dacvae.sampleRate
     var maxTextLength: Int = 256
     /// DACVAE hop_length = 2*8*10*12 = 1920 (48 kHz)
-    var audioDownsampleFactor: Int = 1920
+    var audioDownsampleFactor: Int = CodecSpec.dacvae.hopLength
     var dit: IrodoriDiTConfig = IrodoriDiTConfig()
     var sampler: IrodoriSamplerConfig = IrodoriSamplerConfig()
     // Assigned from the actual projections, never from repository or file names.
     var generator: GeneratorKind = .rf
     var profile: ModelProfile {
-        ModelProfile(family: family, generator: generator, samplingSteps: sampler.numSteps, capabilities: capabilities)
+        ModelProfile(codecID: codec.id, family: family, generator: generator, samplingSteps: sampler.numSteps, capabilities: capabilities)
     }
     var capabilities: ModelCapabilities { .small(family: family, generator: generator, maxReferenceSeconds: maxReferenceSeconds) }
 
     init() {}
 
     enum CodingKeys: String, CodingKey {
+        case codecID = "codec_id"
         case minFrames = "min_frames"
         case maxReferenceSeconds = "ref_max_seconds"
         case maxPrefixFrames = "max_prefix_frames"
@@ -297,24 +300,26 @@ struct IrodoriTTSConfig: Codable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        codecID = try c.decodeIfPresent(CodecID.self, forKey: .codecID) ?? .dacvae
+        try codec.require(codecID)
         if let cap = try c.decodeIfPresent(Double.self, forKey: .maxReferenceSeconds), cap > 0 {
             maxReferenceSeconds = min(cap, 120)
         }
-        minFrames = try c.decodeIfPresent(Int.self, forKey: .minFrames) ?? 25
+        minFrames = try c.decodeIfPresent(Int.self, forKey: .minFrames) ?? codec.frameRate
         maxPrefixFrames = try c.decodeIfPresent(Int.self, forKey: .maxPrefixFrames) ?? 1500
         maxClipFrames = try c.decodeIfPresent(Int.self, forKey: .maxClipFrames) ?? 1500
         maxStyleLength = try c.decodeIfPresent(Int.self, forKey: .maxStyleLength) ?? 256
         maxVoiceLength = try c.decodeIfPresent(Int.self, forKey: .maxVoiceLength) ?? 256
         maxCaptionLength = try c.decodeIfPresent(Int.self, forKey: .maxCaptionLength) ?? 512
         modelVersion = try c.decodeIfPresent(Int.self, forKey: .modelVersion)
-        sampleRate = try c.decodeIfPresent(Int.self, forKey: .sampleRate) ?? 48_000
-        audioDownsampleFactor = try c.decodeIfPresent(Int.self, forKey: .audioDownsampleFactor) ?? 1920
+        sampleRate = try c.decodeIfPresent(Int.self, forKey: .sampleRate) ?? codec.sampleRate
+        audioDownsampleFactor = try c.decodeIfPresent(Int.self, forKey: .audioDownsampleFactor) ?? codec.hopLength
         dit = try c.decodeIfPresent(IrodoriDiTConfig.self, forKey: .dit) ?? IrodoriDiTConfig()
         sampler = try c.decodeIfPresent(IrodoriSamplerConfig.self, forKey: .sampler) ?? IrodoriSamplerConfig()
         maxTextLength = try c.decodeIfPresent(Int.self, forKey: .maxTextLength) ?? 1024
         let sc = try? c.nestedContainer(keyedBy: IrodoriSamplerConfig.CodingKeys.self, forKey: .sampler)
         if try sc?.decodeIfPresent(Float.self, forKey: .maxSeconds) == nil {
-            sampler.maxSeconds = Float(maxClipFrames) / 25
+            sampler.maxSeconds = Float(maxClipFrames) / Float(codec.frameRate)
         }
         if dit.prefixDim == nil && dit.durationArchitecture == "token_sum_dual_adarn_zero_no_aux" {
             guard modelVersion == nil || modelVersion == 4, dit.speakerPatchSize == 4,
@@ -341,7 +346,8 @@ struct IrodoriTTSConfig: Codable, Sendable {
     }
 
     private func validate() throws {
-        guard sampleRate == 48_000, audioDownsampleFactor == 1920,
+        guard sampleRate == codec.sampleRate, audioDownsampleFactor == codec.hopLength,
+              dit.latentDim == codec.latentDimension,
               maxPrefixFrames > 0, minFrames > 0, maxClipFrames >= minFrames, maxClipFrames <= 1500 else {
             throw IrodoriTTSError.generation("Invalid Irodori audio settings")
         }

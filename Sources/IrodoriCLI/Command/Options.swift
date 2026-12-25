@@ -178,7 +178,8 @@ package struct Options: Sendable {
             guard let value = WeightDType(rawValue: $0) else { throw Usage("Use --dtype fp16 or fp32") }
             return value
         }
-        guard let decoder = AudioDecoder(rawValue: values["decoder"] ?? "standard"),
+        let inferred = values["codec"].map { CodecResolver.implementation(in: URL(fileURLWithPath: $0)) }
+        guard let decoder = AudioDecoder(rawValue: values["decoder"] ?? inferred?.rawValue ?? "standard"),
               let policy = BatchMode(rawValue: values["mode"] ?? "auto") else {
             throw Usage("Invalid decoder or mode")
         }

@@ -7,7 +7,8 @@ public enum IrodoriRuntime {
 /// Opaque v5 codec frames for the most recent generated segment.
 public struct SpeechHistory: Sendable {
     let transcript: String
-    let frames: [Float]
+    let frames: CodecFrames
+    public var codecID: CodecID { frames.spec.id }
 }
 
 /// An existing recording and its transcript. The request text is only the new part.
@@ -133,7 +134,7 @@ public struct EngineOptions: Sendable {
     package let fileDigests = FileDigests()
     package var decoderSource = "explicit"
 
-    public init(model: URL, codec: URL, decoder: AudioDecoder = .standard,
+    public init(model: URL, codec: URL, decoder: AudioDecoder? = nil,
                 adapters: [String: URL] = [:], references: [String: URL] = [:], embeddings: [String: URL] = [:],
                 referenceEncoder: URL? = nil,
                 referenceCache: URL? = nil, referenceEncoderRevision: String = "local",
@@ -141,7 +142,7 @@ public struct EngineOptions: Sendable {
         self.model = model
         self.tokenizer = tokenizer
         self.dtype = dtype
-        self.decoder = decoder
+        self.decoder = decoder ?? CodecResolver.implementation(in: codec)
         self.codec = codec
         self.adapters = adapters
         self.embeddings = embeddings

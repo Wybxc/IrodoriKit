@@ -1,4 +1,5 @@
 {
+  "codec_id": "dacvae-48khz-v1",
   "repository": "wybxc/IrodoriKit-DACVAE-CoreML",
   "version": "1.0.0",
   "revision": "0ed67ce21be674eafa3cc05812bfc2d24c05b090",
