@@ -163,7 +163,8 @@ actor Frontend {
         return Array(values.suffix(min(config.maxPrefixFrames, config.maxClipFrames) * config.dit.latentDim))
     }
 
-    func prepare(_ request: SpeechRequest, part: String? = nil, anchor: [Float]? = nil) throws -> Prepared {
+    func prepare(_ request: SpeechRequest, part: String? = nil, anchor: [Float]? = nil,
+                 following: SpeechHistory? = nil) throws -> Prepared {
         try Task.checkCancellation()
         let start = ProcessInfo.processInfo.systemUptime
         let cfg = config.dit
@@ -205,7 +206,7 @@ actor Frontend {
             return try ids(label + value, limit, transcript: false)
         }
         try config.capabilities.validate(request)
-        let original = request.continuation.map { irodoriV5Normalize($0.originalText) } ?? ""
+        let original = following?.transcript ?? request.continuation.map { irodoriV5Normalize($0.originalText) } ?? ""
         let text = (original + normalized).irodoriPythonStripped()
         guard !target.isEmpty else { throw IrodoriTTSError.tokenizer("Empty transcript") }
         let stripped = annotation.stringByReplacingMatches(
@@ -232,8 +233,8 @@ actor Frontend {
             reference = Array(values.prefix(values.count - values.count % patch))
         }
         return try Prepared(request: request, normalizedText: target, text: combined,
-                            newText: request.continuation == nil ? nil : ids(target, config.maxTextLength),
-                            history: request.continuation.map(history) ?? [], plain: plain,
+                            newText: request.continuation == nil && following == nil ? nil : ids(target, config.maxTextLength),
+                            history: following?.frames ?? request.continuation.map(history) ?? [], plain: plain,
                             voice: v4 ? caption("", request.caption, config.maxCaptionLength)
                                       : caption("Voice: ", request.voice, config.maxVoiceLength),
                             style: caption("Style: ", request.style, config.maxStyleLength),

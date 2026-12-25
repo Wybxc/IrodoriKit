@@ -93,6 +93,12 @@ func localInference() async throws {
         unsupported.voice = "落ち着いた声"
         await #expect(throws: IrodoriTTSError.self) { try await engine.synthesize(unsupported) }
     }
+    if engine.profile.capabilities.supportsContinuation {
+        let first = try await engine.synthesizeSegment(.init(text: "朝。", seconds: 1.04))
+        let next = try await engine.synthesizeSegment(.init(text: "昼。", seconds: 1), following: first.history)
+        #expect(next.speech.metrics.historyFrames == 26)
+        #expect(next.speech.samples.count == decoder.sampleRate)
+    }
     var items = [plain]
     for alias in adapters.keys.sorted() {
         var item = plain

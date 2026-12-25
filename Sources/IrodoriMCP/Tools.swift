@@ -194,7 +194,7 @@ func makeServer(_ service: InferenceService, connection: String) async -> Server
     let manager = TaskManager()
     await server.serveTasks(with: manager)
     await server.addTool(
-        Tool(name: "irodori_info", description: "With no arguments list models, default_model_id and service (voices, engine and queue). Pass model_id for assets.profile (family, generator, sampling_steps, capabilities) and delivery guide. Check capabilities.caption, voice, style, reference and exclusive_inputs before synthesis. \(guidance)",
+        Tool(name: "irodori_info", description: "With no arguments list models, default_model_id and service (voices, engine and queue). Pass model_id for assets.profile (family, generator, sampling_steps, capabilities) and delivery guide. Check capabilities.caption, voice, style, reference, embedding, continuation, long_text and exclusive_inputs before synthesis. \(guidance)",
              inputSchema: Schema.query, annotations: [.readOnly]),
         arguments: ByID<ModelQuery>.self, output: Inventory.self
     ) { request, _ in

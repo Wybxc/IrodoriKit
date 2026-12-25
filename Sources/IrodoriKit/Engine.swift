@@ -233,6 +233,24 @@ public final class IrodoriEngine: Sendable {
         return try await renderOne(request)
     }
 
+    /// Generate one v5 pass and retain its latent for the next pass, without a WAV round-trip.
+    /// Keep the returned history only as long as needed. Each call replaces the previous segment.
+    public func synthesizeSegment(_ request: SpeechRequest, following history: SpeechHistory? = nil)
+        async throws -> (speech: Speech, history: SpeechHistory) {
+        guard profile.capabilities.supportsContinuation, history == nil || request.continuation == nil else {
+            throw IrodoriTTSError.generation("Use v5 with at most one continuation source")
+        }
+        var single = request
+        single.split = .single
+        try single.validate(options)
+        let input = try await frontend.prepare(single, following: history)
+        let latent = try await sampler.generate(input)
+        let speech = try await decoder.render(latent)
+        let count = (latent.samples48k + 1919) / 1920
+        let frames = latent.values.prefix(count * 32).suffix(min(sampler.config.maxPrefixFrames, count) * 32)
+        return (speech, SpeechHistory(transcript: latent.normalizedText, frames: Array(frames)))
+    }
+
     private func renderOne(_ request: SpeechRequest) async throws -> Speech {
         do {
             let input = try await frontend.prepare(request)

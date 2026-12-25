@@ -36,6 +36,8 @@ Only `irodori_register_model` accepts a checkpoint `path`. Supply an absolute lo
 
 `irodori_speak`, `irodori_batch` and a new `irodori_submit` accept an optional top-level `model_id`. Omit it to use the configured default, even when another model is resident. A missing default or an unknown ID produces an error. Never put `model_id` inside `items`. Results and receipts include the resolved `model_id` and `model_revision`.
 
+On main, list aliases with `irodori_info` before [selecting recordings or a speaker embedding](../Reference/Voices.md#choose-a-speaker-source). Pass registered aliases only. Ask for [continuation](../Reference/SpeechRequests.md#continue-a-recording) when the next line must follow a specific recording. Send only the new words as `text`. Use [automatic splitting](../Reference/SpeechRequests.md#read-long-text) for a long passage with one final WAV. Use separate items when you need individual takes.
+
 Pass line fields directly to `irodori_speak`. For example, use `{"text":"また明日。","seconds":1.5}`. Use registered names for `speaker`, `adapter` and `reference`. The only `mode` values are `auto`, `serial` and `pipeline`. Playback and export destinations belong to the caller.
 
 ### Inventory fields
@@ -48,7 +50,7 @@ Model profiles group the family, sampler, step count and input capabilities. For
 |---|---|
 | Engine | `loaded_model_id` and `loading_model_id`, each nullable, plus `busy` |
 | Work | Optional `active_job_id`, arrays `queued_job_ids` and `blocked_job_ids`, `job_store_busy` |
-| Available voices | `adapters`, `references`, `speakers`, `speaker_versions` |
+| Available voices | `adapters`, `references`, `embeddings`, `speakers`, `speaker_versions` |
 | Decoder assets | `decoder_source` (bundled, user, explicit), optional `decoder_version`, `decoder_fingerprint`, `decoder_issue` |
 | Rendering | `decoder`, `sampleRate`, `mode`, [`gpu_decode_fraction`](Models.md#register-a-path) (server target, 0–1) |
 | Limits | `maxBatch`, `max_job_items`, `queue_limit`, `idle_seconds` |
@@ -63,8 +65,8 @@ Model profiles group the family, sampler, step count and input capabilities. For
 | `assets.profile.family` | Recognized checkpoint family, independent of `serverInfo.version` |
 | `loaded` | Whether this specific ID is resident at the time of the call |
 | `assets.profile.generator`, `assets.profile.sampling_steps` | Recognized sampler and fixed count. RF uses 40, PDD uses 4 or 2, MeanFlow uses 4 |
-| `assets.profile.capabilities` | `caption`, `voice`, `style`, `reference` and `continuation` indicate runtime support. A reference also needs an encoder and registered recording. |
-| `assets.profile.capabilities.exclusive_inputs` | Supply at most one field from each group, including preset defaults. For v5 RF and PDD this is `[["voice","reference"]]`. |
+| `assets.profile.capabilities` | `caption`, `voice`, `style`, `reference` (single or ordered list), `embedding`, `long_text` and `continuation` indicate runtime support. `max_reference_seconds` limits the combined recordings. A reference also needs an encoder and registered recording. |
+| `assets.profile.capabilities.exclusive_inputs` | Supply at most one field from each group, including preset defaults. For v5 RF and PDD this is `[["voice","reference","references","embedding"]]`. |
 | `precision`, `assets.precision` | Runtime precision and checkpoint storage precision, respectively |
 | `assets.missing`, optional `assets.issue` | Current dependency check and any checkpoint inspection error |
 | `delivery` | For recognized models, `profile`, `guide_url` and offline `guide`. See [guide selection](Models.md#choose-the-right-delivery-rules). |

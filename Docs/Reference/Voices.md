@@ -2,12 +2,12 @@
 
 V4.1 uses a single `caption` for voice and delivery. A line overrides its speaker’s caption independently of `reference`. Use a separate preset for v5.
 
-For v5, choose the voice identity first, then the delivery for this line. A description, a recording or neither can be used for identity. Style and a compatible adapter can accompany any of those choices.
+For v5, choose the voice identity first, then the delivery for this line. A description, recordings, an embedding or no explicit voice can be used for identity. Style and a compatible adapter can accompany any of those choices.
 
 | Control | Example | Provided by |
 |---|---|---|
 | Voice description | `"voice":"柔らかい低めの声。"` | RF and PDD only. MeanFlow rejects this field even when inherited from a speaker |
-| Reference audio | `"reference":"studio"` | v5 Small speaker conditioning from encoded audio |
+| Reference audio | `"reference":"studio"` | v4.1 or v5 speaker conditioning from encoded audio |
 | Delivery | `"style":"少し急いで。"` or [scoped tags](SpeechRequests.md#inline-tags) | Model style and text controls |
 | PEFT weights | `"adapter":"lead"` | IrodoriKit registration and switching of compatible external weights |
 | Speaker preset | `"speaker":"host"` | IrodoriJobs defaults shared by CLI and MCP |
@@ -27,7 +27,7 @@ A speaker profile is a JSON object keyed by role name. Here `lead` and `studio` 
 Pass the profile file with `--speakers FILE` or supply `ServiceConfiguration.speakers`. An MCP client chooses from `service.speakers` in `irodori_info({})`. The request chooses the base model for the entire batch or job. [The example cast](../../Examples/speakers.json) needs no private recordings or adapters.
 
 1. Look up the named speaker, if present. An unknown name is an error.
-2. Resolve `voice` and `reference` as a pair. An explicit description replaces an inherited recording. An explicit recording replaces an inherited description. Supplying both on the line is invalid. Without either, use the preset's identity.
+2. Choose at most one of `voice`, `reference`, `references` and `embedding`. Setting one on a line replaces the entire preset identity. Omit all four to inherit the preset identity.
 3. Resolve `adapter`, `caption`, `style`, `seconds` and `seed` independently. A supplied value takes priority over the speaker value. An omitted or null field inherits. After inheritance, the seed defaults to zero and an absent duration enables prediction.
 4. Resolve any aliases against the engine's registered files. The adapter is independent of the description or recording.
 
@@ -35,9 +35,29 @@ For example, `{"text":"おはよう。","speaker":"host","voice":"静かな声�
 
 A speaker's `version` is a string. Omit it to derive a short identifier from the profile. Use a new version when changing a profile or asset in place. Previously submitted jobs retain their [recorded configuration](RecordingJobs.md#versioning-and-recovery).
 
+## Choose a speaker source
+
+The following additions require a [build from main](../../CONTRIBUTING.md#build). Released v0.6.0 supports one recording up to 30 seconds.
+
+**Speaker Inversion** uses a trained upstream `.speaker.safetensors` file with `speaker_embedding` shaped `[tokens, 768]` or `[1, tokens, 768]` for Small. Use the base model used during training. A matching width alone cannot guarantee voice transfer between checkpoints. This loads an existing embedding with the default masked speaker guidance. No reference encoder or training tools are needed.
+
+```sh
+irodori speak --ref-embed ./host.speaker.safetensors --text 'おはよう。' --out host.wav
+```
+
+For jobs or MCP, register `--embedding host=./host.speaker.safetensors` at startup and use `{"text":"おはよう。","embedding":"host"}`. A connected CLI uses `--speaker-embedding host`. You can also set `embedding` on a preset.
+
+**Multiple recordings** work best with clean clips of one authorized speaker. Try 10–30 seconds in total first. Each recording is normalized and encoded independently. Latents are concatenated in order, then capped at the model's `max_reference_seconds` (120 seconds on the released Small checkpoints). Later recordings can be partially or completely skipped. One long recording uses its beginning. At 25 frames/s, `metrics.referenceFrames` gives the length used after patch handling. v4 drops an incomplete four-frame patch at the end of the combined sequence. v5 retains it.
+
+```sh
+irodori speak --encoder ./encoder --ref-wav a.wav --ref-wav b.wav --text 'おはよう。' --out multi.wav
+```
+
+For registered recordings use repeated `--ref a --ref b` or `{"text":"おはよう。","references":["a","b"]}`. A single `reference` still works. A v4 caption or v5 style can accompany either identity source. LoRA remains independent.
+
 ## Use a recording
 
-Register a local, authorized, non-silent 48 kHz mono or stereo recording between 40 ms and 30 seconds. Supply the [reference encoder](../Models/Setup.md#reference-encoder) even when using the Fast Decoder. The encoder is unnecessary for text descriptions alone.
+Register a local, authorized, non-silent 48 kHz mono or stereo recording of at least 40 ms. Supply the [reference encoder](../Models/Setup.md#reference-encoder) even when using the Fast Decoder. The encoder is unnecessary for text descriptions alone.
 
 | Interface | Register | Select |
 |---|---|---|

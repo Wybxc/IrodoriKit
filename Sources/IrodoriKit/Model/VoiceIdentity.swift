@@ -46,7 +46,7 @@ struct ReferenceFeatures {
         let source = revision == "local" ? encoder.standardizedFileURL.path : revision
         let key = "dacvae-v2/\(config.referenceFrames)/\(digest)/\(level)/\(settings.refEnsureMax)/\(source)"
         let name = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-        file = directory.appending(path: "dacvae-v1/" + name + ".json")
+        file = directory.appending(path: "dacvae-v2/" + name + ".json")
     }
 
     func read() -> [Float]? {

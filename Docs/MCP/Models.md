@@ -65,7 +65,8 @@ The result has the same shape as `irodori_info` for one ID. A new registration i
       "family": 5, "generator": "rf", "sampling_steps": 40,
       "capabilities": {
         "caption": false, "voice": true, "style": true, "reference": true,
-        "continuation": false, "exclusive_inputs": [["voice", "reference"]]
+        "embedding": true, "long_text": true, "max_reference_seconds": 120,
+        "continuation": true, "exclusive_inputs": [["voice", "reference", "references", "embedding"]]
       }
     }
   },

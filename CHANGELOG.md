@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Use [Speaker Inversion or ordered recordings](Docs/Reference/Voices.md#choose-a-speaker-source) in v4.1 and v5. Reference limits now follow the checkpoint up to 120 seconds. The new cache key includes this limit.
+- [Continue v5 speech](Docs/Reference/SpeechRequests.md#continue-a-recording) from a recording and its transcript. Swift callers can reuse the previous generated segment in memory.
+- **Behavior change** — [long text](Docs/Reference/SpeechRequests.md#read-long-text) splits automatically on transcript or predicted duration overflow. Use `split: "single"` to force one pass. One take still produces one WAV.
+- Finish outstanding jobs on their original runtime. Check `exclusive_inputs` for the expanded speaker controls and register voice assets when starting the service.
+
 ## 0.6.0
 
 Finish pending jobs with their original runtime before upgrading. See the [upgrade guide](Docs/CLI/Installation.md#upgrade-from-050).

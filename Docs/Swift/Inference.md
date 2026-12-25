@@ -6,7 +6,7 @@ Use `IrodoriKit` when your application owns the audio and the lifetime of each r
 
 Read `let profile = engine.profile` or use `options.inspect().profile` before loading weights. Inspection returns `nil` when the checkpoint cannot be identified. A `ModelProfile` groups `family`, `generator`, `samplingSteps` and `capabilities`. For 0.5.0 see the [tagged guide](https://github.com/Wybxc/IrodoriKit/blob/v0.5.0/Docs/Swift/Inference.md).
 
-Use `supportsCaption`, `supportsVoice`, `supportsStyle`, `supportsReference` and `supportsContinuation` to decide which controls to show. Allow at most one field per group in `exclusiveInputs`. Call `try profile.capabilities.validate(request)` to check conditioning independently of local files. For example, when `supportsCaption` is true, use `SpeechRequest(text: "🤭こんにちは。", caption: "落ち着いた女性。")`.
+Use `supportsCaption`, `supportsVoice`, `supportsStyle`, `supportsReference`, `supportsEmbedding`, `supportsLongText` and `supportsContinuation` to decide which controls to show. Allow at most one field per group in `exclusiveInputs`. Call `try profile.capabilities.validate(request)` to check conditioning independently of local files. For example, when `supportsCaption` is true, use `SpeechRequest(text: "🤭こんにちは。", caption: "落ち着いた女性。")`.
 
 ```swift
 let options = EngineOptions(model: model, codec: codec, dtype: .fp16)
@@ -28,7 +28,7 @@ Inspection is optional. It reads local metadata without creating an engine. A su
 | `codec`, `decoder` | A [standard snapshot](../Models/Compatibility.md#decoders-and-reference-encoder) by default, or matching Fast graphs and `.fast` |
 | `gpuDecodeFraction` | Set on a mutable options value before engine creation. Defaults to `0`. For an [optimized standard decoder](../Models/Setup.md#get-the-standard-decoder), try `options.gpuDecodeFraction = 0.40` on M5 Pro for PDD2 pipelines or `0.30` for MF/PDD4. Keep RF and M4 pipelines at zero. [Measurements](../Performance/Decoder.md). |
 | `dtype` | Omit for stored FP16 or FP32. Pass `.fp16` or `.fp32` for an in-memory cast |
-| `adapters`, `references` | Maps from caller-chosen aliases to adapter directories and audio files |
+| `adapters`, `references`, `embeddings` | Maps from caller-chosen aliases to adapter directories, recordings and Speaker Inversion files |
 | `referenceEncoder` | A local encoder URL when using recordings |
 | `referenceCache`, `referenceEncoderRevision` | Optional private feature cache and the identity of its encoder |
 
@@ -99,3 +99,28 @@ Keep one engine for repeated auditions. Each additional engine has its own weigh
 When finished, let work return, release retained clips and drop the last engine reference. The allocator can retain caches. Process memory need not fall immediately.
 
 [Request fields](../Reference/SpeechRequests.md) · [Deployment](Deployment.md) · [Scheduling details](../Internals/Scheduling.md)
+
+## Voice sources and continuation on main
+
+Use a checkout of main for these APIs. Register URLs in `EngineOptions` before creating the engine. Only recordings need a reference encoder. Use the alias in the request.
+
+```swift
+var settings = EngineOptions(model: model, codec: codec)
+settings.references = ["a": firstURL, "b": secondURL]
+settings.referenceEncoder = encoderURL
+settings.embeddings = ["host": embeddingURL]
+let studio = try await IrodoriEngine(settings)
+let cloned = try await studio.synthesize(.init(text: "朝です。", references: ["a", "b"]))
+let line = try await studio.synthesize(.init(text: "昼です。", embedding: "host"))
+```
+
+For v5, `continuation: .init(audio: "a", originalText: "朝です。")` uses an existing recording. To continue generated speech, retain the previous segment in memory without decoding and re-encoding a WAV.
+
+```swift
+let first = try await studio.synthesizeSegment(.init(text: "あの日のことは、"))
+let next = try await studio.synthesizeSegment(.init(text: "今でもよく覚えています。"),
+                                              following: first.history)
+let newAudio = next.speech.samples
+```
+
+Each call uses one pass and returns history for that segment alone. Use the same model and voice settings. History contains private speech features. Release it when done. For long text, ordinary `synthesize` uses [automatic splitting](../Reference/SpeechRequests.md#read-long-text). Set `split: .single` to opt out.

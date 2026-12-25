@@ -4,6 +4,12 @@ public enum IrodoriRuntime {
     public static let version = "0.7.0-dev"
 }
 
+/// Opaque v5 codec frames for the most recent generated segment.
+public struct SpeechHistory: Sendable {
+    let transcript: String
+    let frames: [Float]
+}
+
 /// An existing recording and its transcript. The request text is only the new part.
 public struct AudioContinuation: Codable, Sendable {
     public let audio: String

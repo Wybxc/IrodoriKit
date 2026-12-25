@@ -15,7 +15,7 @@ Upgrading from 0.3.x? [Update model flags and inventory queries](Installation.md
 | `register-model --path PATH` | Check a local path and return model details without loading weights | Connected |
 | `prepare decoder --input DIR` | Prepared graph folder | Local |
 | `prepare encoder --input DIR` | Prepared reference encoder | Local |
-| `speak --text TEXT` | One clip | Local or connected |
+| `speak --text TEXT` or `speak --text-file FILE` | One clip | Local or connected |
 | `batch --input FILE` | Ordered group of clips | Local or connected |
 | `run SOURCE` | Submit a job and follow it | Local or connected |
 | `submit SOURCE` | Print the job receipt and disconnect | Connected |
@@ -56,7 +56,7 @@ For local synthesis, inventory or service startup. `prepare` uses its own option
 | `--codec DIR` | Decoder directory or upstream snapshot |
 | `--encoder DIR` | Reference encoder directory or snapshot |
 | `--reference-cache DIR` | Opt into a private [feature cache](../Reference/Voices.md#reference-cache) |
-| `--adapter NAME=DIR`, `--reference NAME=FILE` | Register aliases. Repeat with distinct names |
+| `--adapter NAME=DIR`, `--reference NAME=FILE`, `--embedding NAME=FILE` | Register aliases. Repeat with distinct names |
 | `--speakers FILE` | JSON [speaker presets](../Reference/Voices.md#speaker-defaults) |
 | `--plans DIR` | Root for server-side or local named plans |
 | `--model-revision [ID=]REV`, `--tokenizer-revision ID`, `--decoder-revision ID`, `--encoder-revision ID` | [Asset labels](../Models/CustomModels.md#label-custom-assets-for-jobs) for recovery and cache identity |
@@ -76,6 +76,8 @@ For local synthesis, inventory or service startup. `prepare` uses its own option
 Use `--input DIR` with a local graph folder or snapshot. `prepare decoder` accepts `--type standard` (the default) or `--type fast`. `prepare encoder` has no type flag. Use `--output DIR` for an exact new directory. Defaults are under [user assets](../Models/Setup.md#where-the-commands-look). Extract a packaged decoder directly. Existing destinations are preserved. [Source layouts](../Models/Setup.md) · [Graph requirements](../Models/Compatibility.md#decoders-and-reference-encoder).
 
 ## Synthesis options
+
+On main, read [a chapter](../Reference/SpeechRequests.md#read-long-text) with `--text-file FILE` and `--split auto`. Use repeated `--ref NAME`, `--speaker-embedding NAME` or `--continuation NAME --original-text TEXT` with registered aliases. A local command can use `--ref-wav FILE` repeatedly, `--ref-embed FILE` or `--continuation-wav FILE`. With `--connect`, register files on the server and pass aliases only.
 
 `speak` uses `--text`, `--reading`, `--voice`, `--style`, `--ref`, `--lora`, `--speaker`, `--seconds`, `--seed`, `--line-id`, `--take-id` and `--id`. See the [complete flag and JSON field table](../Reference/SpeechRequests.md#field-names-and-limits). `batch` takes the same controls inside each input line.
 

@@ -20,6 +20,16 @@ The model repository and training revision are unnecessary for this process. The
 
 For reference audio the frontend looks up a content digest, then checks its in-memory features and optional disk cache. On a miss it loads the reference encoder lazily. The [disk key](../../Sources/IrodoriKit/Model/VoiceIdentity.swift) includes the recording digest, normalization settings and encoder revision or local path. A missing or unreadable feature entry can be recomputed. Only normalized codec latents are reusable across adapters. The speaker network still runs with the current parameters.
 
+The frontend concatenates per-recording latents in order before applying the speaker patch policy. The sampler retains four recent speaker states per engine, keyed by the effective audio or embedding digest and adapter. Speaker Inversion supplies the complete state, bypassing the audio encoder, speaker network, normalization and summary token. The duration predictor and DiT consume the same state.
+
+## Continue and split
+
+For v5 the duration predictor sees only the new text. The DiT sees both transcripts. History is cropped from the left after predicting the target length. Prefix keys carry patch-start frame positions and target RoPE starts at the real history length. Requests with history run in separate sampling calls. Both decoders take up to 25 history frames and discard the corresponding samples.
+
+[LongText.swift](../../Sources/IrodoriKit/Model/LongText.swift) handles only transcript and predicted-duration overflow. Each take advances its seed in final segment order, including after refinement. With no explicit speaker audio or embedding, the first segment supplies reference latents to the rest. All parts share the original take's cancellation and journal boundary.
+
+A local FP32 check on M5 Pro used the [upstream PyTorch code](https://github.com/Aratako/Irodori-TTS/tree/7f0f5ff6230574677b7cdfe6152fce781a02e3f4) with the same 103 synthetic history frames, 16-token test embedding, encoded text states and initial noise as Swift. For a 48-frame target, relative L2 error was 7.71e-7 for the prefix and 2.23e-6 (PDD2), 2.02e-6 (PDD4), 2.09e-6 (MF) for final v5 latents. This isolates prefix encoding and sampling. It does not establish voice similarity or waveform equivalence.
+
 ## Select a voice without accumulating changes
 
 MLX module updates mutate parameter objects. The sampler therefore retains base handles outside the live module tree. [Adapter.swift](../../Sources/IrodoriKit/Model/Adapter.swift) maps each A/B pair to its target and computes `W + (alpha / rank) × (B × A)` in FP32 before casting back to the target dtype.

@@ -2,6 +2,8 @@
 
 **Native Japanese speech synthesis for Apple Silicon, from a single line to a complete recording session.**
 
+**Development branch** · [Speaker Inversion and multiple recordings](Docs/Reference/Voices.md#choose-a-speaker-source), [v5 continuation and long text](Docs/Reference/SpeechRequests.md#continue-a-recording) require a [source build](CONTRIBUTING.md#build). For the Homebrew release see [v0.6.0](https://github.com/Wybxc/IrodoriKit/tree/v0.6.0).
+
 Run [Irodori-TTS v5 Small](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) locally on macOS 15 or later. MLX samples speech on the GPU and Core ML decodes the audio. Inference works offline without Python.
 
 [Irodori v4.1 Small](Docs/Models/Setup.md#run-v41-small) also runs locally with RF, MeanFlow, PDD4 or PDD2, in original precision or FP16.
